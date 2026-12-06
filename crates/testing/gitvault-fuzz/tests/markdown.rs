@@ -23,4 +23,10 @@ fn fuzz_markdown() {
             markdown::check(s.as_bytes());
         });
     }
+    // Runs at the end of an autolink, trimmed back one byte at a time.
+    for (prefix, unit) in [("www.x.com/", ")"), ("https://x.co/", ")"), ("www.x.com/", "a;"), ("www.x.com/", "&a;"), ("www.x.com/", ".")] {
+        assert_linearish(&format!("markdown after {prefix:?}"), unit, |s| {
+            markdown::check(format!("{prefix}{s}").as_bytes());
+        });
+    }
 }

@@ -103,9 +103,10 @@ fn one(t: &Target, input: &[u8], check: &dyn Fn(&[u8])) -> Result<(), (&'static 
 }
 
 /// Checks that `f` runs in roughly linear time on `unit` repeated: the
-/// repeat count doubles until one call takes at least 10 ms, then 8 times
-/// that input must take less than 24 times as long (a quadratic algorithm
-/// takes about 64 times). Returns the two timings.
+/// repeat count doubles until one call takes at least 10 ms (or the input
+/// reaches 1 MiB, which then passes), then 8 times that input must take
+/// less than 24 times as long (a quadratic algorithm takes about 64
+/// times). Returns the two timings.
 pub fn assert_linearish(what: &str, unit: &str, f: impl Fn(&str)) -> (Duration, Duration) {
     let time = |n: usize| {
         let input = unit.repeat(n);
@@ -115,9 +116,15 @@ pub fn assert_linearish(what: &str, unit: &str, f: impl Fn(&str)) -> (Duration, 
     };
     let mut n = 16;
     let mut small = time(n);
-    while small < Duration::from_millis(10) && n < (1 << 22) / unit.len().max(1) {
+    let cap = (1 << 20) / unit.len().max(1);
+    while small < Duration::from_millis(10) && n < cap {
         n *= 2;
         small = time(n);
+    }
+    if small < Duration::from_millis(10) {
+        // A megabyte of input in under 10 ms: nothing quadratic is
+        // hiding there, and bigger inputs only measure the memory system.
+        return (small, small);
     }
     // Retime both to smooth out noise.
     let small = small.min(time(n));
