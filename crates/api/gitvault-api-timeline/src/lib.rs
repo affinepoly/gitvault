@@ -18,6 +18,10 @@ mod reactions;
 mod request;
 mod timeline;
 
+/// The domain crate, re-exported so the assembled application can name
+/// its stores and types.
+pub use gitvault_timeline;
+
 use std::future::Future;
 use std::sync::Arc;
 

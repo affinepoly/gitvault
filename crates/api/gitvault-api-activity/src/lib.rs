@@ -18,6 +18,10 @@ mod handlers;
 pub mod memory;
 mod response;
 
+/// The domain crate, re-exported so the assembled application can name
+/// its stores and types.
+pub use gitvault_activity;
+
 use std::sync::Arc;
 
 use axum::routing::get;

@@ -15,6 +15,10 @@
 pub mod json;
 pub mod memory;
 
+/// The domain crate, re-exported so the assembled application can name
+/// its stores and types.
+pub use gitvault_search;
+
 use std::sync::Arc;
 
 use axum::extract::{RawQuery, State};

@@ -18,6 +18,10 @@ pub mod json;
 pub mod memory;
 pub mod time;
 
+/// The domain crate, re-exported so the assembled application can name
+/// its stores and types.
+pub use gitvault_notify;
+
 use std::sync::Arc;
 
 use axum::routing::get;
