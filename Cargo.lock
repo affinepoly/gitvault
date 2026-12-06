@@ -547,6 +547,7 @@ dependencies = [
  "gitvault-core",
  "gitvault-orgs",
  "gitvault-store-mysql",
+ "gitvault-users",
  "sqlx",
  "tokio",
 ]

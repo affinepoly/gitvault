@@ -1,6 +1,6 @@
 [package]
 name = "gitvault-store-mysql-accounts"
-description = "MySQL adapters for the accounts ports: AbilityStore (authz) and OrgStore (orgs), over the legacy tables."
+description = "MySQL adapters for the accounts ports: AbilityStore (authz), OrgStore (orgs) and UserStore (users), over the legacy tables."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -10,6 +10,7 @@ publish.workspace = true
 gitvault-core = { path = "../../core/gitvault-core" }
 gitvault-authz = { path = "../../domain/gitvault-authz" }
 gitvault-orgs = { path = "../../domain/gitvault-orgs" }
+gitvault-users = { path = "../../domain/gitvault-users" }
 gitvault-store-mysql = { path = "../gitvault-store-mysql" }
 sqlx = { version = "0.9", default-features = false, features = ["mysql", "runtime-tokio"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread"] }

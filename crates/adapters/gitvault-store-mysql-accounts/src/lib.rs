@@ -11,6 +11,9 @@
 //!   `type = 'Organization'`), `teams`, `businesses`,
 //!   `business_organization_memberships` (`usersd`) and `abilities`
 //!   (`iam_abilities`) for memberships.
+//! - [`user::MysqlUserStore`]: `gitvault_users::UserStore` over `users` (every
+//!   STI account type), `user_emails` and `email_roles` (`usersd`), and
+//!   `reserved_logins` (`users_ballast`).
 //!
 //! Every legacy integer enum and string discriminator is in [`legacy`], with
 //! its definition cited. Unknown values are storage errors, never guesses.
@@ -19,18 +22,15 @@
 //! than once when keyspaces share a database. A write that spans keyspaces is
 //! one transaction per keyspace, not one transaction overall (see
 //! [`org`] for the order and the compensation).
-//!
-//! TODO(unit 2d, users): the `gitvault-users` adapter (a `UserStore` over
-//! `users` with `type = 'User'` and `user_emails`) belongs here once that
-//! crate's port is finished. It is being written by another agent; this crate
-//! must not depend on it until then.
 
 pub mod ability;
 pub mod legacy;
 pub mod org;
+pub mod user;
 
 pub use ability::{AbilityPools, MysqlAbilityStore};
 pub use org::{MysqlOrgStore, OrgPools};
+pub use user::{MysqlUserStore, UserPools};
 
 pub use gitvault_store_mysql::map_error;
 
