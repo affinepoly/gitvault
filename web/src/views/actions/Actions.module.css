@@ -1,0 +1,483 @@
+/*
+ * Run page, run graph and job logs. The legacy rules for these (WorkflowGraph, WorkflowJob,
+ * CheckStep, the ansi colour classes) were stripped from the stylesheet dump; they are rewritten
+ * here with Primer tokens after the markup of decoded app/components/actions/graph/*,
+ * app/views/checks/_checks_steps_container.html.erb and workflow-runs/check-step.ts. The CheckRun
+ * rules follow app/assets/stylesheets/bundles/actions/check-run.scss (which survives).
+ */
+
+/* SplitPageLayout of layouts/repository/actions_workflow_run.html.erb */
+.runLayout {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: var(--base-size-16) var(--base-size-24);
+  max-width: 1280px;
+  margin-inline: auto;
+  padding: var(--base-size-16) var(--base-size-16) 0;
+}
+
+@media (min-width: 768px) {
+  .runLayout {
+    padding-inline: var(--base-size-24);
+  }
+}
+
+@media (min-width: 1012px) {
+  .runLayout {
+    padding-inline: var(--base-size-32);
+  }
+}
+
+@media (max-width: 1011.98px) {
+  .runLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.runHeader {
+  grid-column: 1 / -1;
+}
+
+.runPane {
+  min-width: 0;
+}
+
+.runContent {
+  min-width: 0;
+}
+
+/* actions-fullwidth-module Box color-shadow-small rounded */
+.module {
+  background-color: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  box-shadow: var(--shadow-resting-small);
+  margin-bottom: var(--base-size-16);
+}
+
+.moduleHeading {
+  padding: var(--base-size-16) var(--base-size-16) var(--base-size-12);
+}
+
+.statLabel {
+  display: block;
+  margin-bottom: var(--base-size-4);
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+}
+
+.statValue {
+  font-size: var(--text-title-size-small);
+  font-weight: var(--base-text-weight-semibold);
+  color: var(--fgColor-default);
+}
+
+/* actions-workflow-table */
+.table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: var(--text-body-size-medium);
+}
+
+.table th {
+  padding: 0 var(--base-size-16) var(--base-size-8);
+  font-weight: var(--base-text-weight-semibold);
+  color: var(--fgColor-muted);
+  text-align: left;
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.table td {
+  padding: var(--base-size-12) var(--base-size-16);
+  vertical-align: top;
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.table tr:last-child td {
+  border-bottom: 0;
+}
+
+.annotationMessage {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-small);
+}
+
+.annotationContracted {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+/* WorkflowGraph (graph_component.html.erb) */
+.graph {
+  position: relative;
+  min-height: 200px;
+  max-height: 600px;
+  padding: var(--base-size-8);
+  overflow: auto;
+  background-color: var(--bgColor-inset);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  box-shadow: var(--shadow-resting-small);
+  margin-bottom: var(--base-size-16);
+}
+
+.graphHeader {
+  display: inline-block;
+  padding: var(--base-size-8);
+  margin: var(--base-size-4);
+  background-color: var(--bgColor-inset);
+  border-radius: var(--borderRadius-medium);
+}
+
+.graphStages {
+  position: relative;
+  display: inline-flex;
+  flex-direction: row;
+  padding-inline: var(--base-size-8);
+}
+
+.connectors {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.connector {
+  fill: none;
+  stroke: var(--borderColor-emphasis);
+  stroke-width: 2px;
+}
+
+.connectorDot {
+  fill: var(--bgColor-default);
+  stroke: var(--borderColor-emphasis);
+  stroke-width: 2px;
+}
+
+/* WorkflowStage: d-inline-flex flex-column flex-items-center mr-6 my-4 */
+.stage {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--base-size-16);
+  margin: var(--base-size-16) var(--base-size-40) var(--base-size-16) 0;
+}
+
+.stage:last-child {
+  margin-right: 0;
+}
+
+/* WorkflowJob */
+.job {
+  display: block;
+  width: 260px;
+  padding: var(--base-size-12);
+  background-color: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-large);
+  box-shadow: var(--shadow-resting-small);
+}
+
+.jobTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  color: var(--fgColor-default);
+  font-size: var(--text-body-size-medium);
+  text-decoration: none;
+}
+
+.jobTitle:hover .jobName {
+  color: var(--fgColor-accent);
+  text-decoration: underline;
+}
+
+.jobName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--base-text-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jobTiming {
+  flex-shrink: 0;
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+}
+
+/* Matrix group (matrix_component.html.erb, group_component.html.erb) */
+.matrix {
+  width: 284px;
+  padding: var(--base-size-8) var(--base-size-12) var(--base-size-12);
+  background-color: var(--bgColor-muted);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-large);
+}
+
+.matrixTitle {
+  padding: var(--base-size-4) 0 var(--base-size-8);
+  font-size: var(--text-body-size-small);
+  font-weight: var(--base-text-weight-semibold);
+  color: var(--fgColor-muted);
+}
+
+.matrixJobs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--base-size-8);
+}
+
+.matrixJobs .job {
+  width: 100%;
+}
+
+.matrixCollapsed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: var(--base-size-12);
+  font: inherit;
+  color: var(--fgColor-muted);
+  text-align: left;
+  cursor: pointer;
+  background-color: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-large);
+}
+
+.matrixCollapsed:hover {
+  border-color: var(--borderColor-emphasis);
+}
+
+/* CheckRun (check-run.scss) */
+.checkRun {
+  min-height: calc(100vh - 275px);
+  padding-bottom: var(--base-size-16);
+  background-color: var(--bgColor-inset);
+  border: var(--borderWidth-thin) solid var(--borderColor-muted);
+  border-radius: var(--borderRadius-medium);
+}
+
+.checkRunHeader {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--base-size-12);
+  min-height: var(--base-size-80);
+  padding: var(--base-size-16) var(--base-size-16) var(--base-size-16) var(--base-size-24);
+  margin-bottom: var(--base-size-8);
+  background-color: var(--bgColor-inset);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
+  border-radius: var(--borderRadius-medium) var(--borderRadius-medium) 0 0;
+}
+
+.checkRunTitle {
+  min-width: 0;
+  flex: 1;
+}
+
+.checkRunSearch {
+  width: 256px;
+}
+
+/* CheckStep (check-step.ts) */
+.step {
+  padding-inline: var(--base-size-8);
+}
+
+.stepHeader {
+  position: sticky;
+  top: var(--base-size-80);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  width: calc(100% - var(--base-size-16));
+  padding: var(--base-size-8);
+  margin: 0 var(--base-size-8) var(--base-size-4);
+  font: inherit;
+  color: var(--fgColor-muted);
+  text-align: left;
+  cursor: pointer;
+  background-color: var(--bgColor-inset);
+  border: 0;
+  border-radius: var(--borderRadius-medium);
+}
+
+.stepHeader:hover {
+  color: var(--fgColor-default);
+  background-color: var(--bgColor-neutral-muted);
+}
+
+.stepHeader[aria-expanded='true'] {
+  color: var(--fgColor-default);
+}
+
+.stepHeader:disabled {
+  cursor: default;
+}
+
+.stepHeader:disabled:hover {
+  background-color: var(--bgColor-inset);
+}
+
+.chevron {
+  flex-shrink: 0;
+  margin-right: var(--base-size-8);
+  transition: transform 80ms linear;
+}
+
+.stepHeader[aria-expanded='true'] .chevron,
+.groupHeader[aria-expanded='true'] .chevron {
+  transform: rotate(90deg);
+}
+
+.stepName {
+  flex: 1;
+  min-width: 0;
+  margin-left: var(--base-size-8);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stepDuration {
+  flex-shrink: 0;
+  margin-left: var(--base-size-8);
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+}
+
+.stepLog {
+  padding: var(--base-size-4) 0 var(--base-size-8);
+  margin: 0 var(--base-size-8);
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-small);
+  line-height: 20px;
+  color: var(--fgColor-default);
+}
+
+/* CheckStep-line */
+.line {
+  display: flex;
+  min-width: 0;
+  padding-inline: var(--base-size-8);
+}
+
+.line:hover {
+  background-color: var(--bgColor-neutral-muted);
+}
+
+.line:target,
+.lineSelected {
+  background-color: var(--bgColor-attention-muted);
+}
+
+.lineNumber {
+  flex-shrink: 0;
+  min-width: 48px;
+  padding-right: var(--base-size-16);
+  color: var(--fgColor-muted);
+  text-align: right;
+  text-decoration: none;
+  user-select: none;
+}
+
+.lineNumber:hover {
+  color: var(--fgColor-default);
+  text-decoration: underline;
+}
+
+.timestamp {
+  flex-shrink: 0;
+  padding-right: var(--base-size-16);
+  color: var(--fgColor-muted);
+  white-space: nowrap;
+}
+
+.lineText {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.lineText a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.groupHeader {
+  display: flex;
+  width: 100%;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+
+.groupHeader .chevron {
+  margin-right: var(--base-size-4);
+  margin-top: 2px;
+}
+
+.typeCommand {
+  color: var(--color-ansi-blue-bright, var(--fgColor-accent));
+}
+
+.typeError .lineText {
+  color: var(--fgColor-danger);
+}
+
+.typeError {
+  background-color: var(--bgColor-danger-muted);
+}
+
+.typeWarning {
+  background-color: var(--bgColor-attention-muted);
+}
+
+.typeWarning .lineText {
+  color: var(--fgColor-attention);
+}
+
+.typeNotice .lineText {
+  color: var(--fgColor-accent);
+}
+
+.typeSection .lineText {
+  color: var(--fgColor-success);
+}
+
+.typeLabel {
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.searchHit {
+  background-color: var(--bgColor-attention-emphasis);
+  color: var(--fgColor-onEmphasis);
+  border-radius: 2px;
+}
+
+/* ANSI styles (ansi-renderer.ts text-bold/italic/underline); colours are inline `--color-ansi-*` vars (ansi.ts) */
+.bold { font-weight: var(--base-text-weight-semibold); }
+.italic { font-style: italic; }
+.underline { text-decoration: underline; }
