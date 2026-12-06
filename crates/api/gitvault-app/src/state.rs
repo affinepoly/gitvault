@@ -20,12 +20,13 @@ use gitvault_api::app::{AppAuthz, AppState, StoreDirectory};
 use gitvault_api::auth::AuthBackend;
 use gitvault_api::branches::BranchesBackend;
 use gitvault_api::git_objects::ObjectsBackend;
-use gitvault_api::releases::{MemReleases, ReleasesBackend};
+use gitvault_api::releases::{MemReleases, Release, ReleasesBackend};
 use gitvault_api::repos::{ReposBackend, ReposConfig};
 use gitvault_api::{ApiConfig, Backend};
 use gitvault_auth::{MemTokenStore, TokenAuthenticator};
 use gitvault_authz::MemAbilityStore;
 use gitvault_core::ids::RepoId;
+use gitvault_core::ports::RepoInfo;
 use gitvault_core::memory::{MemDb, MemReconcile};
 use gitvault_git::{FlatLocator, GitCli};
 use gitvault_repos::{MemAccounts, MemRepoStore};
@@ -42,6 +43,9 @@ pub type Core = AppState<Git, AnyHooks>;
 pub struct Full {
     pub core: Arc<Core>,
     pub protection: mount::protection::Stores,
+    pub collab: mount::collab::Stores,
+    pub repo: mount::repo::Stores,
+    pub people: mount::people::Stores,
 }
 
 impl Full {
@@ -50,6 +54,9 @@ impl Full {
         let core = Arc::new(core);
         Self {
             protection: mount::protection::Stores::new(&core),
+            collab: mount::collab::Stores::new(&core),
+            repo: mount::repo::Stores::new(&core),
+            people: mount::people::Stores::new(&core),
             core,
         }
     }
@@ -136,6 +143,15 @@ impl ReleasesBackend for Full {
     }
     fn clock(&self) -> &Self::Clock {
         &self.core.clock
+    }
+    fn author_json(&self, author_id: u64) -> serde_json::Value {
+        mount::people::simple_user_json(self, author_id)
+    }
+    async fn assets_json(&self, repo: &RepoInfo, release: &Release) -> Vec<serde_json::Value> {
+        mount::repo::release_assets_json(self, repo, release).await
+    }
+    async fn release_deleting(&self, repo: &RepoInfo, release: &Release) -> Result<(), String> {
+        mount::repo::release_deleting(self, repo, release).await
     }
 }
 

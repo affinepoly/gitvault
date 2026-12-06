@@ -22,6 +22,21 @@ async fn the_full_router_builds_and_answers() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
 }
 
+/// `commits/*`: get-commit for a plain ref (also one with a slash-free
+/// suffix that only looks like an endpoint), 404 for the suffixes no crate
+/// serves.
+#[tokio::test]
+async fn the_commit_splat_reaches_get_commit() {
+    let w = world();
+    let r = w.send("GET", "/repos/octo/hello/commits/main", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body["sha"], w.main_sha);
+    let r = w.send("GET", &format!("/repos/octo/hello/commits/{}", w.feature_sha), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    let r = w.send("GET", "/repos/octo/hello/commits/main/branches-where-head", None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+}
+
 /// One protection store: what the protection API writes is what get-branch
 /// reports and what ref writes enforce.
 #[tokio::test]

@@ -22,6 +22,40 @@ gitvault-orgs = { path = "../../domain/gitvault-orgs" }
 
 # endpoint crates (one module each under src/mount)
 gitvault-api-protection = { path = "../gitvault-api-protection" }
+gitvault-api-accounts = { path = "../gitvault-api-accounts" }
+gitvault-api-actions = { path = "../gitvault-api-actions" }
+gitvault-api-activity = { path = "../gitvault-api-activity" }
+gitvault-api-apps = { path = "../gitvault-api-apps" }
+gitvault-api-archives = { path = "../gitvault-api-archives" }
+gitvault-api-audit = { path = "../gitvault-api-audit" }
+gitvault-api-billing = { path = "../gitvault-api-billing" }
+gitvault-api-checks = { path = "../gitvault-api-checks" }
+gitvault-api-commit-comments = { path = "../gitvault-api-commit-comments" }
+gitvault-api-contents = { path = "../gitvault-api-contents" }
+gitvault-api-dependency-graph = { path = "../gitvault-api-dependency-graph" }
+gitvault-api-discussions = { path = "../gitvault-api-discussions" }
+gitvault-api-gists = { path = "../gitvault-api-gists" }
+gitvault-api-issues = { path = "../gitvault-api-issues" }
+gitvault-api-keys = { path = "../gitvault-api-keys" }
+gitvault-api-meta = { path = "../gitvault-api-meta" }
+gitvault-api-migrations = { path = "../gitvault-api-migrations" }
+gitvault-api-moderation = { path = "../gitvault-api-moderation" }
+gitvault-api-notify = { path = "../gitvault-api-notify" }
+gitvault-api-oauth = { path = "../gitvault-api-oauth" }
+gitvault-api-packages = { path = "../gitvault-api-packages" }
+gitvault-api-pages = { path = "../gitvault-api-pages" }
+gitvault-api-projects = { path = "../gitvault-api-projects" }
+gitvault-api-pulls = { path = "../gitvault-api-pulls" }
+gitvault-api-release-assets = { path = "../gitvault-api-release-assets" }
+gitvault-api-repo-admin = { path = "../gitvault-api-repo-admin" }
+gitvault-api-review-comments = { path = "../gitvault-api-review-comments" }
+gitvault-api-scim = { path = "../gitvault-api-scim" }
+gitvault-api-search = { path = "../gitvault-api-search" }
+gitvault-api-sso = { path = "../gitvault-api-sso" }
+gitvault-api-timeline = { path = "../gitvault-api-timeline" }
+gitvault-api-webhooks = { path = "../gitvault-api-webhooks" }
+gitvault-api-wikis = { path = "../gitvault-api-wikis" }
+gitvault-lfs = { path = "../gitvault-lfs" }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

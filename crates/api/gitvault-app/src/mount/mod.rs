@@ -1,10 +1,29 @@
-//! One module per mounted endpoint crate: its stores (`Stores`, a field of
-//! [`crate::Full`]), its backend trait implemented for `Full`, and its
-//! routes (`routes()`, merged by [`crate::routes::app`]).
+//! The mounted endpoint crates, in four groups. Each group module owns its
+//! stores (`Stores`, a field of [`crate::Full`]), implements its crates'
+//! backend traits for `Full` (one submodule per crate), and returns its
+//! routes from `routes()`, which [`crate::routes`] merges.
+//!
+//! - [`protection`]: `gitvault-api-protection` (its stores are also `Full`'s
+//!   core protection and ruleset stores).
+//! - [`collab`]: issues, pull requests, discussions and what hangs off them.
+//! - [`repo`]: repository features (checks, contents, assets, admin, ...).
+//! - [`people`]: accounts, apps, credentials and site-wide endpoints.
+//!
+//! Hooks [`crate::routes`] and [`crate::state`] call into the groups, with
+//! fixed signatures: `skip_auth` and `write_exempt` (every group), the
+//! commit splat handlers (`repo::commit_checks`,
+//! `collab::commit_comments_list`, `collab::commit_comments_create`), the
+//! release hooks (`repo::release_assets_json`, `repo::release_deleting`)
+//! and `people::simple_user_json`.
 //!
 //! Not mounted:
 //! - `gitvault-api-security`: its credential mapping is looser than legacy
 //!   (review-findings 1.2); `Full` can implement its backend later.
 //! - `gitvault-git-http`: smart HTTP needs its own host and listener.
+//!
+//! Each group module documents the routes it holds back and why.
 
+pub mod collab;
+pub mod people;
 pub mod protection;
+pub mod repo;
