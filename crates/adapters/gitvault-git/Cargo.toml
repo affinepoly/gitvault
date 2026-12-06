@@ -1,6 +1,6 @@
 [package]
 name = "gitvault-git"
-description = "Git adapter for the RefStore port: compare-and-swap ref updates through the git CLI (fundamental 01)."
+description = "Git CLI adapters: compare-and-swap ref updates and ref reads (fundamental 01), object reads, comparisons, merge commits and pre-receive hook scripts."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
