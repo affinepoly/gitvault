@@ -11,7 +11,10 @@
  *
  * Data: `GET /repos/{o}/{r}/pulls/{n}` (full body), `…/pulls/{n}/reviews`, `…/pulls/{n}/commits`,
  * `…/pulls/{n}/files` (Files changed only), and the issue side of the pull request:
- * `GET …/issues/{n}` (labels, assignees, milestone) and `…/issues/{n}/timeline`. Writes:
+ * `GET …/issues/{n}` (labels, assignees, milestone) and `…/issues/{n}/timeline`; review comments
+ * and the pending review through `useReviewThreads` (src/api/review-comments.ts), shown inline on
+ * Files changed (with the legacy review menu in the files toolbar) and under their review in the
+ * Conversation timeline. Writes:
  * `PATCH …/pulls/{n}` (title, body, close/reopen), `PUT …/pulls/{n}/merge`, `POST/DELETE
  * …/pulls/{n}/requested_reviewers`, `PATCH …/issues/{n}` (labels, assignees, milestone),
  * `POST …/issues/{n}/comments`, `PATCH …/issues/comments/{id}`.
@@ -21,7 +24,7 @@ import { Button, Spinner } from '@primer/react';
 import { Blankslate } from '@primer/react/experimental';
 import { clsx } from 'clsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Navigate, useLocation, useParams } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { ApiError } from '../../api/client';
 import { createComment, getIssue, listAllTimeline, setQualifier, updateComment, updateIssue, type Issue, type IssueUpdate, type SimpleUser, type TimelineItem } from '../../api/issues';
@@ -44,7 +47,9 @@ import { IssueCommentComposer, SignedOutBanner, type IssueCommentComposerHandle 
 import { IssueBody } from '../../legacy/issue-body/IssueBody';
 import { ContentWrapper } from '../../legacy/issue-viewer/header/Header';
 import viewerStyles from '../../legacy/issue-viewer/IssueViewer.module.css';
+import { ReviewThreadsContext } from '../../legacy/diff-lines/conversations/ReviewThreadsContext';
 import { MergeBox } from '../../legacy/mergebox/MergeBox';
+import { ReviewMenuButton } from '../../legacy/pull-requests/review-menu/ReviewMenuButton';
 import { PullRequestHeader, type PullRequestTabKey } from '../../legacy/pull-requests/PullRequestHeader';
 import { useCurrentRepo } from '../../repos/RepoContext';
 import { ChangedFiles, CommitGroups } from '../CompareView';
@@ -57,6 +62,8 @@ import issueStyles from '../issues/IssueView.module.css';
 import pullStyles from './PullView.module.css';
 import { buildPullEntries, participantsOf } from '../issues/timeline-entries';
 import { latestOpinionatedReviews, latestReviews, pullState } from './pull-state';
+import { threadsOfReview } from './review-threads';
+import { useReviewThreads } from './use-review-threads';
 
 const TAB_KEYS: PullRequestTabKey[] = ['conversation', 'commits', 'checks', 'files'];
 
@@ -68,6 +75,7 @@ export function PullView() {
   const tab: PullRequestTabKey = TAB_KEYS.includes(tabParam as PullRequestTabKey) ? (tabParam as PullRequestTabKey) : 'conversation';
   const { api, user } = useApi();
   const location = useLocation();
+  const navigate = useNavigate();
   const [pull, setPull] = useState<PullRequestFull>();
   const [issue, setIssue] = useState<Issue>();
   const [timeline, setTimeline] = useState<TimelineItem[]>([]);
@@ -130,6 +138,35 @@ export function PullView() {
   );
 
   const viewer: SimpleUser | null = user ? { login: user.login, id: Number(user.id ?? 0), avatar_url: user.avatar_url ?? undefined } : null;
+  const pullUrl = href(pullPath(owner, repo, number));
+  const filesUrl = href(pullPath(owner, repo, number, 'files'));
+  const reviewViewer = useMemo(() => (user ? { login: user.login, avatarUrl: user.avatar_url ?? '', profileHref: href(userPath(user.login)) } : null), [user]);
+  const repository = useMemo(() => ({ isPrivate: !!repoInfo?.private, name: repo, owner: { login: owner } }), [repoInfo?.private, repo, owner]);
+  const reloadReviews = useCallback(async () => {
+    setReviews(await listReviews(api, owner, repo, number).catch(() => [] as Review[]));
+  }, [api, owner, repo, number]);
+  const review = useReviewThreads({
+    api,
+    owner,
+    repo,
+    number,
+    headSha: pull?.head.sha ?? '',
+    pullAuthorLogin: pull?.user?.login,
+    reviews,
+    viewer: reviewViewer,
+    repository,
+    pullUrl,
+    userHref: hrefs.user,
+    issueHref: hrefs.issue,
+    onReviewsChanged: reloadReviews,
+  });
+
+  // `#r{id}` on Files changed: scroll to the review comment once the diff is rendered.
+  useEffect(() => {
+    if (tab !== 'files' || !files || !/^r\d+$/.test(anchor)) return;
+    const t = window.setTimeout(() => document.getElementById(anchor)?.scrollIntoView({ block: 'center' }), 50);
+    return () => window.clearTimeout(t);
+  }, [tab, files, anchor, review.threads]);
 
   if (!Number.isInteger(number) || number <= 0) return <Navigate to={pullsPath(owner, repo)} replace />;
   if (error instanceof ApiError && error.status === 404) return <NotFound />;
@@ -150,8 +187,6 @@ export function PullView() {
 
   const state = pullState(pull);
   const canEdit = !!viewer;
-  const pullUrl = href(pullPath(owner, repo, number));
-  const repository = { isPrivate: !!repoInfo?.private, name: repo, owner: { login: owner } };
   const author = pull.user;
   // The issue side carries labels, assignees and milestone; fall back to the pull body.
   const issueSide: Issue =
@@ -232,7 +267,28 @@ export function PullView() {
   } else if (tab === 'files') {
     body = files ? (
       files.length ? (
-        <ChangedFiles files={files} />
+        <ChangedFiles
+          files={files}
+          commentable
+          toolbar={
+            viewer ? (
+              <ReviewMenuButton
+                currentUserLogin={viewer.login}
+                pullRequestAuthorLogin={pull.user?.login}
+                pullRequestState={state}
+                viewerCanWriteToRepo={!!repoInfo?.permissions?.push}
+                pendingComments={review.pending}
+                hasPendingReview={!!review.pendingReview}
+                commentHref={(id) => `${filesUrl}#r${id}`}
+                onSubmit={review.submitReview}
+                onDiscard={review.discardReview}
+                onSubmitted={(r) => {
+                  if (r) navigate({ pathname: pullPath(owner, repo, number), hash: `pullrequestreview-${r.id}` });
+                }}
+              />
+            ) : undefined
+          }
+        />
       ) : (
         <p className="color-fg-muted">No files changed.</p>
       )
@@ -248,13 +304,18 @@ export function PullView() {
       <div className={clsx(viewerStyles.issueViewerContainer, issueStyles.page)} data-testid="pull-request-container">
         {header}
         <ContentWrapper>
-          <div className="width-full mt-3">{body}</div>
+          <ReviewThreadsContext value={review.context}>
+            <div className="width-full mt-3">{body}</div>
+          </ReviewThreadsContext>
         </ContentWrapper>
       </div>
     );
   }
 
-  const entries = buildPullEntries(timeline, reviews, commits);
+  // A comment-only review without a body or threads of its own (a reply to another thread) has no
+  // timeline item of its own, as in legacy ReviewSummaryItem.
+  const timelineReviews = reviews.filter((r) => !(r.state === 'COMMENTED' && !r.body.trim() && threadsOfReview(review.threads, r.id).length === 0));
+  const entries = buildPullEntries(timeline, timelineReviews, commits);
   const opinionated = latestOpinionatedReviews(reviews);
   const closeReopen =
     canEdit && state !== 'MERGED' ? (
@@ -287,10 +348,13 @@ export function PullView() {
               userHref={hrefs.user}
             />
             <div className={viewerStyles.commentsContainer}>
+              <ReviewThreadsContext value={review.context}>
               <IssueTimeline
                 items={timeline}
                 entries={entries}
                 pull={{ baseRefName: pull.base.ref, headRefName: pull.head.ref }}
+                reviewThreads={(id) => threadsOfReview(review.threads, id)}
+                threadHref={(t) => `${filesUrl}#r${t.comments[0]?.id ?? t.id}`}
                 issueAuthorLogin={author?.login}
                 viewer={viewer}
                 repository={repository}
@@ -311,6 +375,7 @@ export function PullView() {
                 }
                 highlightedId={anchor}
               />
+              </ReviewThreadsContext>
             </div>
             <div className={pullStyles.mergeBoxRow}>
               <MergeBox

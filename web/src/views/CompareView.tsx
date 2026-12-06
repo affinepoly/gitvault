@@ -327,7 +327,12 @@ function toEntry(file: FileChange): FileEntry {
   };
 }
 
-export function ChangedFiles({ files }: { files: FileChange[] }) {
+/**
+ * `commentable` turns on review comments in the diffs (needs a ReviewThreadsContext provider);
+ * `toolbar` goes to the right of the summary line (the pull request review menu button, as in
+ * the legacy PullRequestFilesToolbar).
+ */
+export function ChangedFiles({ files, commentable = false, toolbar }: { files: FileChange[]; commentable?: boolean; toolbar?: React.ReactNode }) {
   const entries = useMemo(() => files.map(toEntry), [files]);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const [viewed, setViewed] = useState<ReadonlySet<string>>(() => new Set());
@@ -360,10 +365,13 @@ export function ChangedFiles({ files }: { files: FileChange[] }) {
   return (
     <section aria-label="Files changed">
       <h2 className="sr-only">Files changed</h2>
-      <div className="d-flex flex-items-center py-2 mb-2 color-fg-muted">
-        Showing&nbsp;<strong className="color-fg-default">{plural(files.length, 'changed file')}</strong>&nbsp;with&nbsp;
-        <strong className="color-fg-default">{plural(adds, 'addition')}</strong>&nbsp;and&nbsp;
-        <strong className="color-fg-default">{plural(dels, 'deletion')}</strong>.
+      <div className="d-flex flex-items-center py-2 mb-2 color-fg-muted gap-2">
+        <div className="flex-1">
+          Showing&nbsp;<strong className="color-fg-default">{plural(files.length, 'changed file')}</strong>&nbsp;with&nbsp;
+          <strong className="color-fg-default">{plural(adds, 'addition')}</strong>&nbsp;and&nbsp;
+          <strong className="color-fg-default">{plural(dels, 'deletion')}</strong>.
+        </div>
+        {toolbar}
       </div>
       <div className="d-flex" style={{ gap: 'var(--base-size-16)' }}>
         {showTree ? (
@@ -426,7 +434,7 @@ export function ChangedFiles({ files }: { files: FileChange[] }) {
                 />
                 {isCollapsed ? null : (
                   <div className={diffTableStyles.diffBody}>
-                    <DiffLines diffEntryData={e.data} tableAriaLabel={`Diff for: ${e.file.filename}`} />
+                    <DiffLines diffEntryData={e.data} tableAriaLabel={`Diff for: ${e.file.filename}`} commentable={commentable} />
                   </div>
                 )}
               </div>

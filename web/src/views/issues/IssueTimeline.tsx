@@ -13,6 +13,8 @@ import { Timeline } from '@primer/react';
 import { buildEntries, shouldAddDivider, type TimelineEntry } from './timeline-entries';
 
 import type { SimpleUser, TimelineItem } from '../../api/issues';
+import { ThreadPreview } from '../../legacy/pull-requests/comments/ThreadPreview';
+import type { ReviewThread } from '../pulls/review-threads';
 import { toStateReasonEnum } from '../../legacy/issue-pr-state/use-issue-pr-state';
 import avatarStyles from '../../legacy/commenting/Avatar.module.css';
 import { IssueCommentViewer } from '../../legacy/commenting/IssueCommentViewer';
@@ -73,6 +75,10 @@ type Props = {
   /** Pre-built entries (pull requests); defaults to `buildEntries(items)`. */
   entries?: TimelineEntry[];
   pull?: { baseRefName: string; headRefName: string };
+  /** Pull requests: the review threads started by a review (legacy ReviewSummaryItem threads). */
+  reviewThreads?: (reviewId: number) => ReviewThread[];
+  /** Where a thread's "jump to the comment in the diff" link goes. */
+  threadHref?: (thread: ReviewThread) => string;
 };
 
 export function IssueTimeline(props: Props) {
@@ -234,10 +240,19 @@ export function IssueTimeline(props: Props) {
                 />
               </div>
             ) : null;
+          const threads = entry.kind === 'review' ? (props.reviewThreads?.(entry.review.id) ?? []) : [];
+          const reviewThreads = threads.length ? (
+            <div className="d-flex flex-column gap-3 mb-3" style={{ marginLeft: 'var(--base-size-40, 40px)' }}>
+              {threads.map((t) => (
+                <ThreadPreview key={t.id} thread={t} href={props.threadHref?.(t) ?? `#r${t.id}`} />
+              ))}
+            </div>
+          ) : null;
           return wrapElement(
             <TimelineRowBorder itemKey={entry.key} addDivider={addDivider} isMajor={false}>
               {row}
               {reviewBody}
+              {reviewThreads}
             </TimelineRowBorder>,
             undefined,
             entry.key,
