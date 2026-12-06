@@ -130,6 +130,30 @@ impl<L: RepoLocator> GitTransport<L> {
     /// upload-pack with protocol v2, as git's http-backend does) and the
     /// advertisement.
     pub async fn advertise(&self, repo: RepoId, service: Service, protocol: Option<&str>) -> Result<Vec<u8>, GitError> {
+        let refs = self.ref_advertisement(repo, service, protocol).await?;
+        let mut body = Vec::new();
+        if !(service == Service::UploadPack && wants_v2(protocol)) {
+            pkt::write(&mut body, format!("# service={}\n", service.name()).as_bytes());
+            pkt::flush(&mut body);
+        }
+        body.extend_from_slice(&refs);
+        Ok(body)
+    }
+
+    /// The bare ref advertisement, as git sends it first on an SSH session
+    /// (no `# service=` preamble).
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository.
+    /// - `service`: the service whose advertisement is wanted.
+    /// - `protocol`: the client's `GIT_PROTOCOL` value.
+    ///
+    /// # Returns
+    /// Ok() and the advertisement bytes.
+    ///
+    /// # Errors
+    /// `GitError::RepoNotFound` without a repository on disk, or git's error.
+    pub async fn ref_advertisement(&self, repo: RepoId, service: Service, protocol: Option<&str>) -> Result<Vec<u8>, GitError> {
         let git_dir = self.git_dir(repo)?;
         let mut cmd = self.runner.cmd(&git_dir).clean_env();
         cmd = match service {
@@ -144,13 +168,7 @@ impl<L: RepoLocator> GitTransport<L> {
             .run()
             .await?
             .ok()?;
-        let mut body = Vec::new();
-        if !(service == Service::UploadPack && wants_v2(protocol)) {
-            pkt::write(&mut body, format!("# service={}\n", service.name()).as_bytes());
-            pkt::flush(&mut body);
-        }
-        body.extend_from_slice(&out.stdout);
-        Ok(body)
+        Ok(out.stdout)
     }
 
     /// Starts upload-pack for streaming: the caller writes the client's

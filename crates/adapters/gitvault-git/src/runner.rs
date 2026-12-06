@@ -382,6 +382,16 @@ impl GitChild {
         Ok(Exit { code: status.code(), stderr })
     }
 
+    /// Resolves when git has exited, without collecting anything; call
+    /// [`GitChild::wait`] afterwards for the status.
+    ///
+    /// # Note
+    /// Cancel-safe: meant for `tokio::select!` against the input the
+    /// caller is still feeding to git.
+    pub async fn exited(&mut self) {
+        let _ = self.child.wait().await;
+    }
+
     /// Kills git now (it is also killed when dropped, with [`Cancel::Kill`]).
     pub async fn kill(&mut self) {
         let _ = self.child.kill().await;

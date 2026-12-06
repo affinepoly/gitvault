@@ -133,6 +133,9 @@ impl Quarantine {
         let drain = tokio::spawn(async move { tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await });
         let mut total = 0u64;
         let mut too_large = false;
+        // index-pack stops reading at the end of the pack, which may come
+        // before the end of the stream (an SSH client waits for the report
+        // without closing its side): stop feeding as soon as git exits.
         while n > 0 {
             total += n as u64;
             if total > max_bytes {
@@ -143,7 +146,11 @@ impl Quarantine {
                 // git stopped reading: its exit status says why.
                 break;
             }
-            n = pack.read(&mut buf).await.map_err(|_| failed())?;
+            n = tokio::select! {
+                biased;
+                _ = child.exited() => 0,
+                r = pack.read(&mut buf) => r.map_err(|_| failed())?,
+            };
         }
         if too_large {
             child.kill().await;

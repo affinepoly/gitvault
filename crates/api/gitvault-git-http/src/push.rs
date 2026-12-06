@@ -233,10 +233,14 @@ async fn receive<B: GitHttpBackend, R: AsyncRead + Unpin + Send>(
             return push.report(Err(UNPACK_FAILED.into()));
         }
     };
-    let unpacked = tokio::time::timeout_at(deadline, quarantine.unpack_stream(pack, settings.max_pack_bytes)).await;
-    if let Err(e) = unpacked.unwrap_or_else(|_| Err(UNPACK_FAILED.to_owned())) {
-        push.deny_all(policy::UNPACKER_ERROR);
-        return push.report(Err(e));
+    // A push of deletions only sends no packfile (git receive-pack reads one
+    // only when some command has a new object).
+    if !req.commands.iter().all(|c| c.is_delete()) {
+        let unpacked = tokio::time::timeout_at(deadline, quarantine.unpack_stream(pack, settings.max_pack_bytes)).await;
+        if let Err(e) = unpacked.unwrap_or_else(|_| Err(UNPACK_FAILED.to_owned())) {
+            push.deny_all(policy::UNPACKER_ERROR);
+            return push.report(Err(e));
+        }
     }
     for (i, c) in req.commands.iter().enumerate() {
         if c.is_delete() {
