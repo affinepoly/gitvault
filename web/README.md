@@ -13,14 +13,21 @@ It is not a Rust crate and is not part of the Cargo workspace.
 | TypeScript (`strict`, `noUncheckedIndexedAccess`) | 7.0 | Apache-2.0 (dev) |
 | Vite + `@vitejs/plugin-react` | 8.4 / 6.3 | MIT (dev) |
 | Vitest | 5.1 | MIT (dev) |
+| `@primer/react` (components, ThemeProvider, BaseStyles) | 38.48 | MIT |
+| `@primer/primitives` (design tokens and light/dark themes) | 11.10 | MIT |
+| `@primer/css` (global utility and `markdown-body` classes) | 22.3 | MIT |
+| `react-markdown` + `remark-gfm` (README and release notes) | 10.1 / 4.0 | MIT |
+| Playwright (screenshots only) | 1.65 | Apache-2.0 (dev) |
 
-Vite compiles CSS with Lightning CSS (MPL-2.0, a Vite dependency), which also
-handles the nesting and `@custom-media --viewportRange-*` rules of the legacy
-CSS modules. `@primer/react` is **not** used: the imported components only
-needed a few Primer primitives (`Heading`, `Link`, `Label`), which are plain
-elements here, and Primer React would add styled-components and a theme
-provider for little gain. Styles are our own `src/tokens.css` (legacy token
-names) and `src/style.css`, plus imported CSS modules.
+The design system is the one the legacy frontend is built on, at the same
+versions it shipped: Primer React components, the `@primer/primitives` token
+CSS (themes chosen by `<html data-color-mode data-light-theme data-dark-theme>`,
+see `src/app/theme.tsx`), and the `@primer/css` global classes (`d-flex`,
+`fgColor-muted`, `markdown-body`, ...) that legacy components use. The few
+legacy global classes not in `@primer/css` 22 (`Link--primary`, `Truncate`,
+...) are in `src/styles/global.css`. Vite compiles CSS with Lightning CSS
+(MPL-2.0, a Vite dependency), which handles the nesting and
+`@custom-media --viewportRange-*` rules of the legacy CSS modules.
 
 ## Run (development)
 
@@ -37,9 +44,8 @@ names) and `src/style.css`, plus imported CSS modules.
 
    The port is strict: if it is taken Vite fails instead of picking another.
 
-3. Open the page, sign in with a token (optional for public data), and enter a
-   repository id. The API addresses repositories as `/repositories/{id}`; the
-   `/repos/{owner}/{repo}` rewrite is not in the backend yet.
+3. Open the page, sign in with a token (optional for public data), and open a
+   repository by `owner/name`.
 
 ## Build and serve
 
@@ -58,44 +64,83 @@ server. If the backend is down it returns a 502 with a legacy-shaped JSON body.
 ## Test and check
 
 ```sh
-npm test             # Vitest: API client unit tests (src/**/*.test.ts)
+npm test             # Vitest: unit tests (src/**/*.test.ts)
 npm run typecheck    # tsc --noEmit over src/ and vite.config.ts
+npm run lint         # strict type check with the unused-code checks (ESLint is not set up yet)
+SHOT_TOKEN="$(cat /path/to/token)" npm run screenshots
 ```
 
-`npm run lint` runs the strict type check with the unused-code checks; ESLint is not set up yet.
+`npm run screenshots` builds the app, serves `dist/` with the `/api` proxy
+(upstream `GITVAULT_UPSTREAM`, default `http://127.0.0.1:8080`), signs in on the
+sign-in form with `SHOT_TOKEN` (optional; the token is only typed into the page,
+never written to disk) and saves every view (sign-in, home, repository overview,
+tree, file, branches, refs, compare, releases) at 1280px in light and dark to
+`screenshots/` (gitignored). `SHOT_REPO=owner/name`, `SHOT_LABEL=before`
+(subfolder) and `SHOT_WIDTH` change the run. Chromium comes from
+`npx playwright install chromium`.
 
 ## URLs
 
-Hash routing keeps the URL scheme of the earlier app, so old links still work
-and no server rewrite is needed:
+Hash routes with public paths (`src/app/paths.ts` builds them):
 
+- `#/` home: open a repository by `owner/name`; greets the user once `GET /user` works.
 - `#/signin`: token sign-in. Shows the server's 401 message.
-- `#/repo/{id}` or `#/repo/{id}/code?ref=&path=`: walks the tree from the
-  branch's commit tree with `git/trees/{sha}` and shows a directory or a blob
-  (`git/blobs/{sha}`), with a lazily loaded file tree pane.
-- `#/repo/{id}/branches`, `#/repo/{id}/refs`,
-  `#/repo/{id}/compare?base=&head=`, `#/repo/{id}/releases`.
+- `#/{owner}/{repo}`: repository overview (code tab).
+- `#/{owner}/{repo}/tree/{ref}/{path}`, `#/{owner}/{repo}/blob/{ref}/{path}`:
+  directory and file. Refs may contain slashes; the longest known branch or tag
+  that prefixes the path wins (`splitRefPath`).
+- `#/{owner}/{repo}/branches[/yours|active|stale|all]`, `/refs`, `/releases`,
+  `/compare[/{base}...{head}]`.
+- Other repository tabs (`/issues`, `/pulls`, `/actions`, ...) show a
+  placeholder until their feature registers a route.
+- Old links `#/repo/{id}[/{tab}]?ref=&path=&base=&head=` look the repository up
+  with `GET /repositories/{id}` and redirect to the public path.
+
+The API client calls `/repos/{owner}/{repo}/...`.
+
+## App frame
+
+The frame (`src/app/App.tsx`) is the legacy global navigation bar ported from
+`packages/global-navigation` (`src/shell/`): logo, context crumbs, search
+button (`/` opens it; it navigates to `#/search?q=`), create menu, issue/PR/repo
+links, notifications link, user menu (profile links, colour mode, sign out),
+and below it the local tab bar. Extension points for feature folders:
+
+| Extension | Where | How |
+| --- | --- | --- |
+| Top-level pages | `src/app/routes.tsx` (`appRoutes`) | Export a `RouteObject[]` from your folder and spread it in. Static segments (`/notifications`, `/settings/...`) outrank `/:owner/:repo`. |
+| Repository pages | `src/repos/routes.tsx` (`repoChildRoutes`) | Add a child route (`issues`, `pulls/:n`, ...); it renders inside `RepoLayout` and gets `useCurrentRepo()` (`{loc, repo}`). The tab bar already links `issues`, `pulls`, `actions`, `projects`, `wiki`, `security`, `pulse`, `settings`. |
+| Header crumbs and tabs | `useShellHeader({crumbs, localNavigation, selectedTab})` from `src/shell/ShellContext.tsx` | Call it with a memoized object in a page or layout; it is cleared on unmount. `RepoLayout` sets the owner/repo crumbs and the repository tabs. |
+| Top bar links, create menu, user menu | `src/shell/nav-items.ts` | Add `NavItem`s to `globalNavLinks`, `createMenuGroups`, `userMenuGroups`. `{login}` in a path is replaced with the signed-in login (items needing it are hidden until `/user` works). |
+| Signed-in user | `useApi().user` | `GET /user`, or `null` while signed out or while the endpoint returns 404. |
+| Avatars | `src/shell/UserAvatar.tsx` | Primer `Avatar` with a local identicon fallback (the API's avatar host may not be served). |
 
 ## Layout
 
 | Path | Role |
 | --- | --- |
-| `index.html`, `src/main.tsx` | Entry: React root inside a `HashRouter` |
-| `src/api/` | `Client` (typed GET per endpoint), `ApiError`, `X-RateLimit-*` parsing, blob decoding; `types.ts` has the response shapes; `client.test.ts` the unit tests. No React dependency. |
+| `index.html`, `src/main.tsx` | Entry: colour mode attributes, favicon, CSS imports (primitives, `@primer/css`, global), React root inside a `HashRouter` |
+| `public/favicon.svg` | Neutral GitVault mark (also `src/shell/GitVaultMark.tsx`) |
+| `src/api/` | `Client` (typed GET per endpoint, `/repos/{owner}/{repo}`), `ApiError`, `X-RateLimit-*` and `Link` parsing, blob decoding; `types.ts` has the response shapes. No React dependency. |
 | `src/session.ts` | Token in `sessionStorage`, with an in-memory fallback |
-| `src/app/` | `App` (shell, routes, rate-limit footer), `ApiContext` (one `Client`, token, 401 handling), `paths.ts` (route builders), `theme.tsx` (light/dark/auto toggle) |
-| `src/views/` | One component per view: `SignIn`, `Home`, `RepoPage` (header + tabs), `CodeView`, `BranchesView`, `RefsView`, `CompareView`, `ReleasesView` |
-| `src/components/` | `Icon` (Octicons), `BranchSelect`, `ErrorBox`, `useAsync`, commit row |
+| `src/app/` | `App` (frame), `routes.tsx`, `ApiContext` (one `Client`, token, `/user`, 401 handling), `paths.ts` (route builders and parsers), `theme.tsx` (Primer ThemeProvider and colour mode) |
+| `src/shell/` | Ported global navigation, create menu, user menu; `ShellContext`, `nav-items.ts` |
+| `src/repos/` | `RepoLayout` (loads the repository, crumbs, tabs), routes, old-link redirect, placeholder, refs cache |
+| `src/code-view/` | Code tab: overview, directory table, latest commit, README, file view |
+| `src/views/` | Other pages: `SignIn`, `Home`, `BranchesView`, `RefsView`, `CompareView`, `ReleasesView`, `NotFound` |
+| `src/components/` | `useAsync`/`Async`, `ErrorBox`, small helpers |
 | `src/legacy/` | Components and CSS modules imported from the legacy frontend (below) |
-| `src/tokens.css`, `src/style.css` | Design tokens with legacy names (light and dark) and global layout CSS |
+| `src/styles/global.css` | Frame rules and the legacy global classes missing from `@primer/css` |
+| `scripts/screenshots.mjs` | `npm run screenshots` |
 | `dev_server.py` | Static server for `dist/` plus `/api` proxy |
 | `LEGACY_MAP.md` | Legacy routes and components mapped to our features |
 
-All API data is rendered as React text children (no `dangerouslySetInnerHTML`).
-Auth: requests send `Authorization: token <t>`; a 401 clears the token and goes
-to sign-in with the message. Accessibility: skip link, focus moved to `<main>`
-on navigation, visible focus rings, real labels, `aria-current` on tabs,
-breadcrumbs and the file tree, live regions for loading, errors and the footer.
+API data is rendered as React text, or as Markdown through `react-markdown`
+without raw HTML (no `dangerouslySetInnerHTML`). Auth: requests send
+`Authorization: token <t>`; a 401 clears the token and goes to sign-in with the
+message. Accessibility: skip link, focus moved to `<main>` on navigation,
+Primer's focus styles, labelled controls, `aria-current` on tabs, crumbs and
+the file tree, live regions for loading, errors and the footer.
 
 ## Importing legacy components
 
@@ -109,13 +154,15 @@ own code recovered from a production bundle. To bring a component over:
    `@gitvault-ui/paths` -> `src/app/paths.ts`;
    `@gitvault-ui/screen-reader-heading` -> `src/legacy/shims/ScreenReaderHeading.tsx`;
    `clsx` -> `src/legacy/shims/clsx.ts` (aliased in `vite.config.ts` and `tsconfig.json`,
-   so imports stay unchanged); Primer `Heading`/`Link`/`Label` -> plain elements
-   with our global classes; Octicons import directly from `@primer/octicons-react`.
+   so imports stay unchanged); other small utilities -> `src/legacy/shims/`.
+   `@primer/react` and `@primer/octicons-react` imports stay as they are.
 3. Rewire data: legacy props come from Rails payloads or GraphQL. Map them from
    our REST types in `src/api/types.ts` in the calling view instead.
-4. CSS modules: if the rules survived they work as is (tokens in `tokens.css`,
-   `@custom-media` compiled by Lightning CSS; declare the media query in the same
-   file). If the dump only has the class-name map, write the rules again.
+4. CSS modules: if the rules survived, copy them unchanged (tokens come from
+   `@primer/primitives`; `@custom-media` is compiled by Lightning CSS, declare the
+   media query in the same file). If the dump only has the class-name map
+   (`// extracted by css-extract-rspack-plugin`), write the rules again with
+   Primer tokens and say so in the file header.
 
 Imported so far:
 
