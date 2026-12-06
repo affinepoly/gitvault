@@ -1,0 +1,21 @@
+[package]
+name = "gitvault-api-audit"
+description = "REST endpoints for the organization and enterprise audit logs, ported from app/api/audit_log/{organization,enterprise,helpers}.rb."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-api = { path = "../gitvault-api" }
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-orgs = { path = "../../domain/gitvault-orgs" }
+gitvault-audit = { path = "../../domain/gitvault-audit" }
+axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
