@@ -19,7 +19,9 @@ export default defineConfig({
   css: {
     // Legacy CSS modules use nesting and `@custom-media --viewportRange-*`; Lightning CSS compiles both.
     transformer: 'lightningcss',
-    lightningcss: { drafts: { customMedia: true } },
+    // `grid: false`: keep grid-template-areas / grid-area names global. Lightning CSS hashes them per
+    // module by default, which breaks legacy components whose areas span modules (list-view ListItem).
+    lightningcss: { drafts: { customMedia: true }, cssModules: { grid: false } },
   },
   server: { host: '127.0.0.1', port: 5173, strictPort: true, proxy },
   preview: { host: '127.0.0.1', port: 4173, proxy },
