@@ -580,6 +580,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-api-security"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "gitvault-api",
+ "gitvault-authz",
+ "gitvault-core",
+ "gitvault-security",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "gitvault-api-timeline"
 version = "0.1.0"
 dependencies = [
