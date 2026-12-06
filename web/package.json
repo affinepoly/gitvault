@@ -13,7 +13,9 @@
     "screenshots": "node scripts/screenshots.mjs",
     "assets": "node scripts/assets/generate.mjs",
     "e2e": "node e2e/run.ts",
-    "e2e:typecheck": "tsc -p e2e/tsconfig.json"
+    "e2e:typecheck": "tsc -p e2e/tsconfig.json",
+    "fuzz": "node fuzz/run.ts",
+    "fuzz:typecheck": "tsc -p fuzz/tsconfig.json"
   },
   "dependencies": {
     "@primer/css": "^22.3.3",
