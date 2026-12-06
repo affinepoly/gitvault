@@ -10,7 +10,7 @@
  * Changed: plain props instead of route query data; title editing inline (legacy
  * PullRequestEditTitleForm) with a Save/Cancel pair; the Code button, review menu, merge
  * status button, banners, stacks, change-base selector and processing indicator are not
- * ported.
+ * ported. The description row's `gap-2` spacing lives in PullRequestHeaderDescription.module.css.
  */
 import {
   ChecklistIcon,
@@ -31,6 +31,7 @@ import {Link as RouterLink} from 'react-router-dom'
 
 import branchNameStyles from './PullRequestBranchName.module.css'
 import branchesStyles from './PullRequestHeaderBranches.module.css'
+import descriptionStyles from './PullRequestHeaderDescription.module.css'
 import styles from './PullRequestHeader.module.css'
 import navStyles from './PullRequestHeaderNavigation.module.css'
 import summaryStyles from './PullRequestHeaderSummary.module.css'
@@ -183,8 +184,8 @@ export function PullRequestHeader({pullRequest, tabs, activeTab, branchHref, onT
           </PageHeader.TitleArea>
         )}
         <PageHeader.Description className="d-flex flex-column flex-items-start">
-          <div className="d-flex width-full flex-items-start gap-2 flex-column flex-sm-row flex-justify-between">
-            <div className="d-flex flex-items-center gap-2 flex-shrink-0">
+          <div className={clsx('d-flex width-full flex-items-start flex-column flex-sm-row flex-justify-between', descriptionStyles.descriptionRow)}>
+            <div className={clsx('d-flex flex-items-center flex-shrink-0', descriptionStyles.stateGroup)}>
               <PullRequestStateLabel state={pullRequest.state} />
             </div>
             <div className="flex-1 overflow-hidden">

@@ -1,0 +1,11 @@
+/*
+ * Spacing of the header description row (state label, then the summary), written for this app.
+ * Legacy PullRequestHeader.tsx spaces both with the global `gap-2` utility (8px), which
+ * @primer/css 22 no longer ships; the header was ported before src/styles/global.css defined it,
+ * so the state label touched the author link. Kept here so the header does not depend on a
+ * global utility: same value as legacy `gap-2`.
+ */
+.descriptionRow,
+.stateGroup {
+  gap: var(--base-size-8);
+}
