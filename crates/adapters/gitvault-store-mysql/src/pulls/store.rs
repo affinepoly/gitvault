@@ -218,7 +218,7 @@ impl PullStore for MysqlPullStore {
         sqlx::query(
             "INSERT INTO issue_events (issue_id, actor_id, repository_id, event, commit_id, created_at) \
              SELECT i.id, ?, i.repository_id, ?, ?, NOW() FROM issues i WHERE i.pull_request_id = ? \
-             ON DUPLICATE KEY UPDATE id = id",
+             ON DUPLICATE KEY UPDATE issue_events.id = issue_events.id",
         )
         .bind(merged.by.0)
         .bind(event::MERGED)
@@ -251,18 +251,18 @@ impl PullStore for MysqlPullStore {
     /// already belongs to another pull request is a `Conflict`.
     async fn save_review(&self, review: &Review) -> Result<(), StorageError> {
         let state = i32::from(review.state.db_value());
-        let res = sqlx::query(
+        sqlx::query(
             "INSERT INTO pull_request_reviews (id, pull_request_id, user_id, state, head_sha, body, \
              merge_base_sha, repository_id, created_at, updated_at, submitted_at) \
              SELECT ?, p.id, ?, ?, ?, ?, ?, p.repository_id, NOW(), NOW(), IF(? <> 0, NOW(), NULL) \
              FROM pull_requests p WHERE p.id = ? \
              ON DUPLICATE KEY UPDATE \
-               state = IF(pull_request_id = VALUES(pull_request_id), VALUES(state), state), \
-               head_sha = IF(pull_request_id = VALUES(pull_request_id), VALUES(head_sha), head_sha), \
-               body = IF(pull_request_id = VALUES(pull_request_id), VALUES(body), body), \
-               merge_base_sha = IF(pull_request_id = VALUES(pull_request_id), VALUES(merge_base_sha), merge_base_sha), \
-               submitted_at = IF(pull_request_id = VALUES(pull_request_id), COALESCE(submitted_at, VALUES(submitted_at)), submitted_at), \
-               updated_at = IF(pull_request_id = VALUES(pull_request_id), NOW(), updated_at)",
+               pull_request_reviews.state = IF(pull_request_reviews.pull_request_id = VALUES(pull_request_id), VALUES(state), pull_request_reviews.state), \
+               pull_request_reviews.head_sha = IF(pull_request_reviews.pull_request_id = VALUES(pull_request_id), VALUES(head_sha), pull_request_reviews.head_sha), \
+               pull_request_reviews.body = IF(pull_request_reviews.pull_request_id = VALUES(pull_request_id), VALUES(body), pull_request_reviews.body), \
+               pull_request_reviews.merge_base_sha = IF(pull_request_reviews.pull_request_id = VALUES(pull_request_id), VALUES(merge_base_sha), pull_request_reviews.merge_base_sha), \
+               pull_request_reviews.submitted_at = IF(pull_request_reviews.pull_request_id = VALUES(pull_request_id), COALESCE(pull_request_reviews.submitted_at, VALUES(submitted_at)), pull_request_reviews.submitted_at), \
+               pull_request_reviews.updated_at = IF(pull_request_reviews.pull_request_id = VALUES(pull_request_id), NOW(), pull_request_reviews.updated_at)",
         )
         .bind(review.id.0)
         .bind(review.user.0)
@@ -275,11 +275,11 @@ impl PullStore for MysqlPullStore {
         .execute(&self.pool)
         .await
         .map_err(se("pull_request_reviews"))?;
-        if res.rows_affected() > 0 {
-            return Ok(());
-        }
-        // Nothing inserted or changed: missing pull request, id owned by
-        // another pull request, or an unchanged row.
+        // The affected-row count cannot tell the outcomes apart: sqlx sets
+        // CLIENT_FOUND_ROWS, so a duplicate that the IFs leave unchanged
+        // (an id owned by another pull request) still counts 1. Read the
+        // owner back: this pull request (inserted or updated), another one
+        // (Conflict), or none (the pull request does not exist).
         let owner: Option<u64> = sqlx::query_scalar("SELECT pull_request_id FROM pull_request_reviews WHERE id = ?")
             .bind(review.id.0)
             .fetch_optional(&self.pool)

@@ -73,7 +73,7 @@ fn repo(id: RepoId, network: NetworkId, name: &str) -> Repository {
 #[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn create_rename_redirect_and_name_uniqueness() {
     let pools = fresh().await;
-    exec(&pools.users, "INSERT INTO users (id, login, type, created_at, updated_at) VALUES (9, 'acme', 'Organization', NOW(), NOW())").await;
+    exec(&pools.users, "INSERT INTO users (id, login, display_login, type, created_at, updated_at) VALUES (9, 'acme', 'acme', 'Organization', NOW(), NOW())").await;
     let store = MysqlRepoStore::new(pools.clone());
     let id = store.allocate_id().await.unwrap();
     let net = store.allocate_network().await.unwrap();
@@ -85,6 +85,12 @@ async fn create_rename_redirect_and_name_uniqueness() {
     assert_eq!(got.owner_kind, AccountKind::Organization);
     assert_eq!(got.network_id, net);
     assert_eq!(store.find_by_name(9, "web").await.unwrap().unwrap().id, id);
+    let sequence: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM repository_sequences WHERE repository_id = ? AND number = 0")
+        .bind(id.get())
+        .fetch_one(&pools.repositories)
+        .await
+        .unwrap();
+    assert_eq!(sequence, 1, "the number sequence is created with the repository");
 
     // Case-insensitive uniqueness per owner.
     let id2 = store.allocate_id().await.unwrap();

@@ -90,10 +90,12 @@ impl MysqlProcessedLog {
     /// caller should roll back its effect.
     pub async fn claim(conn: &mut MySqlConnection, consumer: &str, id: EventId) -> Result<bool, StorageError> {
         check_consumer(consumer)?;
-        // Affected rows: 1 inserted, 0 duplicate (the no-op update changes nothing).
+        // Affected rows: 1 inserted, 0 duplicate. Not ON DUPLICATE KEY
+        // UPDATE: sqlx sets CLIENT_FOUND_ROWS, under which a no-op update
+        // also counts 1. IGNORE only skips the duplicate key here: the
+        // consumer is checked above and the other columns are fixed.
         let n = sqlx::query(
-            "INSERT INTO processed_events (consumer, event_id, processed_at) VALUES (?, ?, UTC_TIMESTAMP(6)) \
-             ON DUPLICATE KEY UPDATE event_id = event_id",
+            "INSERT IGNORE INTO processed_events (consumer, event_id, processed_at) VALUES (?, ?, UTC_TIMESTAMP(6))",
         )
         .bind(consumer)
         .bind(id.0)

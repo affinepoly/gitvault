@@ -390,6 +390,18 @@ impl<B: DefaultBranchSource> MysqlRepoStore<B> {
         if res.rows_affected() == 0 {
             return Err(StoreError::Unavailable(format!("network {} does not exist", repo.network_id.0)));
         }
+        // The issue/pull request number sequence, created with the
+        // repository (legacy `after_create :create_sequence`,
+        // packages/repositories/app/models/repository/sequence.rb:12-15).
+        // IGNORE keeps an existing row (and its number) on a re-insert.
+        sqlx::query(
+            "INSERT IGNORE INTO repository_sequences (repository_id, number, created_at, updated_at) \
+             VALUES (?, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())",
+        )
+        .bind(repo.id.get())
+        .execute(&mut *tx)
+        .await
+        .map_err(sql_err("repository_sequences"))?;
         tx.commit().await.map_err(sql_err("commit"))
     }
 
