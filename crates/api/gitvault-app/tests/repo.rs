@@ -35,3 +35,15 @@ async fn checks_statuses_and_commit_suffixes() {
         .await;
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.raw);
 }
+
+#[tokio::test]
+async fn archives_redirect_and_readme() {
+    let w = world();
+    let r = w.send("GET", "/repos/octo/hello/tarball/main", None).await;
+    assert_eq!(r.status, StatusCode::FOUND, "{}", r.raw);
+    let r = w.send("GET", "/repos/octo/hello/readme", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body["name"], "README");
+    let r = w.send("GET", "/repos/octo/hello/license", None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+}

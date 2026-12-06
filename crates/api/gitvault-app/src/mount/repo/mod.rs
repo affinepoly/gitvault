@@ -19,11 +19,11 @@ use gitvault_core::ports::RepoInfo;
 
 use crate::state::{Core, Full};
 
+pub mod archives;
 pub mod checks;
 
 // Crates of this group not mounted yet (remove each line when mounting).
 use gitvault_api_contents as _;
-use gitvault_api_archives as _;
 use gitvault_api_release_assets as _;
 use gitvault_api_repo_admin as _;
 use gitvault_api_wikis as _;
@@ -37,16 +37,19 @@ use gitvault_lfs as _;
 
 pub struct Stores {
     pub checks: checks::Stores,
+    pub archives: archives::Stores,
 }
 
 impl Stores {
-    pub fn new(_core: &Arc<Core>) -> Self {
-        Stores { checks: checks::Stores::default() }
+    pub fn new(core: &Arc<Core>) -> Self {
+        Stores { checks: checks::Stores::default(), archives: archives::Stores::new(core) }
     }
 }
 
 pub fn routes() -> Router<Arc<Full>> {
-    Router::new().merge(gitvault_api_checks::routes::<Full>())
+    Router::new()
+        .merge(gitvault_api_checks::routes::<Full>())
+        .merge(gitvault_api_archives::routes::<Full>())
 }
 
 /// Polls a future once. The in-memory stores answer without waiting; a
