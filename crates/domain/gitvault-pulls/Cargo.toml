@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-gitvault-core = { path = "../../gitvault-core" }
+gitvault-core = { path = "../../core/gitvault-core" }
 gitvault-issues = { path = "../gitvault-issues" }
 
 [dev-dependencies]

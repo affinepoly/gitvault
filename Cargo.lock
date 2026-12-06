@@ -426,7 +426,7 @@ dependencies = [
 name = "gitvault-billing"
 version = "0.1.0"
 dependencies = [
- "gitvault-core",
+ "tokio",
 ]
 
 [[package]]
@@ -502,6 +502,8 @@ name = "gitvault-search"
 version = "0.1.0"
 dependencies = [
  "gitvault-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

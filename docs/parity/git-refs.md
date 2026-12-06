@@ -2,7 +2,7 @@
 
 Legacy source: `/work/decoded/app/api/git_refs.rb`, plus the helpers it calls (`app/api/app/error_dependency.rb`, `repositories_dependency.rb`, `input_dependency.rb`, `poll_interval_dependency.rb`), the serializer `app/api/serializer/git_data_dependency.rb#ref_hash`, and the global id code (`app/platform/objects/ref.rb`, `app/platform/objects/base/node.rb`).
 
-Rust: `crates/gitvault-api` (`src/refs.rs`), tested end to end in `tests/refs_api.rs` against real bare repositories.
+Rust: `crates/api/gitvault-api` (`src/refs.rs`), tested end to end in `tests/refs_api.rs` against real bare repositories.
 
 ## Endpoints
 

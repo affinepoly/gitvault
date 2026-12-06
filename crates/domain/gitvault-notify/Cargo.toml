@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-gitvault-core = { path = "../../gitvault-core" }
+gitvault-core = { path = "../../core/gitvault-core" }
 gitvault-issues = { path = "../gitvault-issues" }
 
 [dev-dependencies]

@@ -1,0 +1,11 @@
+[package]
+name = "gitvault-security"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-authz = { path = "../gitvault-authz" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }

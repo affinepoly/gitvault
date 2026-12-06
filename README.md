@@ -1,39 +1,64 @@
 # GitVault Rust rewrite
 
-Workspace for the Rust rewrite. Design decisions live in `docs/fundamentals/`.
-
-## Crates
-
-- `gitvault-core`: domain types and the `UpdateRef` service.
-  - `protection`: classic branch protections (rule selection, evaluation, bypass); see `docs/parity/branch-protection.md`
-  - `ids`: `RepoId`, `RepoScope`, sharding (fundamental 02)
-  - `refs`: `RefName`, `Oid`, `UpdateRef` (fundamental 01)
-  - `error`: error model with `ErrorKind` (fundamental 04)
-  - `ports`, `service`: ordering: authorize, branch protections, name guards, pre-receive hooks, git CAS, one transaction (fundamentals 01, 07, 08)
-  - `memory`: in-memory adapters for tests
+Workspace for the Rust rewrite of the legacy backend in `/work/decoded`. Design decisions live in `docs/fundamentals/`, parity notes and known gaps in `docs/parity/`, and database baselines in `schemas/`.
 
 ## Run
 
-    cargo test
-    cargo clippy --all-targets
+    cargo test --workspace
+    cargo clippy --workspace --all-targets -- -D warnings
 
-## Crates (cont.)
+## Layout
 
-- `gitvault-store-mysql`: `Transactional` over MySQL (sqlx 0.9). One transaction writes `ref_history` and `outbox` rows. Schema is `schemas/repositories_pushes/0001_ref_history_and_outbox.sql`.
-  - Integration tests in `tests/integration.rs` are `#[ignore]`d. Run them with `GITVAULT_TEST_MYSQL_URL=mysql://... cargo test -p gitvault-store-mysql --test integration -- --ignored` against a disposable MySQL 8 database. They have **not been run yet**.
+Crates are grouped by role under `crates/`. Workspace members are the globs `crates/{core,domain,adapters,api}/*`, so a new crate only needs a directory in the right group.
 
-- `gitvault-git`: `RefStore` over the git CLI. The compare-and-swap is `git update-ref <ref> <new> <old>`, so git verifies the old value under the ref lock. `FlatLocator` maps a `RepoId` to `<root>/<repo_id>.git`, the last segment of the legacy layout. Tests run against real bare repositories, including eight concurrent updates with exactly one winner. `ScriptHooks` runs custom pre-receive hooks as local executables (`hooks.rs`).
+### `crates/core`
 
-- `gitvault-api`: HTTP API (axum). The REST ref endpoints from `app/api/git_refs.rb`: get, get-all, matching, the deprecated list, create, update, and delete. Parity notes and known gaps are in `docs/parity/git-refs.md`. **Writes are not safe to expose yet**: classic branch protections, repository rulesets (`gitvault_core::rulesets`) and pre-receive hooks are enforced, but there is no persistent ruleset store, several rules fail closed, and the MySQL `ProtectionStore` is untested against a real database.
+- `gitvault-core`: shared types and the one ref write path.
+  - `ids`, `refs`, `error`, `auth`: identifiers, ref names and oids, the error model, principals and actions (fundamentals 01, 02, 04, 07).
+  - `service`: authorize, protection rules (classic + rulesets), name guards, pre-receive hooks, git compare-and-swap, one transaction (history + outbox).
+  - `protection`, `rulesets`: classic branch protections and repository rulesets; data-dependent rules fail closed. See `docs/parity/branch-protection.md`.
+  - `extract`: the ref/sha/path extractor behind the internal extract-ref endpoint.
+  - `ports`, `memory`: port traits and in-memory adapters.
+
+### `crates/domain`
+
+Domain logic ported from legacy packages, each with ports and in-memory adapters:
+
+| Crate | Scope |
+|---|---|
+| `gitvault-users` | accounts, login and email rules, suspension |
+| `gitvault-orgs` | organizations, teams, enterprises |
+| `gitvault-authz` | repository permission resolution, `AbilityAuthorizer` |
+| `gitvault-auth` | token formats, scopes, request authentication |
+| `gitvault-repos` | repository model, naming, visibility, rename, network layout |
+| `gitvault-apps` | apps, installations, app JWTs, installation tokens |
+| `gitvault-checks` | statuses, check suites/runs, deployments, required-checks evaluator |
+| `gitvault-webhooks` | hooks, payloads, signatures, outbox consumer |
+| `gitvault-issues` | issues, labels, milestones, sub-issues, shared ids |
+| `gitvault-timeline` | comments, reactions, issue events, timeline paging |
+| `gitvault-pulls` | pull requests, mergeability, merging, reviews |
+| `gitvault-notify` | subscriptions, recipients, mentions, notification threads |
+| `gitvault-billing` | plans, seats, entitlements |
+| `gitvault-security` | code/secret/dependency alert lifecycle, enablement, push-protection bypass |
+
+### `crates/adapters`
+
+- `gitvault-git`: git CLI adapters. `RefStore`/`RefReader` (CAS via `git update-ref <ref> <new> <old>`), `ScriptHooks` (pre-receive hooks), `objects` (commit/tree/blob/tag reads), `compare` (ahead/behind, diffs), `merge` (merge/squash/rebase via `merge-tree`). Tests use real bare repositories.
+- `gitvault-store-mysql`: `Transactional` (ref history + outbox) and `MysqlProtectionStore`.
+- `gitvault-store-mysql-accounts`: `AbilityStore` and `OrgStore` over the legacy accounts and abilities tables.
+- MySQL integration tests are `#[ignore]`d and need `GITVAULT_TEST_MYSQL_URL` pointing at a disposable MySQL 8 database. They have **not been run yet**.
+
+### `crates/api`
+
+- `gitvault-api`: HTTP API (axum). Ref endpoints (all 8 from `git_refs.rb`), git objects and contents, repositories, branches and compare, releases, auth headers and token revocation, and `platform` middleware (media types, versioning, rate limits, ETags, pagination). Only the ref endpoints are mounted in `router()` so far; the other modules expose `routes()` and are not wired in yet. **Writes are not safe to expose yet** (see below).
 
 ## Not yet built
 
-- Replication: the legacy system commits refs on every replica with a three-phase commit (`DGit.update_refs_coordinator`). `gitvault-git` is single-host.
-- Locator for the legacy network layout (`<network storage path>/<repo_id>.git`), which needs the network id from the database.
-- Authorization service adapter.
-- A persistent `RulesetStore` (only the in-memory one exists; the default `Deps` store is empty and enforces nothing).
-- Running the MySQL `ProtectionStore` (`gitvault-store-mysql::protection`) against a real database: its integration tests have never run. Teams, apps and deploy keys in allowances are not modelled (fail closed).
+- Wiring all API modules and the `platform` middleware into one router, with authentication ahead of the middleware.
+- Persistent stores for rulesets, releases, issues, pulls, timeline, notifications, checks, webhooks, apps and tokens (only in-memory adapters exist), and a MySQL users adapter.
+- Feeding the required-status-checks evaluator, review policy and "is a pull request merge" into core protection checks (they fail closed today).
+- Credentials on `Principal` (token scopes, app installations), so authorization can narrow by credential.
+- Replication (legacy three-phase commit across replicas); `gitvault-git` is single-host.
 - Reconciler: `ReconcileQueue` is only a port.
-- `RepoScope` is defined but not yet required by the ports.
-- sqlx compile-time query checking (fundamental 03) needs a database at build time; queries are runtime-checked for now.
-
+- sqlx compile-time query checking needs a database at build time; queries are runtime-checked for now.
+- In progress: Actions and search crates.

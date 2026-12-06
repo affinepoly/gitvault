@@ -11,10 +11,10 @@ Legacy sources (`/work/decoded`):
 
 Rust:
 
-- `crates/gitvault-core/src/protection.rs`: rule selection and evaluation.
-- `crates/gitvault-core/src/service.rs`: where the checks sit in the write path.
-- `crates/gitvault-core/src/ports.rs`: `ProtectionStore`, `PreReceiveHooks`, `HookOutcome`, and the git facts on `RefReader` (`is_ancestor`, `contains_merge_commit`).
-- `crates/gitvault-git/src/hooks.rs`: `ScriptHooks`, the hook adapter.
+- `crates/core/gitvault-core/src/protection.rs`: rule selection and evaluation.
+- `crates/core/gitvault-core/src/service.rs`: where the checks sit in the write path.
+- `crates/core/gitvault-core/src/ports.rs`: `ProtectionStore`, `PreReceiveHooks`, `HookOutcome`, and the git facts on `RefReader` (`is_ancestor`, `contains_merge_commit`).
+- `crates/adapters/gitvault-git/src/hooks.rs`: `ScriptHooks`, the hook adapter.
 
 ## Write path order
 
