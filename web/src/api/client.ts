@@ -79,6 +79,8 @@ export interface ClientOptions {
   fetch?: FetchLike;
   onRateLimit?: (r: RateLimit) => void;
   onUnauthorized?: (e: ApiError) => void;
+  /** Reuse successful non-immutable responses for this long (default 0). */
+  cacheTtlMs?: number;
 }
 
 export class Client {
@@ -87,6 +89,9 @@ export class Client {
   fetchImpl: FetchLike;
   onRateLimit: (r: RateLimit) => void;
   onUnauthorized: (e: ApiError) => void;
+  /** How long non-immutable responses are reused; 0 disables reuse (in-flight requests are still shared). */
+  cacheTtlMs: number;
+  private cache = new Map<string, { at: number; done: boolean; immutable: boolean; value: Promise<{ data: unknown; headers: Headers }> }>();
 
   constructor(opts: ClientOptions = {}) {
     this.base = opts.base ?? '/api';
@@ -94,6 +99,7 @@ export class Client {
     this.fetchImpl = opts.fetch ?? ((input, init) => fetch(input, init));
     this.onRateLimit = opts.onRateLimit ?? (() => {});
     this.onUnauthorized = opts.onUnauthorized ?? (() => {});
+    this.cacheTtlMs = opts.cacheTtlMs ?? 0;
   }
 
   /** GET a JSON resource. Throws ApiError on network, HTTP or parse failure. */
@@ -101,8 +107,45 @@ export class Client {
     return (await this.getWithHeaders<T>(path)).data;
   }
 
-  /** GET a JSON resource and keep the response headers (for `Link` pagination). */
-  async getWithHeaders<T>(path: string): Promise<{ data: T; headers: Headers }> {
+  /**
+   * GET a JSON resource and keep the response headers (for `Link` pagination).
+   * Identical concurrent requests share one fetch, and successful responses are cached: forever
+   * for SHA-addressed git objects (immutable), `cacheTtlMs` for everything else. Errors are not cached.
+   */
+  getWithHeaders<T>(path: string): Promise<{ data: T; headers: Headers }> {
+    const now = Date.now();
+    const hit = this.cache.get(path);
+    if (hit && (!hit.done || hit.immutable || now - hit.at < this.cacheTtlMs)) return hit.value as Promise<{ data: T; headers: Headers }>;
+    const value = this.fetchJson<T>(path);
+    const entry = { at: now, done: false, immutable: isImmutablePath(path), value };
+    this.cache.set(path, entry);
+    value.then(
+      () => {
+        entry.done = true;
+        entry.at = Date.now();
+      },
+      () => {
+        if (this.cache.get(path) === entry) this.cache.delete(path);
+      },
+    );
+    if (this.cache.size > MAX_CACHE) {
+      const oldest = this.cache.keys().next().value;
+      if (oldest !== undefined) this.cache.delete(oldest);
+    }
+    return value;
+  }
+
+  /** Store a response under another path that is known to return the same data (e.g. a tree fetched by ref, under its SHA). */
+  prime(path: string, data: unknown): void {
+    this.cache.set(path, { at: Date.now(), done: true, immutable: isImmutablePath(path), value: Promise.resolve({ data, headers: new Headers() }) });
+  }
+
+  /** Drop cached responses (call when the token changes). */
+  clearCache(): void {
+    this.cache.clear();
+  }
+
+  private async fetchJson<T>(path: string): Promise<{ data: T; headers: Headers }> {
     const headers: Record<string, string> = { Accept: 'application/json' };
     const t = this.getToken();
     if (t) headers.Authorization = `token ${t}`;
@@ -174,6 +217,12 @@ export class Client {
     return this.get(`${repoBase(r)}/releases?per_page=30&page=${page}`);
   }
 }
+
+const MAX_CACHE = 500;
+const SHA = '[0-9a-f]{40}';
+const IMMUTABLE = new RegExp(`/git/(trees|blobs|commits|tags)/${SHA}$|/commits/${SHA}$`, 'i');
+/** Git objects addressed by full SHA never change. */
+export const isImmutablePath = (path: string): boolean => IMMUTABLE.test(path);
 
 /** Owner and name of a repository, as in the public `/repos/{owner}/{repo}` URLs. */
 export interface RepoRef {

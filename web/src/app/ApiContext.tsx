@@ -33,7 +33,10 @@ export function ApiProvider({ children }: { children: ReactNode }) {
       new Client({
         getToken: session.get,
         onRateLimit: setRateLimit,
+        // Reuse responses for a short while so moving between views does not refetch the same data.
+        cacheTtlMs: 30_000,
         onUnauthorized(e) {
+          api.clearCache();
           session.clear();
           setToken(null);
           authMsg.current = e.message;
@@ -66,10 +69,12 @@ export function ApiProvider({ children }: { children: ReactNode }) {
       token,
       user,
       signIn(t) {
+        api.clearCache();
         session.set(t);
         setToken(t);
       },
       signOut() {
+        api.clearCache();
         session.clear();
         setToken(null);
       },

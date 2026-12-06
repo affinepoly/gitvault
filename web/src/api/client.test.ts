@@ -101,3 +101,27 @@ test('commit count comes from the Link header', async () => {
   assert.equal(lastPage(null, 0, 1), 0);
   assert.equal(lastPage(link, 1, 30), null);
 });
+
+test('concurrent identical GETs share one fetch; SHA objects are cached', async () => {
+  const f = fakeFetch(200, { sha: 'x' });
+  const c = new Client({ fetch: f, base: '' });
+  const sha = 'a'.repeat(40);
+  await Promise.all([c.branches(R), c.branches(R)]);
+  assert.equal(f.calls.length, 1);
+  await c.branches(R); // TTL 0: fetched again once settled
+  assert.equal(f.calls.length, 2);
+  await c.tree(R, sha);
+  await c.tree(R, sha);
+  assert.equal(f.calls.length, 3);
+  c.clearCache();
+  await c.tree(R, sha);
+  assert.equal(f.calls.length, 4);
+});
+
+test('failed responses are not cached', async () => {
+  const f = fakeFetch(500, { message: 'boom' });
+  const c = new Client({ fetch: f, base: '', cacheTtlMs: 60_000 });
+  await assert.rejects(c.repo(R));
+  await assert.rejects(c.repo(R));
+  assert.equal(f.calls.length, 2);
+});
