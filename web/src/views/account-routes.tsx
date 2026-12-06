@@ -5,5 +5,18 @@
  */
 import type { RouteObject } from 'react-router-dom';
 import { DashboardPage } from './dashboard/DashboardPage';
+import { NotificationsPage } from './notifications/NotificationsPage';
+import { OrgRoute } from './org/OrgPage';
+import { OwnerPage } from './profile/ProfilePage';
+import { SearchPage } from './search/SearchPage';
 
-export const accountRoutes: RouteObject[] = [{ path: '/', element: <DashboardPage /> }];
+export const accountRoutes: RouteObject[] = [
+  { path: '/', element: <DashboardPage /> },
+  { path: '/orgs/:org', element: <OrgRoute tab="overview" /> },
+  { path: '/orgs/:org/repositories', element: <OrgRoute tab="repositories" /> },
+  { path: '/orgs/:org/people', element: <OrgRoute tab="people" /> },
+  { path: '/orgs/:org/teams', element: <OrgRoute tab="teams" /> },
+  { path: '/notifications', element: <NotificationsPage /> },
+  { path: '/search', element: <SearchPage /> },
+  { path: '/:owner', element: <OwnerPage /> },
+];
