@@ -21,10 +21,10 @@ use crate::state::{Core, Full};
 
 pub mod archives;
 pub mod checks;
+pub mod release_assets;
 
 // Crates of this group not mounted yet (remove each line when mounting).
 use gitvault_api_contents as _;
-use gitvault_api_release_assets as _;
 use gitvault_api_repo_admin as _;
 use gitvault_api_wikis as _;
 use gitvault_api_pages as _;
@@ -38,11 +38,16 @@ use gitvault_lfs as _;
 pub struct Stores {
     pub checks: checks::Stores,
     pub archives: archives::Stores,
+    pub release_assets: release_assets::Stores,
 }
 
 impl Stores {
     pub fn new(core: &Arc<Core>) -> Self {
-        Stores { checks: checks::Stores::default(), archives: archives::Stores::new(core) }
+        Stores {
+            checks: checks::Stores::default(),
+            archives: archives::Stores::new(core),
+            release_assets: release_assets::Stores::default(),
+        }
     }
 }
 
@@ -50,6 +55,7 @@ pub fn routes() -> Router<Arc<Full>> {
     Router::new()
         .merge(gitvault_api_checks::routes::<Full>())
         .merge(gitvault_api_archives::routes::<Full>())
+        .merge(gitvault_api_release_assets::routes::<Full>())
 }
 
 /// Polls a future once. The in-memory stores answer without waiting; a
@@ -108,11 +114,11 @@ pub async fn commit_checks(
 }
 
 /// `release_hash`'s `assets` for a release.
-pub async fn release_assets_json(_full: &Full, _repo: &RepoInfo, _release: &Release) -> Vec<Value> {
-    Vec::new()
+pub async fn release_assets_json(full: &Full, repo: &RepoInfo, release: &Release) -> Vec<Value> {
+    release_assets::assets_json(full, repo, release).await
 }
 
 /// Deletes what depends on a release before its row goes.
-pub async fn release_deleting(_full: &Full, _repo: &RepoInfo, _release: &Release) -> Result<(), String> {
-    Ok(())
+pub async fn release_deleting(full: &Full, repo: &RepoInfo, release: &Release) -> Result<(), String> {
+    release_assets::release_deleting(full, repo, release).await
 }
