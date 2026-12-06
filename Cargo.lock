@@ -703,6 +703,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-api-protection"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "gitvault-api",
+ "gitvault-core",
+ "gitvault-orgs",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "gitvault-api-pulls"
 version = "0.1.0"
 dependencies = [
