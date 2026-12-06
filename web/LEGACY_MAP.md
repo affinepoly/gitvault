@@ -68,8 +68,12 @@ round), **needs backend**, **out of scope**.
 | `/:owner/:repo/security/*`, `settings/*`, `rules/*` | `packages/security-campaigns`, `packages/repos-rules`, settings packages | Security, settings, rulesets | needs backend |
 | `/:owner/:repo/graphs/*`, `/pulse` | `packages/repos-*` charts | Insights | needs backend |
 | `/:owner/:repo/projects`, memex | `packages/memex`, `packages/repository-projects` | Projects | needs backend |
-| `/orgs/:org/repositories`, `/repos` | `packages/org-repos-list`, `packages/repos-list` | Repository lists | later (`/users/{u}/repos`, `/orgs/{o}/repos`) |
-| search | `packages/blackbird-search` | Code search | needs backend |
+| `/orgs/:org/repositories`, `/repos` | `packages/org-repos-list`, `packages/repos-list` | Repository lists | ported (`src/views/org`, `src/views/shared/RepositoriesPanel.tsx`) |
+| `/` (dashboard) | `packages/dashboard-repositories`, `packages/dashboard-lists`; feed server-rendered | Home dashboard | ported (`src/views/dashboard`) |
+| `/:user` (profile) | server-rendered (`users/show`, vcard); `packages/profile-reference`, `bundles/profile/pinned-items.scss` | Profile | ported (`src/views/profile`, legacy look) |
+| `/orgs/:org`, `/orgs/:org/people`, `/teams` | server-rendered (`orgs/show`, header) | Organisation pages | ported (`src/views/org`, legacy look) |
+| `/notifications` | server-rendered; `bundles/notifications/list-item.scss`, `packages/notifications-subscriptions-menu` | Notifications inbox, watch menu | ported (`src/views/notifications`) |
+| `/search` | `packages/blackbird-search`, `packages/search-dropdown` | Search (repositories, issues, pull requests, users) | ported (`src/views/search`); code search needs backend |
 | `/copilot/*`, `/:owner/:repo/agents*`, `/models*`, `/tasks/*`, spark | `packages/copilot-*`, `packages/agent-sessions`, `packages/gitvault-models*`, `packages/custom-icons/*Code*Icon.tsx` | AI features | out of scope |
 | codespaces | `app/components/codespaces`, `packages/workspace-editor` | Cloud dev environments | out of scope |
 | marketing, billing, sponsors, stafftools | `packages/swp-core`, `packages/billing-app`, `app/assets/stylesheets/marketing` | Not part of the product UI here | out of scope |

@@ -16,7 +16,10 @@ Status: **done**, **next** (backend exists, UI not built), **needs backend**,
 | Repo | App frame: global nav, crumbs, search button, create menu, user menu, repo tab bar with counters | done | legacy-import (global-navigation, global-create-menu) | tabs without pages show a placeholder |
 | Repo | Overview: title row, Watch/Fork/Star (stubs), ref selector, counts, Code clone panel, About and Releases sidebar | done | legacy-import (repos-overview, code-view) | `GET /repos/{owner}/{repo}` |
 | Repo | Public URLs `#/{owner}/{repo}/...`, old `#/repo/{id}` links redirect | done | new | `/repos/{owner}/{repo}` |
-| Repo | List a user's / org's repositories | next | - | `/users/{user}/repos`, `/orgs/{org}/repos` |
+| Repo | List a user's / org's repositories (filter, type, sort, density, pages) | done | legacy-import (repos-list, org-repos-list) | `/users/{user}/repos`, `/orgs/{org}/repos`; filtering client-side |
+| Accounts | Home dashboard: Top repositories, pull request and issue lists, feed, explore | done | legacy-import (dashboard-repositories, dashboard-lists); feed new (legacy look) | `/user/repos`, `/search/issues`, `/users/{u}/received_events`, `/search/repositories` |
+| Accounts | User profile: vcard, popular repositories, activity, repositories, stars, followers, following | done | new (legacy look), repos-list, profile-reference | `/users/{u}` and below; Follow / Edit profile are stubs |
+| Accounts | Organisation: header, overview, repositories with type sidebar, people, teams | done | new (legacy look), org-repos-list | `/orgs/{o}` and below; team pages next |
 | Repo | Create repository, edit settings | next | - | `POST /user/repos`, `PATCH /repositories/{id}` (writes not safe to expose yet) |
 | Code | Ref selector (branches/tags, filter), tree browsing, breadcrumbs, latest commit, per-file last commit | done | legacy-import (ref-selector, repos-breadcrumb, LatestCommit, directory) | `git/trees`, `commits?path=` |
 | Code | Blob view: Preview/Code, line numbers, lines/loc/size, copy, download (Raw, Blame, edit are stubs) | done | legacy-import (BlobViewContent) | `git/blobs/{sha}` |
@@ -36,8 +39,10 @@ Status: **done**, **next** (backend exists, UI not built), **needs backend**,
 | Releases | Latest release, release by tag, release detail | next | - | `/releases/latest`, `/releases/tags/{tag}`, `/releases/{id}` |
 | Releases | Create / edit release, assets | needs backend | - | writes unsafe; asset storage missing |
 | Collaboration | Issues, pull requests, reviews, timeline | needs backend | - | domain crates without API |
-| Collaboration | Notifications, webhooks, checks UI | needs backend | - | in-memory stores only |
-| Search | Code / repository search | needs backend | - |  |
+| Collaboration | Notifications inbox: filters, group by repository/date, mark read/done, unsubscribe, watch menu | done | new (legacy list-item CSS), notifications-subscriptions-menu | `/notifications` and thread / repo subscription endpoints (mocked until mounted); Saved needs backend |
+| Collaboration | Webhooks, checks UI | needs backend | - | in-memory stores only |
+| Search | Repository, issue, pull request and user search with type counts, sort, qualifier dropdowns | done | legacy-import (blackbird-search results, search-dropdown) | `/search/{repositories,issues,users}` (mocked until mounted) |
+| Search | Code search | needs backend | - | stub page |
 | Platform | Design system: @primer/react, @primer/primitives (light/dark), @primer/css in the lowest layer | done | legacy-import (same packages as legacy) | other themes next |
 | Platform | React + TypeScript + Vite app | done | new | see README |
 | Platform | Brand assets generated from source (`npm run assets`) | done | new | favicons, icons, manifest, OG image, identicons |

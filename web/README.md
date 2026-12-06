@@ -199,6 +199,11 @@ Imported so far (each file's header names its legacy source and what changed):
 | `src/legacy/repos-branches/` | `packages/repos-branches` | Overview/Yours/Active/Stale/All, DataTable, ahead/behind; writes dropped |
 | `src/legacy/diffs/`, `diff-lines/`, `diff-file-header/`, `diff-file-tree/`, `diff-file-helpers/` | same-named packages | Unified diff table, file header, file tree with filter; `parse-patch.ts` builds rows from the REST patch |
 | `src/legacy/list-view/`, `formatters/`, `dashboard-sorting-dropdown/` | same-named packages | Shared with the dashboard and issues work |
+| `src/legacy/dashboard-lists/`, `dashboard-repositories/` | same-named packages | Home pull request / issue lists fed by `/search/issues`; Top repositories by `/user/repos`; Copilot/agents actions dropped; CSS re-written |
+| `src/legacy/repos-list/`, `repos-list-blankslate/`, `simple-list-view/`, `profile-reference/` | same-named packages | Repository list of profiles and orgs; `ListSidebar` without CollapsibleNavList; `types/` reconstructed |
+| `src/legacy/org-repos-list/` | `packages/org-repos-list` (OrgSidebar) | Type links of the org repositories page |
+| `src/legacy/notifications-subscriptions-menu/` | same-named package | Watch menu on `PUT/DELETE /repos/{o}/{r}/subscription`; Custom saved as watching (REST has no thread-type or label subscriptions) |
+| `src/legacy/blackbird-search/`, `search-dropdown/`, `ago/`, `count/` | same-named packages | Search result renderers, type list, sort menu, qualifier dropdown; star/follow via REST; `<em>` highlights rendered as text |
 
 `@primer/css` 22 dropped the legacy global component classes (`Box`, `Label`, `blankslate`,
 `Link--*`, `Truncate`, ...). Use Primer React components or `src/styles/legacy.module.css`;
@@ -209,5 +214,10 @@ Endpoints used: `GET /repos/{owner}/{repo}` and below it `/branches`, `/commits`
 (`sha`, `path`, `per_page`; total from the `Link` header), `/commits/{ref}`,
 `/git/matching-refs/tags`, `/git/trees/{sha}` (`recursive=1` for Go to file), `/git/blobs/{sha}`,
 `/compare/{base}...{head}`, `/releases`; `GET /repositories/{id}` for old links; `GET /user`
-(optional). The client shares identical in-flight requests and caches responses (SHA objects
+(optional). Account pages (`src/views/{dashboard,profile,org,notifications,search}`, routes in
+`src/views/account-routes.tsx`) use `/user`, `/user/repos`, `/users/{u}[/repos|starred|orgs|followers|following|events|received_events]`,
+`/orgs/{o}[/repos|members|teams]`, `/notifications` (+ thread and repository subscription writes),
+`/search/{repositories,issues,users}` and `/user/starred`, `/user/following` writes; clients in
+`src/api/{users,orgs,activity,notifications,search}.ts`. Until the server mounts them,
+`VITE_GITVAULT_MOCK=1 npm run dev` serves fixtures from `src/mock/accounts*.ts`. The client shares identical in-flight requests and caches responses (SHA objects
 for the session, others 30 s).
