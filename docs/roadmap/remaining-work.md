@@ -23,7 +23,14 @@ Each item lists what "done" means. The order is the recommended order of work; i
 
 ### 1. MySQL persistence
 
-All server state is in memory and lost on restart. MySQL adapters exist for repositories, accounts, abilities, tokens, apps, protections, rulesets, issues, timeline, pulls, checks, webhooks and the outbox, but `gitvault-server` uses none of them and refuses `GITVAULT_MYSQL_URL`. Every MySQL integration test is ignored and has never run.
+**Status (2026-12-06): in progress.**
+
+- Done:
+  - With `GITVAULT_MYSQL_URL_FILE` (or `GITVAULT_MYSQL_URL`), `gitvault-server` persists repositories, accounts, abilities, tokens, ref history/outbox, the reconcile queue, issues, the timeline and classic branch protections. It logs each domain's backend at startup. See `docs/parity/persistence.md` section 4.1.
+  - `gitvault-admin migrate` applies `schemas/`, and so does `GITVAULT_MIGRATE_ON_START` in development.
+  - Every ignored suite passes against MySQL 8.
+  - A restart of the real binary kept users, tokens, repositories, issues, comments, labels and protections.
+- Still in memory: rulesets, pulls and reviews, review and commit comments, checks, apps, webhooks, notifications, and every domain without an adapter. Adapters exist for the first six, but their API-side ports (`RulesetWriter`, `PullQueries`, the app registry, webhook `DeliveryStore`) have no MySQL implementation yet.
 
 - Done when:
   - `gitvault-server` runs on MySQL 8 with `GITVAULT_MYSQL_URL` (or `_FILE`);

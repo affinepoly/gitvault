@@ -35,6 +35,20 @@ GITVAULT_ALLOW_EPHEMERAL_WRITES=true \
 - `GITVAULT_ALLOW_EPHEMERAL_WRITES=true` accepts writes even though they are kept in memory. Leave it out for a read-only server.
 - Every setting is listed in [`crates/api/gitvault-server/src/config.rs`](crates/api/gitvault-server/src/config.rs).
 
+#### Run on MySQL
+
+To keep data across restarts, point the server at a MySQL 8 database. Put the connection URL in a file that only you can read:
+
+```sh
+GITVAULT_MYSQL_URL_FILE=/path/to/mysql.url \
+GITVAULT_ENV=development GITVAULT_MIGRATE_ON_START=true \
+  ./target/release/gitvault-server   # plus the settings above
+```
+
+- `GITVAULT_MIGRATE_ON_START=true` applies `schemas/` at startup. It is accepted only in development and test. Elsewhere, run `gitvault-admin migrate` first.
+- At startup the server lists which domains are stored in MySQL and which are still in memory. Writes are accepted without `GITVAULT_ALLOW_EPHEMERAL_WRITES`.
+- On MySQL the development seed runs only on an empty database.
+
 ### 2. Build and serve the web interface
 
 ```sh

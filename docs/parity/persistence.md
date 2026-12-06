@@ -7,14 +7,14 @@ Inventory produced on 2026-12-06 against `main` at `fa730cb`, by reading `/work/
 - **Layout:** every MySQL adapter lives in one crate, `crates/adapters/gitvault-store-mysql`, with one module per domain (`src/accounts/`, `checks/`, `credentials/`, `issues/`, `jobs/`, `notify/`, `pulls/`, `repos/`, `webhooks/`), each behind a default-on cargo feature. The crate root holds `map_error`, `MysqlTransactional` and `MysqlProtectionStore`. Integration tests are in the crate's `tests/`, one file per domain. (Until 2026-12-06 these were ten crates, `gitvault-store-mysql-<domain>`.)
 
 - **Legacy:** about 1,400 `CREATE TABLE` statements in 39 `db/*-structure.sql` dumps. The largest dumps are `structure.sql` (251), `collab` (207), `issues-pull-requests` (177, of which 89 are Vitess `_id_seq`/`_idx` tables), `vt` (122) and `repositories` (79). `db/schema-domains.yml` maps about 1,206 tables to 91 schema domains.
-- **Rust:** 103 tables in 14 directories under `schemas/*/NNNN_*.sql`, plus a crate-local copy for branch protections (section 3.1).
+- **Rust:** 112 tables in 18 directories under `schemas/*/NNNN_*.sql` (section 3.1 lists the nine added on 2026-12-06).
   - 93 tables are copied from the legacy dumps. Their column names match legacy: none dropped, added or renamed. Only column names were compared. The SQL headers say types, indexes and collations are kept verbatim.
   - 10 tables are new (section 3.2).
 - **Wiring:**
-  - `gitvault-server` uses no MySQL at all.
+  - `gitvault-server` persists in MySQL when `GITVAULT_MYSQL_URL_FILE` (or `GITVAULT_MYSQL_URL`) is set: repositories, accounts, abilities, tokens, ref history/outbox, reconcile queue, issues, timeline and classic branch protections (section 4). The other domains stay in memory, and the server lists them as EPHEMERAL at startup.
   - `gitvault-worker` uses MySQL for webhooks, the jobs/outbox relay and reconcile.
   - `gitvault-admin` uses MySQL for accounts, credentials, repositories and setup.
-- **Tests:** every MySQL integration test is `#[ignore]`d and needs `GITVAULT_TEST_MYSQL_URL`. There is no CI config in the repo, and the README says these tests have not been run yet.
+- **Tests:** every MySQL integration test is `#[ignore]`d with a reason and needs `GITVAULT_TEST_MYSQL_URL`. On 2026-12-06 every suite was run against MySQL 8 and passes (section 5). There is no CI job yet.
 
 ## 2. Port traits vs MySQL adapters vs schemas
 
@@ -78,20 +78,19 @@ Inventory produced on 2026-12-06 against `main` at `fa730cb`, by reading `/work/
 | vulnerabilities (12), token_scanning_service (54), security enablement/analytics (14) | | none | 0 |
 | stratocaster (3), search (3), spam (8), reminders (8), storage (6), assets (17), migrations (15), imports (3), pre_receive (3), oidc (3), gitbackups (15), spokes (14) | | none | 0 |
 
-### 3.1 Duplicate or divergent schema sources
+### 3.1 Schema sources
 
-- `crates/adapters/gitvault-store-mysql/schemas/branch_protections/0001_protected_branches.sql` defines protected_branches, branch_actor_allowances, required_status_checks, review_dismissal_allowances and required_deployments. `0002_abilities.sql` there defines abilities.
-  - Four of those tables, and abilities, are also defined under `schemas/`.
-  - **`required_deployments` exists only in the crate-local copy.**
-  - Fix: delete the crate-local copy and point the tests at `schemas/`.
-- Tables that adapters query but no `schemas/` directory defines (their DDL is pasted inline in tests):
+Every table an adapter queries now has a schema under `schemas/`, copied verbatim from the legacy dumps. The crate-local `branch_protections` copy is gone (its DDL matched `schemas/`), and tests use the `schemas/` files only, with no inline DDL. Added on 2026-12-06:
 
-| Table | Used by | Inline DDL |
+| Table | Schema file | Used by |
 |---|---|---|
-| configuration_entries, retired_namespaces | store-mysql::repos | store-mysql::accounts / store-mysql::repos tests |
-| email_roles, reserved_logins | store-mysql::accounts/src/user.rs | tests/users_integration.rs |
-| deployments, deployment_statuses | store-mysql::checks/src/deployment.rs | tests/integration.rs |
-| notification_entries, notification_summaries | store-mysql::notify | tests/integration.rs |
+| configuration_entries | `configurations/0001_baseline.sql` | store-mysql::repos, ::accounts |
+| reserved_logins, retired_namespaces | `users_ballast/0001_baseline.sql` | store-mysql::accounts (users), ::repos |
+| email_roles | `usersd/0002_email_roles.sql` | store-mysql::accounts (users) |
+| deployments, deployment_statuses | `issues_pull_requests/0003_deployments.sql` | store-mysql::checks |
+| notification_entries | `notifications_entries/0001_baseline.sql` | store-mysql::notify |
+| notification_summaries | `notifications_summaries/0001_baseline.sql` | store-mysql::notify |
+| required_deployments | `repositories/0002_required_deployments.sql` | store-mysql::protection, ::protection_rows |
 
 - `crates/core/gitvault-setup/src/mysql.rs:10-16` records that OAuth client secrets and `billing_product_uuids` have no table.
 
@@ -103,34 +102,65 @@ job_leases, job_attempts, reconcile_queue (`schemas/jobs`); ref_history, outbox 
 
 | Binary | MySQL adapters | Evidence |
 |---|---|---|
-| gitvault-server | None. It refuses to start when `GITVAULT_MYSQL_URL` is set, and its Cargo.toml has no store-mysql dependency. | `crates/api/gitvault-server/src/config.rs:93-96` |
+| gitvault-server | With `GITVAULT_MYSQL_URL_FILE` (preferred) or `GITVAULT_MYSQL_URL`: see the table below. Without them, everything is in memory, as before. | `crates/api/gitvault-app/src/persistence.rs`, `crates/api/gitvault-server/src/startup.rs` |
 | gitvault-worker | MysqlTransactional, MysqlDeadLetters, MysqlJobState, MysqlReconcileQueue, MysqlHistoryLookup, MysqlHookStore, MysqlDeliveryLog, MysqlProcessedLog, MysqlRepoStore, MysqlUserStore. The notify consumer is linked but refused by config. | `crates/api/gitvault-worker/src/main.rs`, `src/config.rs` |
 | gitvault-admin | MysqlUserStore, MysqlOrgStore, MysqlTokenStore, MysqlRepoStore, plus setup's own MySQL stores | `crates/api/gitvault-admin/src/lib.rs`, `crates/core/gitvault-setup/src/mysql.rs` |
-| No binary | store-mysql::checks, -issues, -pulls; MysqlProtectionStore, MysqlRulesetStore, MysqlAbilityStore, MysqlAppStore, MysqlInstallationTokenStore, MysqlTimelineStore | `grep store-mysql crates/api/*/Cargo.toml` |
+| No binary | store-mysql::checks, ::pulls; MysqlRulesetStore, MysqlAppStore, MysqlInstallationTokenStore | `grep store-mysql crates/api/*/Cargo.toml` |
+
+### 4.1 gitvault-server, per domain
+
+The server prints this list at startup. Every legacy keyspace is one database: each adapter's `*Pools` gets the same pool. With MySQL, mutating requests are accepted without `GITVAULT_ALLOW_EPHEMERAL_WRITES`, because every write-path domain persists. The in-memory domains are still writable, and their data is lost on exit. `GITVAULT_MIGRATE_ON_START=true` applies pending migrations at startup; it is accepted only with `GITVAULT_ENV=development` or `test`. The dev seed runs only on a database with no `users` row, and never rewrites an existing token file.
+
+| Domain | Backend with MySQL | Selection type |
+|---|---|---|
+| repositories | `repos::MysqlRepoStore` (default branch from the bare repo's `HEAD`) | `gitvault_api::stores::AnyRepos` |
+| accounts (users, organizations, emails) | `repos::MysqlAccounts`, `accounts::MysqlUserStore`, `accounts::MysqlOrgStore` | `AnyAccounts`, `AnyOrgs`, `Stores::users` |
+| abilities | `accounts::MysqlAbilityStore` (org base permission is not supported) | `AnyAbilities` |
+| tokens | `credentials::MysqlTokenStore` | `AnyTokens` |
+| ref history and outbox | `MysqlTransactional` | `AnyTx` |
+| reconcile queue | `jobs::MysqlReconcileQueue` | `AnyReconcile` |
+| issues, labels, milestones | `issues::MysqlIssueStore` | `gitvault_app::stores::AnyIssues` |
+| comments, reactions, events | `issues::MysqlTimelineStore` | `AnyComments`, `AnyReactions`, `AnyEvents` |
+| classic branch protections | `protection_rows::MysqlProtectionRows` | `AnyProtections` |
+| rulesets, pulls, reviews, review and commit comments, checks, apps, webhooks, notifications, releases, gists, repo admin, and every other domain | in memory (EPHEMERAL) | none yet |
+
+The collab outbox (`gitvault_app::mount::collab::outbox`) stays in process.
 
 ## 5. MySQL integration tests
 
-| Crate | Tests | `#[ignore]`d |
-|---|---|---|
-| gitvault-store-mysql | 14 | 4 |
-| -accounts | 31 | 10 |
-| -checks | 25 | 5 |
-| -credentials | 24 | 5 |
-| -issues | 24 | 3 |
-| -jobs | 7 | 7 |
-| -notify | 17 | 6 |
-| -pulls | 13 | 3 |
-| -repos | 22 | 2 |
-| -webhooks | 16 | 4 |
+Run on 2026-12-06 against MySQL 8, with `--ignored --test-threads=1`:
 
-- Every test that needs a database is ignored; the rest are unit tests.
-- 34 of the ignore markers are a bare `#[ignore]` with no reason; make them all `#[ignore = "needs MySQL 8 ..."]`.
-- To run them: set `GITVAULT_TEST_MYSQL_URL` to a disposable MySQL 8 database and run `cargo test -- --ignored`.
-- Recommendation: add a CI job with a MySQL 8 service container, so these tests actually run.
+| Suite | Ignored tests | Result |
+|---|---|---|
+| gitvault-store-mysql `tests/outbox.rs` | 2 | pass |
+| `tests/protection.rs` (core reader and `protection_rows`) | 3 | pass |
+| `tests/accounts.rs` | 5 | pass |
+| `tests/accounts_users.rs` | 5 | pass |
+| `tests/checks.rs` | 5 | pass |
+| `tests/credentials.rs` | 5 | pass |
+| `tests/issues.rs` | 3 | pass |
+| `tests/jobs.rs` | 7 | pass |
+| `tests/notify.rs` | 6 | pass |
+| `tests/pulls.rs` | 3 | pass |
+| `tests/repos.rs` | 2 | pass |
+| `tests/webhooks.rs` | 4 | pass |
+| gitvault-app `tests/mysql_e2e.rs` (writes through the HTTP API, then a rebuild from fresh state reads them back) | 1 | pass |
+| gitvault-setup `tests/mysql_integration.rs` | see the setup run | |
+
+- Bugs these runs found, all fixed:
+  - `map_error` matched MySQL error numbers against the SQLSTATE, so `Conflict` and `Deadlock` were never produced.
+  - `create_user` returned no timestamps.
+  - Two `INSERT ... SELECT ... ON DUPLICATE KEY UPDATE` statements in pulls had ambiguous column names.
+  - `CLIENT_FOUND_ROWS` (set by sqlx) made a no-op upsert count as one affected row. This broke `MysqlProcessedLog::claim` and hid review-id conflicts in `save_review`.
+  - `MysqlRepoStore::insert` did not create the `repository_sequences` row, so issues could not be created in a new repository.
+  - One test inserted a `users` row without `display_login`, which legacy declares NOT NULL.
+- The fixture (`tests/common`) caches the schema: when the schema files are unchanged, it empties tables instead of recreating them, because DDL is slow on loaded hosts.
+- Every ignore marker gives a reason.
+- Recommendation: add a CI job with a MySQL 8 service container.
 
 ## 6. What is needed
 
-1. Add schemas for the tables queried without one (3.1), and remove the crate-local branch_protections copy.
-2. Wire into `gitvault-server` the MySQL adapters that already exist: repos, accounts, abilities, tokens, apps, protections, rulesets, issues, timeline, pulls, checks, webhooks. Also `MysqlTransactional` and `MysqlReconcileQueue` in place of `MemDb`/`MemReconcile`.
+1. Done: schemas for the tables queried without one (3.1); the crate-local branch_protections copy is removed.
+2. Done for repos, accounts, abilities, tokens, protections, issues, timeline, `MysqlTransactional` and `MysqlReconcileQueue` (4.1). Still to wire: rulesets, pulls, checks, apps, webhooks. Each needs a MySQL implementation of its API-side port (`RulesetWriter`, `PullQueries`, the app registry, the webhook `DeliveryStore`), and the collab outbox needs a MySQL append path.
 3. Write adapters and schemas for the in-memory-only domains. Suggested order: releases, gists, repo-admin (stars, topics, deploy keys, invitations, transfers), commit comments, review comments, actions (workflow_runs/workflows/check_steps), environments, deployments, discussions, projects, packages, pages, security, billing.
 4. Run the ignored integration suites in CI.
