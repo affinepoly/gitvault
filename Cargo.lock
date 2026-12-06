@@ -1098,6 +1098,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-oauth"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "getrandom 0.4.3",
+ "gitvault-auth",
+ "gitvault-core",
+ "sha2",
+]
+
+[[package]]
 name = "gitvault-orgs"
 version = "0.1.0"
 dependencies = [
