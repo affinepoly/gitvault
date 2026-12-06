@@ -92,7 +92,8 @@ pub fn routes<B: ReposBackend>() -> Router<Arc<B>> {
                 .delete(handlers::delete::<B>),
         )
         // repos/create-for-authenticated-user
-        .route("/user/repos", axum::routing::post(handlers::create_for_user::<B>))
+        // repos/list-for-authenticated-user, repos/create-for-authenticated-user
+        .route("/user/repos", get(handlers::list_for_authenticated_user::<B>).post(handlers::create_for_user::<B>))
         // repos/list-for-user
         .route("/user/{user_id}/repos", get(handlers::list_for_user::<B>))
         // repos/list-for-org, repos/create-in-org
@@ -266,6 +267,12 @@ impl<S: AbilityStore + ?Sized> AbilityStore for Overlay<'_, S> {
     }
     fn custom_role(&self, id: u64) -> std::result::Result<Option<CustomRole>, StoreError> {
         self.inner.custom_role(id)
+    }
+    fn user_grant_repos(&self, user: u64) -> std::result::Result<Vec<RepoId>, StoreError> {
+        self.inner.user_grant_repos(user)
+    }
+    fn orgs_of(&self, user: u64) -> std::result::Result<Vec<u64>, StoreError> {
+        self.inner.orgs_of(user)
     }
 }
 

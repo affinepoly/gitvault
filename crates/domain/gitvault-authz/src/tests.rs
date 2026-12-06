@@ -219,6 +219,21 @@ impl AbilityStore for Broken {
     fn org_role(&self, _: u64, _: u64) -> Result<Option<OrgRole>, StoreError> { unreachable!() }
     fn org_base_permission(&self, _: u64) -> Result<Option<RepoRole>, StoreError> { unreachable!() }
     fn custom_role(&self, _: u64) -> Result<Option<CustomRole>, StoreError> { unreachable!() }
+    fn user_grant_repos(&self, _: u64) -> Result<Vec<RepoId>, StoreError> { unreachable!() }
+    fn orgs_of(&self, _: u64) -> Result<Vec<u64>, StoreError> { unreachable!() }
+}
+
+#[test]
+fn listing_grants_and_memberships() {
+    let s = MemAbilityStore::new();
+    s.grant_user(ALICE, r(3), RoleRef::Preset(RepoRole::Read));
+    s.grant_user(ALICE, r(1), RoleRef::Preset(RepoRole::Write));
+    s.grant_user(ALICE + 1, r(2), RoleRef::Preset(RepoRole::Read));
+    s.set_org_role(ALICE, 9, OrgRole::Member);
+    s.set_org_role(ALICE, 4, OrgRole::Owner);
+    assert_eq!(s.user_grant_repos(ALICE).unwrap(), vec![r(1), r(3)]);
+    assert_eq!(s.orgs_of(ALICE).unwrap(), vec![4, 9]);
+    assert!(s.orgs_of(ALICE + 1).unwrap().is_empty());
 }
 
 #[test]

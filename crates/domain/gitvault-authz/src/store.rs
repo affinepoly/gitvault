@@ -61,6 +61,11 @@ pub trait AbilityStore: Send + Sync {
     /// Org base permission (`default_repository_permission`); `None` is `:none`.
     fn org_base_permission(&self, org: u64) -> Result<Option<RepoRole>, StoreError>;
     fn custom_role(&self, id: u64) -> Result<Option<CustomRole>, StoreError>;
+    /// Repositories the user holds a direct collaborator grant on (the
+    /// `:direct` part of `User#associated_repository_ids`), ascending.
+    fn user_grant_repos(&self, user: u64) -> Result<Vec<RepoId>, StoreError>;
+    /// Organizations the user is a member or owner of, ascending.
+    fn orgs_of(&self, user: u64) -> Result<Vec<u64>, StoreError>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -153,5 +158,16 @@ impl AbilityStore for MemAbilityStore {
     }
     fn custom_role(&self, id: u64) -> Result<Option<CustomRole>, StoreError> {
         Ok(self.read()?.custom_roles.get(&id).cloned())
+    }
+    fn user_grant_repos(&self, user: u64) -> Result<Vec<RepoId>, StoreError> {
+        let mut v: Vec<RepoId> =
+            self.read()?.user_grants.keys().filter(|(u, _)| *u == user).map(|(_, r)| *r).collect();
+        v.sort_unstable();
+        Ok(v)
+    }
+    fn orgs_of(&self, user: u64) -> Result<Vec<u64>, StoreError> {
+        let mut v: Vec<u64> = self.read()?.org_roles.keys().filter(|(u, _)| *u == user).map(|(_, o)| *o).collect();
+        v.sort_unstable();
+        Ok(v)
     }
 }

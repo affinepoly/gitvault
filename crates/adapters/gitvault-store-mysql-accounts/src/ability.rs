@@ -305,6 +305,33 @@ impl MysqlAbilityStore {
         .map_err(|e| map_error(&e, "abilities"))
     }
 
+    /// Repositories with a direct `User` ability (collaborators).
+    pub async fn user_grant_repos_async(&self, user: u64) -> Result<Vec<RepoId>, StorageError> {
+        let ids: Vec<u64> = sqlx::query_scalar(
+            "SELECT DISTINCT CAST(subject_id AS UNSIGNED) FROM abilities WHERE actor_type = 'User' AND actor_id = ? \
+             AND subject_type = 'Repository' AND priority = ? ORDER BY 1",
+        )
+        .bind(user)
+        .bind(priority::DIRECT)
+        .fetch_all(&self.pools.abilities)
+        .await
+        .map_err(|e| map_error(&e, "abilities"))?;
+        Ok(ids.into_iter().filter_map(RepoId::new).collect())
+    }
+
+    /// Organizations with any `User` ability row for the user (members hold
+    /// read, owners admin; see `org_role`).
+    pub async fn orgs_of_async(&self, user: u64) -> Result<Vec<u64>, StorageError> {
+        sqlx::query_scalar(
+            "SELECT DISTINCT CAST(subject_id AS UNSIGNED) FROM abilities WHERE actor_type = 'User' AND actor_id = ? \
+             AND subject_type = 'Organization' ORDER BY 1",
+        )
+        .bind(user)
+        .fetch_all(&self.pools.abilities)
+        .await
+        .map_err(|e| map_error(&e, "abilities"))
+    }
+
     pub async fn parent_team_async(&self, team: u64) -> Result<Option<u64>, StorageError> {
         let path: Option<Option<Vec<u8>>> = sqlx::query_scalar("SELECT tree_path FROM teams WHERE id = ?")
             .bind(team)
@@ -411,6 +438,12 @@ impl AbilityStore for MysqlAbilityStore {
     }
     fn custom_role(&self, id: u64) -> Result<Option<CustomRole>, StoreError> {
         block_on(self.custom_role_async(id))?.map_err(st)
+    }
+    fn user_grant_repos(&self, user: u64) -> Result<Vec<RepoId>, StoreError> {
+        block_on(self.user_grant_repos_async(user))?.map_err(st)
+    }
+    fn orgs_of(&self, user: u64) -> Result<Vec<u64>, StoreError> {
+        block_on(self.orgs_of_async(user))?.map_err(st)
     }
 }
 

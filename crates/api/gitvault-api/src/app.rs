@@ -138,6 +138,12 @@ impl<S: RepoStore> AbilityStore for RepoAbilities<S> {
     fn custom_role(&self, id: u64) -> Result<Option<CustomRole>, StoreError> {
         self.abilities.custom_role(id)
     }
+    fn user_grant_repos(&self, user: u64) -> Result<Vec<RepoId>, StoreError> {
+        self.abilities.user_grant_repos(user)
+    }
+    fn orgs_of(&self, user: u64) -> Result<Vec<u64>, StoreError> {
+        self.abilities.orgs_of(user)
+    }
 }
 
 /// The application's authorizer: `gitvault_core::auth::CredentialAuthorizer`
