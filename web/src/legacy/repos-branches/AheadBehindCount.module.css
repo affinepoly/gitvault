@@ -1,0 +1,81 @@
+/* Imported unchanged from the legacy frontend: packages/repos-branches/components/AheadBehindCount.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.Container {
+  display: inline-block;
+  color: var(--fgColor-muted);
+}
+
+.ChartWrapper {
+  display: flex;
+}
+
+.CountHalf {
+  position: relative;
+  width: 50%;
+  padding-bottom: var(--base-size-4);
+}
+
+.CountHalfAhead {
+  text-align: left;
+  border-left: var(--borderWidth-thin) solid;
+  border-color: var(--borderColor-default);
+}
+
+.CountHalfBehind {
+  text-align: right;
+}
+
+.CountLabel {
+  position: relative;
+  display: block;
+  /* stylelint-disable-next-line primer/spacing */
+  top: -1px;
+  padding-left: var(--base-size-4);
+  padding-right: var(--base-size-4);
+  font-size: var(--text-body-size-small);
+}
+
+.BarContainer {
+  position: absolute;
+  min-width: 1px;
+  height: 4px;
+}
+
+.BarContainerAhead {
+  left: 0;
+  border-top-right-radius: var(--borderRadius-medium);
+  border-bottom-right-radius: var(--borderRadius-medium);
+}
+
+.BarContainerBehind {
+  right: 0;
+  border-top-left-radius: var(--borderRadius-medium);
+  border-bottom-left-radius: var(--borderRadius-medium);
+}
+
+.ProgressBar {
+  position: absolute;
+  height: 100%;
+}
+
+.ProgressBarAhead {
+  left: 0;
+}
+
+.ProgressBarBehind {
+  right: 0;
+}
+
+.ProgressBarActive {
+  background-color: var(--bgColor-neutral-muted);
+}
+
+.ProgressBarInactive {
+  background-color: transparent;
+}

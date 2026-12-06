@@ -1,0 +1,93 @@
+/*
+ * Pane layout after legacy packages/repos-file-tree-view/components/ReposFileTreePane.module.css
+ * (Pane: min-width 0, hidden on narrow viewports); the TreeView rows are re-written
+ * because they came from Primer's TreeView.
+ */
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+.Pane {
+  min-width: 0;
+  font-size: var(--text-body-size-medium);
+
+  @media (--viewportRange-narrow) {
+    display: none;
+  }
+}
+
+.Title {
+  margin: 0 0 var(--base-size-8);
+  font-size: var(--text-body-size-medium);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.List {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  & & {
+    padding-left: var(--base-size-16);
+  }
+}
+
+.Item {
+  margin: 0;
+}
+
+.Row {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-4);
+  min-height: 28px;
+  padding: 0 var(--base-size-4);
+  border-radius: var(--borderRadius-medium);
+
+  &:hover {
+    background: var(--bgColor-muted);
+  }
+}
+
+.Current {
+  background: var(--bgColor-neutral-muted);
+}
+
+.Link {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fgColor-default);
+}
+
+.Toggle {
+  height: 20px;
+  width: 20px;
+  padding: 0;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  color: var(--fgColor-muted);
+}
+
+.ChevronOpen {
+  display: inline-flex;
+  transform: rotate(90deg);
+}
+
+.Spacer {
+  display: inline-block;
+  width: 20px;
+  flex: none;
+}
+
+.Loading,
+.Error {
+  margin: var(--base-size-4) 0;
+  padding-left: var(--base-size-24);
+  color: var(--fgColor-muted);
+  font-size: var(--text-body-size-small);
+}
+
+.Error {
+  color: var(--fgColor-danger);
+}

@@ -1,0 +1,12 @@
+/* Re-written: the legacy rules for these class names were stripped from the dump. */
+.container { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; font-size: var(--text-body-size-large, 16px); }
+.md { font-size: var(--text-body-size-medium, 14px); }
+.lg { font-size: var(--text-body-size-large, 16px); }
+.nav { display: flex; min-width: 0; }
+.list { display: flex; flex-wrap: wrap; align-items: center; margin: 0; padding: 0; list-style: none; }
+.listItem { display: inline-flex; align-items: center; }
+.filename { display: inline-flex; align-items: center; }
+.repoLink { font-weight: 600; }
+.directoryLink { color: var(--fgColor-accent); }
+.separator { padding: 0 var(--base-size-4, 4px); color: var(--fgColor-muted); }
+.filenameHeading { margin: 0; font-size: inherit; font-weight: 600; }
