@@ -11,25 +11,25 @@ use gitvault_core::refs::{Oid, RefName, UpdateRef};
 use gitvault_git::hooks::ScriptHooks;
 use gitvault_git::FlatLocator;
 
+mod common;
+use common::TestRepo;
+
 const OLD: &str = "1111111111111111111111111111111111111111";
 const NEW: &str = "2222222222222222222222222222222222222222";
 
 struct Setup {
-    _tmp: tempfile::TempDir,
+    _repo: TestRepo,
     hooks_dir: std::path::PathBuf,
     runner: ScriptHooks<FlatLocator>,
 }
 
 fn setup(timeout: Duration) -> Setup {
-    let tmp = tempfile::tempdir().unwrap();
-    let repos = tmp.path().join("repos");
-    let locator = FlatLocator::new(&repos);
-    let repo_dir = locator.path_for(RepoId::new(42).unwrap());
-    std::fs::create_dir_all(&repo_dir).unwrap();
-    let hooks_root = tmp.path().join("hooks");
+    let repo = TestRepo::bare_in("repos", 42);
+    let locator = FlatLocator::new(repo.root());
+    let hooks_root = repo.tmp().join("hooks");
     let hooks_dir = hooks_root.join("42");
     std::fs::create_dir_all(&hooks_dir).unwrap();
-    Setup { runner: ScriptHooks::new(&hooks_root, locator, timeout), hooks_dir, _tmp: tmp }
+    Setup { runner: ScriptHooks::new(&hooks_root, locator, timeout), hooks_dir, _repo: repo }
 }
 
 fn script(dir: &Path, name: &str, body: &str) {

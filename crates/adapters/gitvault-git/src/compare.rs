@@ -453,32 +453,16 @@ impl<L: RepoLocator> CompareReader for GitCli<L> {
 mod tests {
     use super::*;
     use crate::FlatLocator;
-    use std::path::Path;
-    use std::process::Command;
+    use crate::test_support::TestRepo;
 
-    fn git(dir: &Path, args: &[&str], stdin: Option<&str>) -> String {
-        use std::io::Write;
-        let mut child = Command::new("git")
-            .arg("--git-dir")
-            .arg(dir)
-            .args(args)
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_AUTHOR_NAME", "A U")
-            .env("GIT_AUTHOR_EMAIL", "a@example.invalid")
-            .env("GIT_AUTHOR_DATE", "1700000000 +0000")
-            .env("GIT_COMMITTER_NAME", "C U")
-            .env("GIT_COMMITTER_EMAIL", "c@example.invalid")
-            .env("GIT_COMMITTER_DATE", "1700000100 +0000")
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
-        child.stdin.take().unwrap().write_all(stdin.unwrap_or("").as_bytes()).unwrap();
-        let out = child.wait_with_output().unwrap();
-        assert!(out.status.success(), "git {args:?}");
-        String::from_utf8(out.stdout).unwrap().trim().to_owned()
-    }
+    const IDENTITY: &[(&str, &str)] = &[
+        ("GIT_AUTHOR_NAME", "A U"),
+        ("GIT_AUTHOR_EMAIL", "a@example.invalid"),
+        ("GIT_AUTHOR_DATE", "1700000000 +0000"),
+        ("GIT_COMMITTER_NAME", "C U"),
+        ("GIT_COMMITTER_EMAIL", "c@example.invalid"),
+        ("GIT_COMMITTER_DATE", "1700000100 +0000"),
+    ];
 
     #[test]
     fn revs_reject_options_and_syntax() {
@@ -491,19 +475,18 @@ mod tests {
 
     #[tokio::test]
     async fn ahead_behind_merge_base_and_diff() {
-        let tmp = tempfile::tempdir().unwrap();
-        let loc = FlatLocator::new(tmp.path());
+        let repo = TestRepo::bare(1).with_env(IDENTITY);
+        let loc = FlatLocator::new(repo.root());
         let id = RepoId::new(1).unwrap();
-        let dir = loc.path_for(id);
-        assert!(Command::new("git").args(["init", "--bare", "-q"]).arg(&dir).status().unwrap().success());
-        let b1 = git(&dir, &["hash-object", "-w", "--stdin"], Some("one\n"));
-        let b2 = git(&dir, &["hash-object", "-w", "--stdin"], Some("one\ntwo\n"));
-        let t1 = git(&dir, &["mktree"], Some(&format!("100644 blob {b1}\ta.txt\n")));
-        let t2 = git(&dir, &["mktree"], Some(&format!("100644 blob {b2}\ta.txt\n100644 blob {b1}\tb.txt\n")));
-        let c0 = git(&dir, &["commit-tree", &t1, "-m", "c0"], None);
-        let c1 = git(&dir, &["commit-tree", &t2, "-p", &c0, "-m", "c1\n\nbody\n"], None);
-        let c2 = git(&dir, &["commit-tree", &t1, "-p", &c0, "-m", "c2"], None);
-        git(&dir, &["update-ref", "refs/heads/main", &c1], None);
+        let git = |args: &[&str], stdin: Option<&str>| repo.git(args, stdin.unwrap_or("").as_bytes());
+        let b1 = git(&["hash-object", "-w", "--stdin"], Some("one\n"));
+        let b2 = git(&["hash-object", "-w", "--stdin"], Some("one\ntwo\n"));
+        let t1 = git(&["mktree"], Some(&format!("100644 blob {b1}\ta.txt\n")));
+        let t2 = git(&["mktree"], Some(&format!("100644 blob {b2}\ta.txt\n100644 blob {b1}\tb.txt\n")));
+        let c0 = git(&["commit-tree", &t1, "-m", "c0"], None);
+        let c1 = git(&["commit-tree", &t2, "-p", &c0, "-m", "c1\n\nbody\n"], None);
+        let c2 = git(&["commit-tree", &t1, "-p", &c0, "-m", "c2"], None);
+        git(&["update-ref", "refs/heads/main", &c1], None);
 
         let cli = GitCli::new(loc);
         let o = |s: &str| Oid::new(s).unwrap();

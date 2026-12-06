@@ -13,6 +13,8 @@ pub mod parse;
 mod refs;
 pub mod rev;
 pub mod runner;
+#[cfg(test)]
+mod test_support;
 
 pub use cli::GitCli;
 pub use locator::{FlatLocator, RepoLocator};

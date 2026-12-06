@@ -1,39 +1,30 @@
 //! `ObjectReader` against real bare repositories.
 
 use std::path::Path;
-use std::process::Command;
 
 use gitvault_core::ids::RepoId;
 use gitvault_core::refs::{ObjectType, Oid};
 use gitvault_git::objects::{DiffStatus, LogQuery, Lookup, ObjectReader};
 use gitvault_git::{FlatLocator, GitCli};
 
+mod common;
+use common::{git_in, TestRepo};
+
+const IDENTITY: &[(&str, &str)] = &[
+    ("GIT_AUTHOR_NAME", "Ann"),
+    ("GIT_AUTHOR_EMAIL", "ann@example.invalid"),
+    ("GIT_AUTHOR_DATE", "1700000000 +0100"),
+    ("GIT_COMMITTER_NAME", "Cid"),
+    ("GIT_COMMITTER_EMAIL", "cid@example.invalid"),
+    ("GIT_COMMITTER_DATE", "1700000100 +0000"),
+];
+
 fn git(dir: &Path, args: &[&str], stdin: &[u8]) -> String {
-    use std::io::Write;
-    let mut child = Command::new("git")
-        .arg("--git-dir")
-        .arg(dir)
-        .args(args)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_AUTHOR_NAME", "Ann")
-        .env("GIT_AUTHOR_EMAIL", "ann@example.invalid")
-        .env("GIT_AUTHOR_DATE", "1700000000 +0100")
-        .env("GIT_COMMITTER_NAME", "Cid")
-        .env("GIT_COMMITTER_EMAIL", "cid@example.invalid")
-        .env("GIT_COMMITTER_DATE", "1700000100 +0000")
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    child.stdin.take().unwrap().write_all(stdin).unwrap();
-    let out = child.wait_with_output().unwrap();
-    assert!(out.status.success(), "git {args:?}");
-    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    git_in(dir, IDENTITY, args, stdin)
 }
 
 struct Fx {
-    _tmp: tempfile::TempDir,
+    _repo: TestRepo,
     cli: GitCli<FlatLocator>,
     repo: RepoId,
     blob: String,
@@ -44,11 +35,10 @@ struct Fx {
 }
 
 fn fx() -> Fx {
-    let tmp = tempfile::tempdir().unwrap();
-    let loc = FlatLocator::new(tmp.path());
+    let t = TestRepo::bare(1).with_env(IDENTITY);
+    let loc = FlatLocator::new(t.root());
     let repo = RepoId::new(1).unwrap();
-    let dir = loc.path_for(repo);
-    assert!(Command::new("git").args(["init", "--bare", "-q"]).arg(&dir).status().unwrap().success());
+    let dir = t.dir.clone();
     let blob = git(&dir, &["hash-object", "-w", "--stdin"], b"hello\n");
     let blob2 = git(&dir, &["hash-object", "-w", "--stdin"], b"bye\n");
     let sub = git(&dir, &["mktree"], format!("100644 blob {blob2}\tinner.txt\n").as_bytes());
@@ -63,7 +53,7 @@ fn fx() -> Fx {
     git(&dir, &["update-ref", "refs/heads/main", &c1], b"");
     git(&dir, &["tag", "-a", "v1", "-m", "release", &c1], b"");
     let tag = git(&dir, &["rev-parse", "refs/tags/v1"], b"");
-    Fx { _tmp: tmp, cli: GitCli::new(loc), repo, blob, tree, c0, c1, tag }
+    Fx { _repo: t, cli: GitCli::new(loc), repo, blob, tree, c0, c1, tag }
 }
 
 fn oid(s: &str) -> Oid {

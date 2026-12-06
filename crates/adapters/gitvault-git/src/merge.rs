@@ -335,46 +335,17 @@ impl<L: RepoLocator> GitMerger<L> {
 mod tests {
     use super::*;
     use crate::FlatLocator;
-    use std::process::Command as StdCommand;
-    use std::process::Stdio;
+    use crate::test_support::{git_in, TestRepo};
+
+    const IDENTITY: &[(&str, &str)] = &[
+        ("GIT_AUTHOR_NAME", "A"),
+        ("GIT_AUTHOR_EMAIL", "a@x"),
+        ("GIT_COMMITTER_NAME", "A"),
+        ("GIT_COMMITTER_EMAIL", "a@x"),
+    ];
 
     fn git(dir: &Path, args: &[&str], stdin: Option<&str>) -> String {
-        use std::io::Write;
-        let mut c = StdCommand::new("git");
-        c.arg("--git-dir")
-            .arg(dir)
-            .args(args)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1");
-        c.env("GIT_AUTHOR_NAME", "A")
-            .env("GIT_AUTHOR_EMAIL", "a@x")
-            .env("GIT_COMMITTER_NAME", "A")
-            .env("GIT_COMMITTER_EMAIL", "a@x");
-        c.stdin(Stdio::piped()).stdout(Stdio::piped());
-        let mut child = c.spawn().unwrap();
-        if let Some(s) = stdin {
-            child.stdin.take().unwrap().write_all(s.as_bytes()).unwrap();
-        }
-        drop(child.stdin.take());
-        let out = child.wait_with_output().unwrap();
-        assert!(out.status.success(), "git {args:?}");
-        String::from_utf8(out.stdout).unwrap().trim().to_owned()
-    }
-
-    /// Commit with files `(name, content)` on top of `parent`.
-    fn commit(dir: &Path, files: &[(&str, &str)], parent: Option<&str>, msg: &str) -> String {
-        let mut entries = String::new();
-        for (name, content) in files {
-            let blob = git(dir, &["hash-object", "-w", "--stdin"], Some(content));
-            entries.push_str(&format!("100644 blob {blob}\t{name}\n"));
-        }
-        let tree = git(dir, &["mktree"], Some(&entries));
-        let mut args = vec!["commit-tree", tree.as_str(), "-m", msg];
-        if let Some(p) = parent {
-            args.push("-p");
-            args.push(p);
-        }
-        git(dir, &args, None)
+        git_in(dir, IDENTITY, args, stdin.unwrap_or("").as_bytes())
     }
 
     fn ident() -> Ident {
@@ -387,28 +358,18 @@ mod tests {
     }
 
     struct Fx {
-        _tmp: tempfile::TempDir,
-        dir: PathBuf,
+        r: TestRepo,
         merger: GitMerger<FlatLocator>,
         repo: RepoId,
     }
 
     fn fixture() -> Fx {
-        let tmp = tempfile::tempdir().unwrap();
-        let loc = FlatLocator::new(tmp.path());
-        let repo = RepoId::new(1).unwrap();
-        let dir = loc.path_for(repo);
-        assert!(StdCommand::new("git")
-            .args(["init", "--bare", "-q"])
-            .arg(&dir)
-            .status()
-            .unwrap()
-            .success());
+        let r = TestRepo::bare(1).with_env(IDENTITY);
+        let merger = GitMerger::new(FlatLocator::new(r.root()));
         Fx {
-            _tmp: tmp,
-            dir,
-            merger: GitMerger::new(loc),
-            repo,
+            r,
+            merger,
+            repo: RepoId::new(1).unwrap(),
         }
     }
 
@@ -427,21 +388,18 @@ mod tests {
     #[tokio::test]
     async fn merge_squash_and_rebase() {
         let fx = fixture();
-        let root = commit(&fx.dir, &[("a", "1\n"), ("b", "1\n")], None, "root");
-        let base = commit(
-            &fx.dir,
+        let root = fx.r.commit(&[("a", "1\n"), ("b", "1\n")], None, "root");
+        let base = fx.r.commit(
             &[("a", "2\n"), ("b", "1\n")],
             Some(&root),
             "base change",
         );
-        let h1 = commit(
-            &fx.dir,
+        let h1 = fx.r.commit(
             &[("a", "1\n"), ("b", "2\n")],
             Some(&root),
             "head one",
         );
-        let h2 = commit(
-            &fx.dir,
+        let h2 = fx.r.commit(
             &[("a", "1\n"), ("b", "2\n"), ("c", "new\n")],
             Some(&h1),
             "head two",
@@ -456,19 +414,19 @@ mod tests {
             panic!()
         };
         assert_eq!(
-            git(&fx.dir, &["rev-parse", &format!("{}^1", m.as_str())], None),
+            git(&fx.r.dir, &["rev-parse", &format!("{}^1", m.as_str())], None),
             base
         );
         assert_eq!(
-            git(&fx.dir, &["rev-parse", &format!("{}^2", m.as_str())], None),
+            git(&fx.r.dir, &["rev-parse", &format!("{}^2", m.as_str())], None),
             h2
         );
         assert_eq!(
-            git(&fx.dir, &["show", &format!("{}:a", m.as_str())], None),
+            git(&fx.r.dir, &["show", &format!("{}:a", m.as_str())], None),
             "2"
         );
         assert_eq!(
-            git(&fx.dir, &["log", "-1", "--format=%B", m.as_str()], None),
+            git(&fx.r.dir, &["log", "-1", "--format=%B", m.as_str()], None),
             "Merge pull request #1\n\nbody"
         );
 
@@ -481,17 +439,17 @@ mod tests {
             panic!()
         };
         assert_eq!(
-            git(&fx.dir, &["rev-list", "--parents", "-n1", s.as_str()], None),
+            git(&fx.r.dir, &["rev-list", "--parents", "-n1", s.as_str()], None),
             format!("{} {base}", s.as_str())
         );
         assert_eq!(
             git(
-                &fx.dir,
+                &fx.r.dir,
                 &["rev-parse", &format!("{}^{{tree}}", s.as_str())],
                 None
             ),
             git(
-                &fx.dir,
+                &fx.r.dir,
                 &["rev-parse", &format!("{}^{{tree}}", m.as_str())],
                 None
             )
@@ -506,22 +464,22 @@ mod tests {
             panic!()
         };
         let subjects = git(
-            &fx.dir,
+            &fx.r.dir,
             &["log", "--format=%s", &format!("{base}..{}", r.as_str())],
             None,
         );
         assert_eq!(subjects, "head two\nhead one");
         assert_eq!(
-            git(&fx.dir, &["show", &format!("{}:a", r.as_str())], None),
+            git(&fx.r.dir, &["show", &format!("{}:a", r.as_str())], None),
             "2"
         );
         assert_eq!(
-            git(&fx.dir, &["show", &format!("{}:c", r.as_str())], None),
+            git(&fx.r.dir, &["show", &format!("{}:c", r.as_str())], None),
             "new"
         );
         assert_eq!(
             git(
-                &fx.dir,
+                &fx.r.dir,
                 &["log", "-1", "--format=%cn %an", r.as_str()],
                 None
             ),
@@ -532,9 +490,9 @@ mod tests {
     #[tokio::test]
     async fn conflicts_are_reported() {
         let fx = fixture();
-        let root = commit(&fx.dir, &[("a", "1\n")], None, "root");
-        let base = commit(&fx.dir, &[("a", "base\n")], Some(&root), "base");
-        let head = commit(&fx.dir, &[("a", "head\n")], Some(&root), "head");
+        let root = fx.r.commit(&[("a", "1\n")], None, "root");
+        let base = fx.r.commit(&[("a", "base\n")], Some(&root), "base");
+        let head = fx.r.commit(&[("a", "head\n")], Some(&root), "head");
         for m in [Method::Merge, Method::Squash, Method::Rebase] {
             let out = fx.merger.create(&req(&fx, m, &base, &head)).await.unwrap();
             assert_eq!(

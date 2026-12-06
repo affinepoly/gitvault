@@ -1,7 +1,6 @@
 //! Tests against real bare repositories created with the git CLI.
 
 use std::path::Path;
-use std::process::Command;
 use std::sync::Arc;
 
 use gitvault_core::auth::Principal;
@@ -14,32 +13,24 @@ use gitvault_core::refs::{Oid, RefName, UpdateRef};
 use gitvault_core::service::UpdateRefService;
 use gitvault_git::{FlatLocator, GitCli};
 
+mod common;
+use common::{git_in, TestRepo};
+
 const ZERO: &str = "0000000000000000000000000000000000000000";
 
+const IDENTITY: &[(&str, &str)] = &[
+    ("GIT_AUTHOR_NAME", "t"),
+    ("GIT_AUTHOR_EMAIL", "t@example.invalid"),
+    ("GIT_COMMITTER_NAME", "t"),
+    ("GIT_COMMITTER_EMAIL", "t@example.invalid"),
+];
+
 fn git(dir: &Path, args: &[&str], stdin: Option<&str>) -> String {
-    use std::io::Write;
-    let mut child = Command::new("git")
-        .arg("--git-dir")
-        .arg(dir)
-        .args(args)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_AUTHOR_NAME", "t")
-        .env("GIT_AUTHOR_EMAIL", "t@example.invalid")
-        .env("GIT_COMMITTER_NAME", "t")
-        .env("GIT_COMMITTER_EMAIL", "t@example.invalid")
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .expect("spawn git");
-    child.stdin.take().unwrap().write_all(stdin.unwrap_or("").as_bytes()).unwrap();
-    let out = child.wait_with_output().unwrap();
-    assert!(out.status.success(), "git {args:?} failed");
-    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    git_in(dir, IDENTITY, args, stdin.unwrap_or("").as_bytes())
 }
 
 struct Fixture {
-    _tmp: tempfile::TempDir,
+    _repo: TestRepo,
     store: GitCli<FlatLocator>,
     repo: RepoId,
     dir: std::path::PathBuf,
@@ -48,17 +39,15 @@ struct Fixture {
 
 /// A bare repository `<tmp>/42.git` with `n` distinct commits (none referenced).
 fn fixture(n: usize) -> Fixture {
-    let tmp = tempfile::tempdir().unwrap();
+    let t = TestRepo::bare(42).with_env(IDENTITY);
     let repo = RepoId::new(42).unwrap();
-    let locator = FlatLocator::new(tmp.path());
-    let dir = locator.path_for(repo);
-    let init = Command::new("git").args(["init", "--bare", "-q"]).arg(&dir).status().unwrap();
-    assert!(init.success());
+    let locator = FlatLocator::new(t.root());
+    let dir = t.dir.clone();
     let tree = git(&dir, &["mktree"], Some(""));
     let commits = (0..n)
         .map(|i| Oid::new(&git(&dir, &["commit-tree", &tree, "-m", &format!("c{i}")], None)).unwrap())
         .collect();
-    Fixture { _tmp: tmp, store: GitCli::new(locator), repo, dir, commits }
+    Fixture { _repo: t, store: GitCli::new(locator), repo, dir, commits }
 }
 
 fn main_ref() -> RefName {
