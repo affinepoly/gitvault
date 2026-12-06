@@ -49,6 +49,7 @@ mod notify;
 pub mod outbox;
 mod projects;
 pub mod pulls;
+pub mod recorder;
 pub mod repos;
 mod review_comments;
 mod search;
@@ -119,6 +120,8 @@ pub struct Stores {
     pub notify: notify::Stores,
     /// Activity events.
     pub events: MemEventStore,
+    /// Issue events and cross references recorded with each write.
+    pub recorder: recorder::Recorder,
     /// The search index.
     pub search: MemorySearchBackend,
     pub projects: MemProjects,
@@ -131,11 +134,18 @@ impl Stores {
         let outbox = Arc::new(outbox::Outbox::default());
         let merger = pulls::Merger::default();
         merger.set_locator(core.git.locator().clone());
+        let recorder = recorder::Recorder {
+            core: core.clone(),
+            issues: issues.clone(),
+            outbox: outbox.clone(),
+            events: Arc::default(),
+            xrefs: Arc::default(),
+        };
         Stores {
-            issue_writes: issue_writes::OutboxIssues::new(issues.clone(), outbox.clone()),
+            issue_writes: issue_writes::OutboxIssues::new(issues.clone(), outbox.clone(), recorder.clone()),
             repo_writes: repos::OutboxRepos { inner: core.repos.clone(), outbox: outbox.clone() },
-            issue_backing: pulls::IssueBacked { issues: issues.clone(), outbox: outbox.clone() },
-            pulls: pulls::Pulls::new(issues.clone(), outbox.clone()),
+            issue_backing: pulls::IssueBacked { issues: issues.clone(), outbox: outbox.clone(), recorder: recorder.clone() },
+            pulls: pulls::Pulls::new(issues.clone(), outbox.clone(), recorder.clone()),
             merger,
             accounts: pulls::Accounts(crate::identity::Identities::new(
                 core.clone(),
@@ -144,7 +154,7 @@ impl Stores {
             )),
             discussions: DiscussionService::new(MemDiscussionStore::new(), IssueSequence(issues.clone())),
             discussions_config: discussions::config(core),
-            timeline: timeline::Stores::new(&issues, &outbox),
+            timeline: timeline::Stores::new(&issues, &outbox, &recorder),
             review_comments: review_comments::store(),
             commit_comments: MemCommitComments::default(),
             commit_comment_settings: commit_comments::settings(core),
@@ -153,6 +163,7 @@ impl Stores {
             search: MemorySearchBackend::new(),
             projects: MemProjects::new(),
             projects_config: projects::config(core),
+            recorder,
             issues,
             outbox,
         }

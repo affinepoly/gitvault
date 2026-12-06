@@ -26,6 +26,7 @@ pub use handlers::REVIEW_POLICY_UNKNOWN;
 pub mod memory;
 mod reviews;
 mod serial;
+pub mod timeline;
 
 use std::future::Future;
 use std::sync::Arc;

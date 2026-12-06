@@ -125,6 +125,39 @@ pub async fn issue_search_json<B: IssuesBackend>(b: &B, principal: &Principal, i
     serde_json::to_string(&rendered).ok()
 }
 
+/// Issue bodies for other crates (`issue_hash`).
+pub struct IssueJson;
+
+impl IssueJson {
+    /// `issue_hash(issue, repositories: true)`: the body the issue
+    /// endpoints render, with its `repository`, as cross references show
+    /// their source (issues_dependency.rb:204).
+    ///
+    /// # Parameters:
+    /// - `b`: the backend.
+    /// - `principal`: who reads it.
+    /// - `issue`: the issue.
+    ///
+    /// # Note
+    /// Visibility is the caller's to check.
+    ///
+    /// # Returns
+    /// The body, or `None` when the issue's repository is unknown or a
+    /// store fails.
+    pub async fn with_repository<B: IssuesBackend>(
+        b: &B,
+        principal: &Principal,
+        issue: &gitvault_issues::Issue,
+    ) -> Option<serde_json::Value> {
+        use gitvault_core::ports::RepoDirectory as _;
+        let repo = b.directory().get(issue.repo).await?;
+        let renderer = body::Renderer::load(b, &repo, principal).await.ok()?;
+        let opts = body::IssueOpts { repositories: true, ..body::IssueOpts::default() };
+        let rendered = renderer.issue(b, &repo, issue, opts).await.ok()?;
+        serde_json::to_value(&rendered).ok()
+    }
+}
+
 /// Every endpoint of this crate.
 pub fn routes<B: IssuesBackend>() -> Router<Arc<B>> {
     let issue = "/repositories/{id}/issues/{number}";

@@ -18,6 +18,8 @@ mod handlers;
 pub mod memory;
 pub mod serial;
 
+pub use handlers::ThreadTimeline;
+
 use std::sync::Arc;
 
 use axum::routing::{delete, get, post};

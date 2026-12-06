@@ -26,7 +26,13 @@ use gitvault_timeline::memory::{MemEvents, MemReactions};
 use gitvault_timeline::ports::{CommentStore, ReactionStore};
 use gitvault_timeline::reaction::{Emotion, ReactStatus, Reaction, ReactionSubject};
 use gitvault_api_timeline::memory::MemCommentStore;
-use gitvault_api_timeline::{CommentDeletion, IssueAccess, RepoSettings, TimelineBackend, UserKind, UserView};
+use gitvault_api::shared::time::xmlschema;
+use gitvault_api_timeline::{CommentDeletion, ExtraItem, IssueAccess, RepoSettings, TimelineBackend, UserKind, UserView};
+use gitvault_issues::IssueKind;
+use gitvault_timeline::record::CrossReferenceStore;
+use serde_json::{json, Value};
+
+use crate::mount::people::simple_user_json;
 use gitvault_core::outbox::{IssueChange, OutboxPayload};
 use gitvault_authz::RepoRole;
 use gitvault_core::auth::{Action, CredentialKind, Principal};
@@ -39,6 +45,7 @@ use gitvault_timeline::association::AssociationFacts;
 
 use super::issue_writes::issue_changed;
 use super::outbox::Outbox;
+use super::recorder::Recorder;
 use super::{association, is_spammy, now_or_never, repo_row, user_role};
 use crate::state::Full;
 
@@ -46,16 +53,24 @@ use crate::state::Full;
 pub struct Stores {
     pub comments: OutboxComments,
     pub reactions: OutboxReactions,
-    pub events: MemEvents,
+    /// Shared with the recorder, which appends them.
+    pub events: Arc<MemEvents>,
 }
 
 impl Stores {
-    pub fn new(issues: &Arc<MemIssueStore>, outbox: &Arc<Outbox>) -> Self {
-        let writer = Writer { issues: issues.clone(), outbox: outbox.clone() };
+    /// The timeline stores over the shared issue store.
+    ///
+    /// # Parameters:
+    /// - `issues`: the shared issue store.
+    /// - `outbox`: the application outbox comment writes record into.
+    /// - `recorder`: records cross references from comment bodies; its
+    ///   event store is the one the timeline reads.
+    pub fn new(issues: &Arc<MemIssueStore>, outbox: &Arc<Outbox>, recorder: &Recorder) -> Self {
+        let writer = Writer { issues: issues.clone(), outbox: outbox.clone(), recorder: recorder.clone() };
         Stores {
             comments: OutboxComments { inner: MemCommentStore::default(), writer: writer.clone() },
             reactions: OutboxReactions { inner: MemReactions::default(), writer },
-            events: MemEvents::default(),
+            events: recorder.events.clone(),
         }
     }
 }
@@ -65,6 +80,7 @@ impl Stores {
 struct Writer {
     issues: Arc<MemIssueStore>,
     outbox: Arc<Outbox>,
+    recorder: Recorder,
 }
 
 impl Writer {
@@ -98,6 +114,7 @@ impl CommentStore for OutboxComments {
                 body: row.body.clone(),
             };
             self.writer.outbox.emit(issue.repo, Some(c.user_id.0), payload);
+            self.writer.recorder.mentions(&issue, &row.body);
         }
         Ok(row)
     }
@@ -116,6 +133,9 @@ impl CommentStore for OutboxComments {
     ) -> Result<IssueComment, TimelineError> {
         let row = self.inner.update_body(id, body, editor, now).await?;
         self.writer.changed(row.issue_id, IssueChange::Comments);
+        if let Some(issue) = self.writer.issue(row.issue_id) {
+            self.writer.recorder.mentions(&issue, &row.body);
+        }
         Ok(row)
     }
     async fn edits(&self, id: CommentId) -> Result<Vec<CommentEdit>, TimelineError> {
@@ -237,6 +257,59 @@ impl TimelineBackend for Full {
 
     fn avatars_base(&self) -> String {
         self.core.config.avatars_base.clone()
+    }
+
+    /// `issue_hash` for repository events (no `repository`).
+    fn issue_json(&self, _repo: &RepoInfo, issue: &gitvault_issues::Issue) -> Value {
+        now_or_never(gitvault_api_issues::issue_search_json(self, &Principal::Anonymous, issue))
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or(Value::Null)
+    }
+
+    /// Cross references to the issue whose source the viewer can read, and
+    /// for a pull request its commits, submitted reviews and review threads.
+    async fn extra_timeline_items<'a>(
+        &'a self,
+        repo: &'a RepoInfo,
+        issue: &'a gitvault_issues::Issue,
+        viewer: &'a Principal,
+    ) -> Vec<ExtraItem> {
+        let mut out = Vec::new();
+        let xrefs = self.collab.recorder.xrefs.list_for_target(issue.id).await.unwrap_or_default();
+        for x in xrefs {
+            if !allowed(self, viewer, Action::ReadRefs, x.source_repo) {
+                continue;
+            }
+            let Some(source) = now_or_never(self.collab.issues.issue_by_id(x.source)).and_then(Result::ok).flatten() else {
+                continue;
+            };
+            let Some(source_json) = gitvault_api_issues::IssueJson::with_repository(self, viewer, &source).await else {
+                continue;
+            };
+            let actor = x.actor.map_or(Value::Null, |u| simple_user_json(self, u.0));
+            let json = json!({
+                "actor": actor,
+                "created_at": xmlschema(x.created_at.0 / 1_000_000),
+                "updated_at": xmlschema(x.updated_at.0 / 1_000_000),
+                "source": {"type": "issue", "issue": source_json},
+                "event": "cross-referenced",
+            });
+            out.push(ExtraItem { at: x.created_at, priority: 2, id: x.id.0, type_name: "CrossReferencedEvent", json });
+        }
+        let IssueKind::PullRequest(pid) = issue.kind else { return out };
+        let Some(pull) = self.collab.pulls.inner.all().into_iter().find(|p| p.id == pid) else { return out };
+        let secs = |t: i64| Timestamp(t.saturating_mul(1_000_000));
+        for c in gitvault_api_pulls::timeline::TimelineItem::commits(self, repo, &pull).await {
+            out.push(ExtraItem { at: secs(c.at), priority: 3, id: c.id, type_name: "PullRequestCommit", json: c.json });
+        }
+        for r in gitvault_api_pulls::timeline::TimelineItem::reviews(self, viewer, repo, &pull).await {
+            out.push(ExtraItem { at: secs(r.at), priority: 4, id: r.id, type_name: "PullRequestReview", json: r.json });
+        }
+        for (at, id, json) in gitvault_api_review_comments::ThreadTimeline::for_pull(self, repo, viewer, &pull).await {
+            out.push(ExtraItem { at: secs(at), priority: 5, id, type_name: "PullRequestReviewThread", json });
+        }
+        out
     }
 
     fn permits(&self, p: &Principal, access: IssueAccess, repo: &RepoInfo, _pull_request: bool) -> bool {

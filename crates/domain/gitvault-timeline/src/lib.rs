@@ -13,6 +13,7 @@ pub mod ids;
 pub mod memory;
 pub mod ports;
 pub mod reaction;
+pub mod record;
 pub mod service;
 pub mod timeline;
 

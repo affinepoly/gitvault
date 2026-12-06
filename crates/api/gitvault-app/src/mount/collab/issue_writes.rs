@@ -18,6 +18,7 @@ use gitvault_issues::{
 };
 
 use super::outbox::Outbox;
+use super::recorder::Recorder;
 
 /// `issue.event` for `issue`.
 pub fn issue_event(outbox: &Outbox, issue: &Issue, action: IssueAction, actor: Option<u64>, previous_body: Option<String>) {
@@ -45,11 +46,13 @@ pub struct OutboxIssues {
     /// id only) can name the issues it changes. Every endpoint looks a
     /// label or milestone up by repository before it changes it.
     owners: Mutex<HashMap<(bool, u64), RepoId>>,
+    /// Issue events and cross references.
+    recorder: Recorder,
 }
 
 impl OutboxIssues {
-    pub fn new(inner: Arc<MemIssueStore>, outbox: Arc<Outbox>) -> Self {
-        Self { inner, outbox, owners: Mutex::default() }
+    pub fn new(inner: Arc<MemIssueStore>, outbox: Arc<Outbox>, recorder: Recorder) -> Self {
+        Self { inner, outbox, owners: Mutex::default(), recorder }
     }
 
     fn changed(&self, issue: &Issue, change: IssueChange) {
@@ -102,6 +105,9 @@ impl IssueStore for OutboxIssues {
     async fn create_issue(&self, new: NewIssue, assignee_limit: usize) -> Result<Issue, IssueError> {
         let issue = self.inner.create_issue(new, assignee_limit).await?;
         issue_event(&self.outbox, &issue, IssueAction::Opened, Some(issue.author.0), None);
+        if let Some(body) = &issue.body {
+            self.recorder.mentions(&issue, body);
+        }
         Ok(issue)
     }
     async fn issue(&self, repo: RepoId, number: IssueNumber) -> Result<Option<Issue>, IssueError> {
@@ -117,6 +123,7 @@ impl IssueStore for OutboxIssues {
             self.changed(issue, IssueChange::Other);
             return Ok(());
         };
+        self.recorder.issue_saved(&old, issue);
         let mut same = issue.clone();
         same.created_at = old.created_at;
         same.updated_at = old.updated_at;

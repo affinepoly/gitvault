@@ -84,7 +84,7 @@ struct Stats {
     files: Vec<FileChange>,
 }
 
-fn repo_of(side: &BranchSide, pull: &PullRequest) -> RepoId {
+pub(crate) fn repo_of(side: &BranchSide, pull: &PullRequest) -> RepoId {
     side.repo.unwrap_or(pull.repo)
 }
 
@@ -936,7 +936,7 @@ fn actor_body(s: &gitvault_git::compare::Signature) -> ActorBody {
     ActorBody { name: s.name.clone(), email: s.email.clone(), date: serial::time(s.time.max(0) as u64) }
 }
 
-fn commit_json(api_repo: &str, html_repo: &str, repo: RepoId, c: &CommitSummary) -> gitvault_api::shared::commit::CommitBody {
+pub(crate) fn commit_json(api_repo: &str, html_repo: &str, repo: RepoId, c: &CommitSummary) -> gitvault_api::shared::commit::CommitBody {
     commit_body(
         api_repo,
         html_repo,

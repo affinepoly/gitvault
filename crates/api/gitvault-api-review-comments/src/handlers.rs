@@ -661,3 +661,60 @@ pub async fn delete_reaction<B: ReviewCommentsBackend>(
     })
     .await
 }
+
+// ---------------------------------------------------------------- timeline
+
+/// A pull request's review threads as the issue timeline shows them
+/// (`pull_request_review_thread_hash` + `event: "line-commented"`,
+/// issues_dependency.rb:144-149, :261).
+pub struct ThreadTimeline;
+
+impl ThreadTimeline {
+    /// The review threads of a pull request, as timeline items.
+    ///
+    /// # Parameters:
+    /// - `b`: the backend.
+    /// - `repo`: the pull request's repository.
+    /// - `p`: who reads the timeline.
+    /// - `pull`: the pull request.
+    ///
+    /// # Returns
+    /// One `(created_at, thread id, body)` per thread with submitted comments
+    /// visible to `p`, at its first comment.
+    pub async fn for_pull<B: ReviewCommentsBackend>(
+        b: &B,
+        repo: &RepoInfo,
+        p: &Principal,
+        pull: &PullRequest,
+    ) -> Vec<(i64, u64, Value)> {
+        let Ok(all) = b.comments().pull_comments(pull.id).await else {
+            return Vec::new();
+        };
+        let mut by_thread: std::collections::BTreeMap<u64, Vec<Comment>> =
+            std::collections::BTreeMap::new();
+        for c in all
+            .into_iter()
+            .filter(|c| !c.hidden_from(viewer(p)) && !c.is_pending())
+        {
+            by_thread.entry(c.thread.0).or_default().push(c);
+        }
+        let mut out = Vec::new();
+        for (thread, mut comments) in by_thread {
+            comments.sort_by_key(|c| (c.created_at, c.id.0));
+            let at = comments[0].created_at;
+            let Ok(rendered) = render(b, repo, p, &comments).await else {
+                continue;
+            };
+            let o = Obj::default()
+                .put(
+                    "node_id",
+                    gitvault_api::shared::node_id::repo_scoped_node_id("PRRT", repo.id, thread),
+                )
+                .put("comments", Json::A(rendered))
+                .put("event", "line-commented");
+            let json = serde_json::to_value(Json::O(o)).unwrap_or(Value::Null);
+            out.push((at, thread, json));
+        }
+        out
+    }
+}

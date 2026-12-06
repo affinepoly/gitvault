@@ -52,8 +52,9 @@ fn filter_options(q: &HashMap<String, String>) -> Result<TimelineQuery> {
 }
 
 /// issues/list-events-for-timeline (issue_timeline.rb:29-73). Comments and
-/// events only: cross references, commits and reviews are owned by other
-/// domains and not listed yet.
+/// events come from this crate's stores; cross references, pull request
+/// commits, reviews and review threads from
+/// [`TimelineBackend::extra_timeline_items`], merged in sort order.
 pub async fn list<B: TimelineBackend>(
     State(b): State<Arc<B>>,
     Path((id, number)): Path<(String, String)>,
@@ -87,9 +88,32 @@ pub async fn list<B: TimelineBackend>(
             }
         }
         let tl = assemble(&comments, &events, &[], &vis, &query);
+        let extras = b
+            .extra_timeline_items(&c.repo, &issue, &c.p)
+            .await
+            .into_iter()
+            .filter(|x| !query.exclude_item_types.iter().any(|t| t == x.type_name))
+            .filter(|x| query.since.is_none_or(|s| x.at > s));
+        enum Entry {
+            P(gitvault_timeline::timeline::Placeholder),
+            X(crate::ExtraItem),
+        }
+        let key = |e: &Entry| match e {
+            Entry::P(p) => (p.at, p.kind.priority(), p.id),
+            Entry::X(x) => (x.at, x.priority, x.id),
+        };
+        let mut entries: Vec<Entry> = tl.placeholders.into_iter().map(Entry::P).chain(extras.map(Entry::X)).collect();
+        entries.sort_by_key(key);
         let mut pager = Pager::new(&q);
         let mut body = Vec::new();
-        for p in pager.slice(tl.placeholders) {
+        for e in pager.slice(entries) {
+            let p = match e {
+                Entry::P(p) => p,
+                Entry::X(x) => {
+                    body.push(J::V(x.json));
+                    continue;
+                }
+            };
             match p.item() {
                 ItemRef::Comment(cid) => {
                     let Some(cm) = comments.iter().find(|cm| cm.id == cid) else { continue };

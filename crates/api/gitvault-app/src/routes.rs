@@ -88,6 +88,8 @@ pub fn routes(full: Arc<Full>) -> Router {
         .merge(mount::people::routes());
     core_routes(full.clone(), true, true)
         .merge(crates.with_state(full.clone()))
+        // The request's user for the event-recording stores (`crate::actor`).
+        .layer(axum::middleware::from_fn(crate::actor::RequestActor::scope))
         // The in-process outbox relay (`mount::collab::outbox`).
         .layer(axum::middleware::from_fn_with_state(full, mount::collab::outbox::relay_after_request))
 }

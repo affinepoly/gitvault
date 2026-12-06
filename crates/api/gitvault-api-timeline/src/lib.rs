@@ -79,6 +79,27 @@ impl Default for RepoSettings {
     }
 }
 
+/// A rendered timeline item another domain owns.
+///
+/// # Note
+/// Cross references (`cross-referenced`), and for pull requests their
+/// commits (`committed`), reviews (`reviewed`) and review threads
+/// (`line-commented`) (issues_dependency.rb:254-261).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExtraItem {
+    /// Sort time (the placeholder's `sort_datetimes.first`).
+    pub at: Timestamp,
+    /// Tie-breaker after the time (`sort_priority`).
+    pub priority: i64,
+    /// Tie-breaker after the priority: a stable id within the item's kind.
+    pub id: u64,
+    /// The GraphQL item type, as `exclude` filters it: `CrossReferencedEvent`,
+    /// `PullRequestCommit`, `PullRequestReview`, `PullRequestReviewThread`.
+    pub type_name: &'static str,
+    /// The body, `event` included.
+    pub json: serde_json::Value,
+}
+
 /// What a caller may do with the issues (or pull requests) of a repository.
 /// `gitvault_core::auth::Action` has no issue actions yet, so the default
 /// [`TimelineBackend::permits`] maps these onto repository read access.
@@ -161,6 +182,24 @@ pub trait TimelineBackend: Send + Sync + 'static {
     /// responses (issue_events.rb:106, :140). Owned by the issues endpoints.
     fn issue_json(&self, _repo: &RepoInfo, _issue: &Issue) -> serde_json::Value {
         serde_json::Value::Null
+    }
+
+    /// The items of an issue's timeline other domains own.
+    ///
+    /// # Parameters:
+    /// - `repo`: the issue's repository.
+    /// - `issue`: the issue.
+    /// - `viewer`: who reads the timeline; only what they may see.
+    ///
+    /// # Returns
+    /// The items, any order (see [`ExtraItem`]). Default: none.
+    fn extra_timeline_items<'a>(
+        &'a self,
+        _repo: &'a RepoInfo,
+        _issue: &'a Issue,
+        _viewer: &'a Principal,
+    ) -> impl Future<Output = Vec<ExtraItem>> + Send + 'a {
+        std::future::ready(Vec::new())
     }
 
     /// Avatar host, such as `https://avatars.gitvault.com`.

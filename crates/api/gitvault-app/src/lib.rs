@@ -9,6 +9,7 @@
 //! - [`state`]: [`Full`] and the `gitvault-api` backend impls.
 //! - [`mount`]: one module per endpoint crate (its stores, its backend impl
 //!   for [`Full`], its routes).
+//! - [`actor`]: the request's user, for the stores that record events.
 //! - [`avatars`]: identicon avatars at the URLs `avatar_url` renders.
 //! - [`identity`]: users as git authors (commit identities, commit email
 //!   lookup).
@@ -22,6 +23,7 @@
 //! `gitvault-git-http`, and the crates a group module holds back
 //! (`mount::repo`: wikis, pages, lfs).
 
+pub mod actor;
 pub mod avatars;
 pub mod headers;
 pub mod hooks;

@@ -36,6 +36,7 @@ use gitvault_api_pulls::{
 use gitvault_core::auth::Principal;
 use gitvault_core::ports::RepoInfo;
 use gitvault_timeline::association::Associable;
+use gitvault_timeline::event::{EventPayload, EventType, Reviewer as TimelineReviewer};
 use gitvault_timeline::ports::CommentStore as _;
 use gitvault_core::error::{GitError, StorageError};
 use gitvault_core::outbox::{IssueAction, IssueChange};
@@ -51,6 +52,7 @@ use serde_json::Value;
 
 use super::issue_writes::{issue_changed, issue_event};
 use super::outbox::Outbox;
+use super::recorder::Recorder;
 use super::{association, is_spammy, now_or_never, repo_row};
 use crate::identity::Identities;
 use crate::state::Full;
@@ -89,8 +91,10 @@ impl IssueBacking for IssueBacked {
     async fn close_for_merge(&self, issue: IssueId, actor: UserId) -> Result<(), StorageError> {
         let mut row = self.issues.issue_by_id(issue).await.map_err(storage)?.ok_or(StorageError::Other("no such issue".into()))?;
         let was_open = row.state == IssueState::Open;
+        let old = row.clone();
         row.close(actor, None).map_err(storage)?;
         self.issues.save_issue(&row).await.map_err(storage)?;
+        self.recorder.issue_saved(&old, &row);
         if was_open {
             issue_event(&self.outbox, &row, IssueAction::Closed, Some(actor.0), None);
         }
@@ -104,11 +108,19 @@ pub struct Pulls {
     pub inner: MemPulls,
     issues: Arc<MemIssueStore>,
     outbox: Arc<Outbox>,
+    recorder: Recorder,
 }
 
 impl Pulls {
-    pub fn new(issues: Arc<MemIssueStore>, outbox: Arc<Outbox>) -> Self {
-        Self { inner: MemPulls::default(), issues, outbox }
+    /// The pull request store over the shared issue store.
+    ///
+    /// # Parameters:
+    /// - `issues`: the shared issue store backing each pull request.
+    /// - `outbox`: the application outbox.
+    /// - `recorder`: records merges, review requests, edits and the issues
+    ///   a merge closes.
+    pub fn new(issues: Arc<MemIssueStore>, outbox: Arc<Outbox>, recorder: Recorder) -> Self {
+        Self { inner: MemPulls::default(), issues, outbox, recorder }
     }
 
     fn by_id(&self, id: PullRequestId) -> Option<PullRequest> {
@@ -161,14 +173,28 @@ impl PullStore for Pulls {
         self.sync_issue(&stored).await?;
         if let Some(issue) = self.backing(&stored).await? {
             issue_event(&self.outbox, &issue, IssueAction::Opened, Some(pull.author.0), None);
+            if let Some(body) = &issue.body {
+                self.recorder.mentions(&issue, body);
+            }
         }
         Ok(id)
     }
     async fn get(&self, repo: RepoId, number: IssueNumber) -> Result<Option<PullRequest>, StorageError> {
         PullStore::get(&self.inner, repo, number).await
     }
+    /// Records `merged` (with the merge commit) and closes the issues the
+    /// pull request closes (`Recorder::close_referenced`).
     async fn mark_merged(&self, pull: PullRequestId, merged: &Merged) -> Result<(), StorageError> {
         self.inner.mark_merged(pull, merged).await?;
+        if let Some(p) = self.by_id(pull) {
+            if let Some(issue) = self.backing(&p).await? {
+                let sha = Some(merged.merge_commit_sha.as_str().to_owned());
+                self.recorder.event(&issue, EventType::Merged, Some(merged.by), sha, EventPayload::None);
+                let base_repo = p.base.repo.unwrap_or(p.repo);
+                let commits = Some((base_repo, merged.base_sha.clone(), p.head.sha.clone()));
+                self.recorder.close_referenced(&issue, p.base.ref_short(), p.body.as_deref(), commits, merged.by).await;
+            }
+        }
         self.changed(pull, IssueChange::Merged).await
     }
     async fn reviews(&self, pull: PullRequestId) -> Result<Vec<Review>, StorageError> {
@@ -184,8 +210,28 @@ impl PullStore for Pulls {
     async fn review_requests(&self, pull: PullRequestId) -> Result<Vec<ReviewRequest>, StorageError> {
         self.inner.review_requests(pull).await
     }
+    /// Records `review_requested` for a new request and
+    /// `review_request_removed` when a pending one is dismissed.
     async fn save_review_request(&self, request: &ReviewRequest) -> Result<(), StorageError> {
+        let before = self.inner.review_requests(request.pull).await?.into_iter().find(|r| r.id == request.id);
         self.inner.save_review_request(request).await?;
+        let event = match &before {
+            None if !request.dismissed => Some(EventType::ReviewRequested),
+            Some(b) if !b.dismissed && request.dismissed && request.is_pending() && !request.dismissed_via_assignment => {
+                Some(EventType::ReviewRequestRemoved)
+            }
+            _ => None,
+        };
+        let reviewer = match request.reviewer {
+            gitvault_pulls::review_requests::Reviewer::User(u) => Some(TimelineReviewer::User(u)),
+            gitvault_pulls::review_requests::Reviewer::Team(t) => Some(TimelineReviewer::Team(t)),
+            gitvault_pulls::review_requests::Reviewer::BusinessTeam(_) => None,
+        };
+        if let (Some(event), Some(reviewer), Some(p)) = (event, reviewer, self.by_id(request.pull)) {
+            if let Some(issue) = self.backing(&p).await? {
+                self.recorder.event(&issue, event, None, None, EventPayload::ReviewRequest { reviewer });
+            }
+        }
         self.changed(request.pull, IssueChange::ReviewRequests).await
     }
 }
@@ -203,6 +249,9 @@ impl PullQueries for Pulls {
         self.inner.update(pull).await?;
         self.sync_issue(pull).await?;
         let Some(issue) = self.backing(pull).await? else { return Ok(()) };
+        if let Some(old) = &issue_before {
+            self.recorder.issue_saved(old, &issue);
+        }
         let old = issue_before.as_ref();
         let mut any = false;
         if old.is_some_and(|o| o.title != issue.title || o.body != issue.body) {

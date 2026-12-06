@@ -13,6 +13,7 @@ pub mod label;
 pub mod memory;
 pub mod milestone;
 pub mod permissions;
+pub mod references;
 pub mod store;
 pub mod sub_issue;
 pub mod validation;
