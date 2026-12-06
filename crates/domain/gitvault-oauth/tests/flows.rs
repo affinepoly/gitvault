@@ -457,3 +457,85 @@ fn application_token_operations() {
     assert!(s.find_active_token(&client, Some(&new_token)).unwrap().is_none());
     assert!(s.tokens.find_by_hash(&gitvault_auth::hash_token(&new_token)).unwrap().is_none());
 }
+
+fn code_of(d: AuthorizeDecision) -> String {
+    match d {
+        AuthorizeDecision::Redirect { location, code_issued: true } => {
+            let q = location.split_once('?').unwrap().1;
+            q.split('&').find_map(|kv| kv.strip_prefix("code=")).unwrap().to_owned()
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Codes issued without the consent form (the "already authorized"
+/// shortcut and auto-approve) remember the requested redirect URI, so the
+/// exchange must present the same one.
+#[test]
+fn silent_and_auto_approved_codes_compare_the_redirect_uri() {
+    let (s, secret) = svc();
+    approve(&s, |_| {});
+    let silent = AuthorizeParams {
+        client_id: Some(CID.into()),
+        scope: Some("repo".into()),
+        redirect_uri: Some("https://app.example/cb/sub".into()),
+        ..Default::default()
+    };
+    let code = code_of(s.authorize(&silent, Some(7), AuthorizeMethod::Get).unwrap());
+    let mut p = code_params(&code, &secret);
+    p.redirect_uri = Some("https://app.example/cb".into());
+    assert_eq!(fs(&exchange(&s, p).1, "error"), "redirect_uri_mismatch");
+    let code = code_of(s.authorize(&silent, Some(7), AuthorizeMethod::Get).unwrap());
+    assert_eq!(fs(&exchange(&s, code_params(&code, &secret)).1, "error"), "redirect_uri_mismatch");
+    let code = code_of(s.authorize(&silent, Some(7), AuthorizeMethod::Get).unwrap());
+    let mut p = code_params(&code, &secret);
+    p.redirect_uri = Some("https://app.example/cb/sub".into());
+    assert!(field(&exchange(&s, p).1, "access_token").is_some());
+
+    // Auto-approve.
+    let mut c = s.store.client_by_client_id(CID).unwrap().unwrap();
+    c.auto_approve = true;
+    s.store.save_client(c).unwrap();
+    let code = code_of(s.authorize(&silent, Some(8), AuthorizeMethod::Get).unwrap());
+    let mut p = code_params(&code, &secret);
+    p.redirect_uri = Some("https://app.example/cb".into());
+    assert_eq!(fs(&exchange(&s, p).1, "error"), "redirect_uri_mismatch");
+    // Without a redirect_uri at authorization there is nothing to compare.
+    let bare = AuthorizeParams { redirect_uri: None, ..silent.clone() };
+    let code = code_of(s.authorize(&bare, Some(8), AuthorizeMethod::Get).unwrap());
+    assert!(field(&exchange(&s, code_params(&code, &secret)).1, "access_token").is_some());
+}
+
+/// Fragment rejection is on by default; `fragment_exempt` is the explicit
+/// per-app way back to the legacy behaviour.
+#[test]
+fn fragments_are_rejected_unless_the_app_is_exempt() {
+    let (s, _) = svc();
+    let p = AuthorizeParams {
+        client_id: Some(CID.into()),
+        scope: Some("repo".into()),
+        redirect_uri: Some("https://app.example/cb#frag".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        s.authorize(&p, Some(7), AuthorizeMethod::Get).unwrap(),
+        AuthorizeDecision::InvalidRedirectUri { fragment: true }
+    );
+    let mut c = s.store.client_by_client_id(CID).unwrap().unwrap();
+    c.fragment_exempt = true;
+    s.store.save_client(c).unwrap();
+    assert!(matches!(s.authorize(&p, Some(7), AuthorizeMethod::Get).unwrap(), AuthorizeDecision::Consent(_)));
+}
+
+/// New apps match strictly; the legacy count-based default is opt-in.
+#[test]
+fn new_apps_match_callback_urls_strictly() {
+    use gitvault_oauth::redirect::{valid_redirect_uri, RedirectContext};
+    let cbs = CallbackUrl::strict(&["https://app.example/cb"]);
+    assert_eq!(cbs[0].strategy, MatchingStrategy::Strict);
+    let ctx = RedirectContext { callback_urls: &cbs, success_url: "https://gitvault.com/ok", reject_fragments: true };
+    assert!(valid_redirect_uri(ctx, "https://app.example/cb"));
+    assert!(!valid_redirect_uri(ctx, "https://app.example/cb/sub"));
+    let legacy = CallbackUrl::with_legacy_defaults(&["https://app.example/cb"]);
+    assert_eq!(legacy[0].strategy, MatchingStrategy::Permissive);
+}

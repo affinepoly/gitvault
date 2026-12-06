@@ -51,7 +51,9 @@ pub struct OAuthPolicy {
     /// must equal the one given at authorization. Legacy default: off.
     /// Default here: on (RFC 6749 4.1.3).
     pub compare_exchange_redirect_uri: bool,
-    /// `oauth_fragment_rejection`. Legacy default: off.
+    /// `oauth_fragment_rejection`: redirect URIs with a fragment are refused.
+    /// Legacy default: off. Default here: on; an OAuth app keeps the legacy
+    /// behaviour only through its explicit `fragment_exempt` setting.
     pub reject_fragments: bool,
     /// `oauth_refresh_token_error_reason`: add `error_reason` to
     /// `bad_refresh_token`. Legacy default: off.
@@ -63,7 +65,7 @@ impl Default for OAuthPolicy {
         Self {
             pkce_enforced: true,
             compare_exchange_redirect_uri: true,
-            reject_fragments: false,
+            reject_fragments: true,
             refresh_token_error_reason: false,
         }
     }
@@ -583,9 +585,14 @@ where
         challenge: Option<String>,
     ) -> Result<AuthorizeDecision, StorageError> {
         // Apps::Privileged :can_auto_approve_oauth_authorization.
+        // A code issued without the consent form still remembers the
+        // redirect URI it was requested with, so the exchange comparison
+        // (`compare_exchange_redirect_uri`) runs for it as for an approved
+        // one.
+        let stored_redirect = p.redirect_uri.as_ref().map(|_| redirect_uri.clone());
         if client.auto_approve {
             let s = if client.is_github_app() { Vec::new() } else { client.registered_scopes.clone() };
-            let (code, _) = self.grant(client, user_id, &s, &s, None, challenge, true)?;
+            let (code, _) = self.grant(client, user_id, &s, &s, stored_redirect, challenge, true)?;
             return Ok(self.redirect_code(&redirect_uri, code, p.state.clone()));
         }
         let authorization = self.store.authorization_for(user_id, client.client)?;
@@ -605,7 +612,7 @@ where
                 let a = authorization.as_ref().expect("less_permissive implies an authorization");
                 let scope = if p.scope.is_some() { requested.clone() } else { a.scopes.clone() };
                 let req = p.scope.as_deref().map(scopes::normalize_all).unwrap_or_default();
-                let (code, _) = self.grant(client, user_id, &scope, &req, None, challenge, true)?;
+                let (code, _) = self.grant(client, user_id, &scope, &req, stored_redirect, challenge, true)?;
                 return Ok(self.redirect_code(&redirect_uri, code, p.state.clone()));
             }
         }

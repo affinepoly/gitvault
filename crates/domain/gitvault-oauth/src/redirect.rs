@@ -46,7 +46,16 @@ pub struct CallbackUrl {
 }
 
 impl CallbackUrl {
-    /// URLs with the legacy count-based default strategy.
+    /// URLs for an app registered here: strict matching (an exact match,
+    /// localhost ports aside). The default for new apps.
+    pub fn strict<S: AsRef<str>>(urls: &[S]) -> Vec<CallbackUrl> {
+        urls.iter().map(|u| CallbackUrl { url: u.as_ref().to_owned(), strategy: MatchingStrategy::Strict }).collect()
+    }
+
+    /// URLs with the legacy count-based default strategy (permissive for a
+    /// single URL). An explicit per-app choice, for apps carried over from
+    /// legacy that rely on subdomain or subpath matching; new apps use
+    /// [`CallbackUrl::strict`].
     pub fn with_legacy_defaults<S: AsRef<str>>(urls: &[S]) -> Vec<CallbackUrl> {
         let strategy = MatchingStrategy::legacy_default(urls.len());
         urls.iter().map(|u| CallbackUrl { url: u.as_ref().to_owned(), strategy }).collect()
