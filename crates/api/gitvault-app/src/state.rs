@@ -1,0 +1,190 @@
+//! [`Full`]: the one state every router of the application shares.
+//!
+//! It wraps `gitvault_api`'s [`AppState`] (git, repositories, accounts,
+//! abilities, tokens, releases, the authorizer) and adds the stores of every
+//! mounted endpoint crate, one field per crate (`mount::<crate>::Stores`).
+//! Every backend trait is implemented for `Full` itself, so a crate's
+//! `type Api: Backend` is `Full` and cross-crate stores are plain fields.
+//!
+//! The git adapter and the hooks are concrete ([`Git`], [`AnyHooks`]), so
+//! `Full` has no type parameters.
+//!
+//! Ref writes from every crate go through `gitvault_core::UpdateRefService`
+//! with `Full`'s [`Backend`] impl, whose protection and ruleset stores are
+//! the protection API's (`mount::protection`): what the API configures is
+//! what pushes, contents writes and merges enforce.
+
+use std::sync::Arc;
+
+use gitvault_api::app::{AppAuthz, AppState, StoreDirectory};
+use gitvault_api::auth::AuthBackend;
+use gitvault_api::branches::BranchesBackend;
+use gitvault_api::git_objects::ObjectsBackend;
+use gitvault_api::releases::{MemReleases, ReleasesBackend};
+use gitvault_api::repos::{ReposBackend, ReposConfig};
+use gitvault_api::{ApiConfig, Backend};
+use gitvault_auth::{MemTokenStore, TokenAuthenticator};
+use gitvault_authz::MemAbilityStore;
+use gitvault_core::ids::RepoId;
+use gitvault_core::memory::{MemDb, MemReconcile};
+use gitvault_git::{FlatLocator, GitCli};
+use gitvault_repos::{MemAccounts, MemRepoStore};
+
+use crate::hooks::AnyHooks;
+use crate::mount;
+
+/// The git adapter: the git CLI over `<root>/<repo_id>.git`.
+pub type Git = GitCli<FlatLocator>;
+/// `gitvault_api`'s state with the concrete adapters.
+pub type Core = AppState<Git, AnyHooks>;
+
+/// The application state. See the module docs.
+pub struct Full {
+    pub core: Arc<Core>,
+    pub protection: mount::protection::Stores,
+}
+
+impl Full {
+    /// Empty in-memory stores for every crate around `core`.
+    pub fn new(core: Core) -> Self {
+        let core = Arc::new(core);
+        Self {
+            protection: mount::protection::Stores::new(&core),
+            core,
+        }
+    }
+
+    pub fn api_config(&self) -> &ApiConfig {
+        <Core as Backend>::config(&self.core)
+    }
+
+    /// Unix seconds.
+    pub fn now(&self) -> i64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64)
+    }
+}
+
+// ------------------------------------------------- gitvault-api backends
+
+impl Backend for Full {
+    type Refs = Git;
+    type Tx = MemDb;
+    type Reconcile = MemReconcile;
+    type Authz = AppAuthz;
+    type Authn = TokenAuthenticator<MemTokenStore>;
+    type Dir = StoreDirectory<MemRepoStore>;
+    type Protections = gitvault_api_protection::memory::MemProtectionStore;
+    type Hooks = AnyHooks;
+    type Rulesets = mount::protection::LinkedRulesets;
+
+    fn refs(&self) -> &Git {
+        &self.core.git
+    }
+    fn tx(&self) -> &MemDb {
+        &self.core.tx
+    }
+    fn reconcile(&self) -> &MemReconcile {
+        &self.core.reconcile
+    }
+    fn authz(&self) -> &AppAuthz {
+        &self.core.authz
+    }
+    fn authn(&self) -> &Self::Authn {
+        &self.core.tokens
+    }
+    fn directory(&self) -> &Self::Dir {
+        &self.core.directory
+    }
+    fn protections(&self) -> &Self::Protections {
+        &self.protection.protections
+    }
+    fn hooks(&self) -> &AnyHooks {
+        &self.core.hooks
+    }
+    fn rulesets(&self) -> &Self::Rulesets {
+        &self.protection.rulesets
+    }
+    fn config(&self) -> &ApiConfig {
+        self.api_config()
+    }
+}
+
+impl ObjectsBackend for Full {
+    type Objects = Git;
+    fn objects(&self) -> &Git {
+        &self.core.git
+    }
+    fn web_base(&self) -> String {
+        self.core.config.web_base.clone()
+    }
+}
+
+impl BranchesBackend for Full {
+    type Compare = Git;
+    fn compare(&self) -> &Git {
+        &self.core.git
+    }
+}
+
+impl ReleasesBackend for Full {
+    type Releases = MemReleases;
+    type Clock = gitvault_api::platform::SystemClock;
+    fn releases(&self) -> &MemReleases {
+        &self.core.releases
+    }
+    fn clock(&self) -> &Self::Clock {
+        &self.core.clock
+    }
+}
+
+impl ReposBackend for Full {
+    type Store = MemRepoStore;
+    type Authn = TokenAuthenticator<MemTokenStore>;
+    type Authz = AppAuthz;
+    type Abilities = MemAbilityStore;
+    type Accounts = MemAccounts;
+
+    fn repos(&self) -> &MemRepoStore {
+        &self.core.repos
+    }
+    fn authn(&self) -> &Self::Authn {
+        &self.core.tokens
+    }
+    fn authz(&self) -> &AppAuthz {
+        &self.core.authz
+    }
+    fn abilities(&self) -> &MemAbilityStore {
+        &self.core.abilities
+    }
+    fn accounts(&self) -> &MemAccounts {
+        &self.core.accounts
+    }
+    fn repos_config(&self) -> &ReposConfig {
+        <Core as ReposBackend>::repos_config(&self.core)
+    }
+    fn now(&self) -> i64 {
+        Full::now(self)
+    }
+    async fn repo_is_empty(&self, repo: RepoId) -> bool {
+        <Core as ReposBackend>::repo_is_empty(&self.core, repo).await
+    }
+    async fn init_repository(&self, repo: RepoId, default_branch: &str) -> Result<(), String> {
+        <Core as ReposBackend>::init_repository(&self.core, repo, default_branch).await
+    }
+    async fn branch_exists(&self, repo: RepoId, name: &str) -> bool {
+        <Core as ReposBackend>::branch_exists(&self.core, repo, name).await
+    }
+}
+
+impl AuthBackend for Full {
+    type Tokens = MemTokenStore;
+    type Clock = gitvault_auth::SystemClock;
+    fn authenticator(&self) -> &TokenAuthenticator<MemTokenStore> {
+        &self.core.tokens
+    }
+    fn config(&self) -> &ApiConfig {
+        self.api_config()
+    }
+}

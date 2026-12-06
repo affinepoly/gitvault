@@ -1,0 +1,25 @@
+//! The full GitVault application: every endpoint crate mounted over one
+//! state ([`Full`]) behind `gitvault_api`'s middleware stack (URL rewrite,
+//! request id, authentication, write guard, platform layers).
+//!
+//! `gitvault_api::app::app` serves only that crate's own modules; the endpoint
+//! crates depend on `gitvault-api`, so the assembly lives here, and
+//! `gitvault-server` serves [`app`].
+//!
+//! - [`state`]: [`Full`] and the `gitvault-api` backend impls.
+//! - [`mount`]: one module per endpoint crate (its stores, its backend impl
+//!   for [`Full`], its routes).
+//! - [`routes`]: [`app`], and the dispatchers for paths that several crates
+//!   share (`branches/*`, `commits/*`, collaborators).
+//!
+//! Not mounted (see `mount` docs): `gitvault-api-security` and
+//! `gitvault-git-http`.
+
+pub mod hooks;
+pub mod mount;
+pub mod routes;
+pub mod state;
+
+pub use hooks::AnyHooks;
+pub use routes::app;
+pub use state::{Core, Full, Git};

@@ -532,7 +532,7 @@ where
     let core = if opts.extra_serves_core {
         Router::new()
     } else {
-        core_routes(state.clone(), opts.extra_serves_get_commit)
+        core_routes(state.clone(), opts.extra_serves_get_commit, false)
     };
     let (allow, exempt, guard_cfg) = (state.allow_ephemeral_writes, opts.write_exempt, state.api.clone());
     let routes = core
@@ -567,8 +567,9 @@ where
 /// objects, branches, releases) over any state that implements their
 /// backends, so an assembly with a wider state can serve them itself.
 /// `without_get_commit` leaves `GET /repositories/{id}/commits/{*rest}` to a
-/// dispatcher of the caller's.
-pub fn core_routes<B>(state: Arc<B>, without_get_commit: bool) -> Router
+/// dispatcher of the caller's; `without_get_branch` does the same for
+/// `/repositories/{id}/branches/{*name}`.
+pub fn core_routes<B>(state: Arc<B>, without_get_commit: bool, without_get_branch: bool) -> Router
 where
     B: AuthBackend + ReposBackend + ObjectsBackend + ReleasesBackend,
 {
@@ -581,7 +582,11 @@ where
         } else {
             git_objects::routes::<B>().with_state(state.clone())
         })
-        .merge(branches::routes::<B>().with_state(state.clone()))
+        .merge(if without_get_branch {
+            branches::routes_without_get_branch::<B>().with_state(state.clone())
+        } else {
+            branches::routes::<B>().with_state(state.clone())
+        })
         .merge(releases::routes::<B>().with_state(state))
 }
 

@@ -70,11 +70,17 @@ where
 
 /// The routes, without state.
 pub fn routes<B: BranchesBackend>() -> Router<Arc<B>> {
+    // repos/get-branch (splat: branch names contain slashes)
+    routes_without_get_branch::<B>().route("/repositories/{id}/branches/{*name}", get(get_branch::<B>))
+}
+
+/// [`routes`] without repos/get-branch, for an application that serves
+/// `branches/*` through a dispatcher (the protection endpoints share the
+/// splat; see [`get_branch_named`]).
+pub fn routes_without_get_branch<B: BranchesBackend>() -> Router<Arc<B>> {
     Router::new()
         // repos/list-branches
         .route("/repositories/{id}/branches", get(list::<B>))
-        // repos/get-branch (splat: branch names contain slashes)
-        .route("/repositories/{id}/branches/{*name}", get(get_branch::<B>))
         // repos/compare-commits
         .route("/repositories/{id}/compare/{*basehead}", get(compare::<B>))
 }
@@ -182,15 +188,28 @@ pub async fn get_branch<B: BranchesBackend>(
     auth: Authed,
     headers: HeaderMap,
 ) -> Response {
+    // `branches/*/protection...` and `branches/*/push_control` are other
+    // endpoints (shared::routes).
+    if routes::claimed(&name, routes::BRANCH_SUFFIXES) {
+        return ApiError::not_found().render(b.config());
+    }
+    get_branch_named(b, &id, &name, auth, headers).await
+}
+
+/// repos/get-branch for `name`, whatever it ends in: for a dispatcher that
+/// has already given the protection endpoints their turn (legacy reaches
+/// `branches/*` when those `pass`).
+pub async fn get_branch_named<B: BranchesBackend>(
+    b: Arc<B>,
+    id: &str,
+    name: &str,
+    auth: Authed,
+    headers: HeaderMap,
+) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        // `branches/*/protection...` and `branches/*/push_control` are other
-        // endpoints (shared::routes).
-        if routes::claimed(&name, routes::BRANCH_SUFFIXES) {
-            return Err(ApiError::not_found());
-        }
         let principal = authenticate(&*b, &auth, &headers)?;
-        let repo = find_repo(&*b, &id).await?;
+        let repo = find_repo(&*b, id).await?;
         control_access(&*b, &principal, &repo, Action::ReadRefs)?;
 
         let qualified = format!("{BRANCH_PREFIX}{name}");
@@ -208,7 +227,7 @@ pub async fn get_branch<B: BranchesBackend>(
         let u = Urls::new(&cfg, &repo);
         Ok(json_response(
             StatusCode::OK,
-            &serial::branch(&u, &name, &commit, select(&rules, &qualified)),
+            &serial::branch(&u, name, &commit, select(&rules, &qualified)),
         ))
     })
     .await

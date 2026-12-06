@@ -1,0 +1,30 @@
+[package]
+name = "gitvault-app"
+description = "The full application: every endpoint crate mounted over one in-memory state, behind gitvault-api's middleware stack."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio"] }
+serde_json = "1"
+tower = { version = "0.5", default-features = false }
+
+# platform
+gitvault-api = { path = "../gitvault-api" }
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-git = { path = "../../adapters/gitvault-git" }
+gitvault-auth = { path = "../../domain/gitvault-auth" }
+gitvault-authz = { path = "../../domain/gitvault-authz" }
+gitvault-repos = { path = "../../domain/gitvault-repos" }
+gitvault-orgs = { path = "../../domain/gitvault-orgs" }
+
+# endpoint crates (one module each under src/mount)
+gitvault-api-protection = { path = "../gitvault-api-protection" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+tempfile = "3"

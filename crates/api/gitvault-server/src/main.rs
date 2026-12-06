@@ -1,4 +1,5 @@
-//! `gitvault-server`: serves `gitvault_api::app::app` over HTTP.
+//! `gitvault-server`: serves `gitvault_app::app` (every mounted endpoint
+//! crate) over HTTP.
 //!
 //! Repositories are read and written through the git CLI under
 //! `GITVAULT_GIT_ROOT` (`<root>/<repo_id>.git`). Every other store is the
@@ -11,8 +12,8 @@ mod dev_seed;
 
 use std::sync::Arc;
 
-use gitvault_api::app::{app, AppConfig, AppState};
-use gitvault_core::ports::PreReceiveHooks;
+use gitvault_api::app::{AppConfig, AppState};
+use gitvault_app::{AnyHooks, Full};
 use gitvault_git::hooks::ScriptHooks;
 use gitvault_git::{FlatLocator, GitCli};
 
@@ -35,20 +36,14 @@ async fn main() {
         web_base: cfg.web_base.clone(),
         avatars_base: cfg.avatars_base.clone(),
     };
-    let result = match &cfg.hooks_dir {
-        Some(dir) => {
-            let state = AppState::new(git, ScriptHooks::new(dir, locator.clone(), cfg.hook_timeout), app_cfg)
-                .with_ephemeral_writes(cfg.allow_ephemeral_writes);
-            seed_if_configured(&cfg, &state, &locator);
-            serve(&cfg, state).await
-        }
-        None => {
-            let state = AppState::new(git, gitvault_core::memory::MemHooks::default(), app_cfg)
-                .with_ephemeral_writes(cfg.allow_ephemeral_writes);
-            seed_if_configured(&cfg, &state, &locator);
-            serve(&cfg, state).await
-        }
+    let hooks = match &cfg.hooks_dir {
+        Some(dir) => AnyHooks::Scripts(ScriptHooks::new(dir, locator.clone(), cfg.hook_timeout)),
+        None => AnyHooks::default(),
     };
+    let core = AppState::new(git, hooks, app_cfg).with_ephemeral_writes(cfg.allow_ephemeral_writes);
+    let full = Full::new(core);
+    seed_if_configured(&cfg, &full, &locator);
+    let result = serve(&cfg, full).await;
     if let Err(e) = result {
         eprintln!("gitvault-server: {e}");
         std::process::exit(1);
@@ -57,12 +52,12 @@ async fn main() {
 
 /// Runs the development seed when `GITVAULT_DEV_SEED_TOKEN_FILE` is set; a
 /// failure stops the server before it binds.
-fn seed_if_configured<G, H>(cfg: &Config, state: &AppState<G, H>, locator: &FlatLocator) {
+fn seed_if_configured(cfg: &Config, state: &Full, locator: &FlatLocator) {
     let Some(file) = &cfg.dev_seed_token_file else { return };
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    if let Err(e) = dev_seed::seed(state, locator, file, now) {
+    if let Err(e) = dev_seed::seed(&state.core, locator, file, now) {
         eprintln!("gitvault-server: development seed failed: {e}");
         std::process::exit(2);
     }
@@ -76,10 +71,7 @@ fn seed_if_configured<G, H>(cfg: &Config, state: &AppState<G, H>, locator: &Flat
     );
 }
 
-async fn serve<H: PreReceiveHooks + Send + Sync + 'static>(
-    cfg: &Config,
-    state: AppState<GitCli<FlatLocator>, H>,
-) -> std::io::Result<()> {
+async fn serve(cfg: &Config, state: Full) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;
     // Config holds no secrets, so the summary is safe to print.
     eprintln!(
@@ -90,7 +82,7 @@ async fn serve<H: PreReceiveHooks + Send + Sync + 'static>(
         cfg.hooks_dir.as_ref().map_or("none".into(), |d| d.display().to_string()),
         if cfg.allow_ephemeral_writes { "ENABLED (in memory, lost on exit)" } else { "refused (503)" },
     );
-    let router = app(Arc::new(state));
+    let router = gitvault_app::app(Arc::new(state));
     axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>())
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
