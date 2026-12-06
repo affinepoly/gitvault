@@ -451,6 +451,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-api-search"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "gitvault-api",
+ "gitvault-core",
+ "gitvault-search",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "gitvault-api-webhooks"
 version = "0.1.0"
 dependencies = [
@@ -601,8 +616,10 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "gitvault-api",
+ "gitvault-auth",
  "gitvault-core",
  "gitvault-git",
+ "gitvault-repos",
  "tokio",
 ]
 

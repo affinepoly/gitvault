@@ -12,6 +12,7 @@
 //! | `GITVAULT_GIT_ROOT` | yes | (an existing directory of `<repo_id>.git` bare repositories) |
 //! | `GITVAULT_HOOKS_DIR` | no | none: no pre-receive hooks run |
 //! | `GITVAULT_HOOK_TIMEOUT_SECS` | no | `30` |
+//! | `GITVAULT_DEV_SEED_TOKEN_FILE` | no | none: no development seed. When set, a development user and a sample repository are created and a new random token is written to this path (which must not exist yet). Development only. |
 //!
 //! No setting here is a secret. `GITVAULT_MYSQL_URL` would hold one (a
 //! password in the URL); MySQL is not wired into the server yet, so the
@@ -32,6 +33,7 @@ pub struct Config {
     pub git_root: PathBuf,
     pub hooks_dir: Option<PathBuf>,
     pub hook_timeout: Duration,
+    pub dev_seed_token_file: Option<PathBuf>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -131,7 +133,13 @@ impl Config {
                 _ => return Err(err("GITVAULT_HOOK_TIMEOUT_SECS", "must be a positive number of seconds")),
             },
         };
-        Ok(Self { bind, api_base, docs_base, web_base, avatars_base, git_root, hooks_dir, hook_timeout })
+        let dev_seed_token_file = get("GITVAULT_DEV_SEED_TOKEN_FILE").map(PathBuf::from);
+        if let Some(f) = &dev_seed_token_file {
+            if f.exists() {
+                return Err(err("GITVAULT_DEV_SEED_TOKEN_FILE", "already exists; remove it or pick a new path"));
+            }
+        }
+        Ok(Self { bind, api_base, docs_base, web_base, avatars_base, git_root, hooks_dir, hook_timeout, dev_seed_token_file })
     }
 }
 
