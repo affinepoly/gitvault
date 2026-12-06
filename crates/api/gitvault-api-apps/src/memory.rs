@@ -242,6 +242,17 @@ impl AppsDirectory for MemAppsBackend {
         Ok(ids)
     }
 
+    fn account_by_id(&self, id: u64) -> Result<Option<Account>, StorageError> {
+        Ok(self
+            .facts
+            .lock()
+            .unwrap()
+            .accounts
+            .values()
+            .map(|(a, _)| *a)
+            .find(|a| a.id == id && a.kind != AccountKind::Business))
+    }
+
     fn account_by_login(&self, login: &str) -> Result<Option<Account>, StorageError> {
         Ok(self.facts.lock().unwrap().accounts.get(&login.to_ascii_lowercase()).map(|(a, _)| *a))
     }

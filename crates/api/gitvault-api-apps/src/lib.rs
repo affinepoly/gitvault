@@ -76,7 +76,10 @@ pub trait AppsDirectory: Send + Sync {
     /// Repositories owned by `target` (`installation.repository_ids` for
     /// `repository_selection: all`), ascending.
     fn target_repository_ids(&self, target: Account) -> Result<Vec<RepoId>, StorageError>;
-    /// A user, organization or enterprise by login (`find_user!`, `find_org!`).
+    /// A user or organization by id (`find_user!`, `find_org!` on the
+    /// rewritten `:user_id` / `:organization_id`); never an enterprise.
+    fn account_by_id(&self, id: u64) -> Result<Option<Account>, StorageError>;
+    /// A user, organization or enterprise by login.
     fn account_by_login(&self, login: &str) -> Result<Option<Account>, StorageError>;
     /// `display_login`.
     fn account_login(&self, account: Account) -> Result<Option<String>, StorageError>;
@@ -148,8 +151,7 @@ pub fn is_jwt_route(path: &str) -> bool {
             | ["app", "installations"]
             | ["app", "installations", _]
             | ["app", "installations", _, "suspended" | "access_tokens"]
-            | ["repos", _, _, "installation"]
-            | ["orgs" | "users", _, "installation"]
+            | ["repositories" | "organizations" | "user", _, "installation"]
     )
 }
 
@@ -158,8 +160,8 @@ pub fn routes<B: AppsBackend>() -> Router<Arc<B>> {
     Router::new()
         // apps/get-authenticated (integrations.rb:59-65)
         .route("/app", get(handlers::get_app::<B>))
-        // apps/get-by-slug (github_apps.rb:4-29)
-        .route("/apps/{slug}", get(handlers::get_app_by_slug::<B>))
+        // apps/get-by-slug (github_apps.rb:4-29); public `/apps/:slug`
+        .route("/app/{app_id}", get(handlers::get_app_by_id::<B>))
         // apps/list-installations (integrations.rb:67-82)
         .route("/app/installations", get(handlers::list_installations::<B>))
         // apps/get-installation, apps/delete-installation (integrations.rb:109-130)
@@ -175,11 +177,11 @@ pub fn routes<B: AppsBackend>() -> Router<Arc<B>> {
         // apps/create-installation-access-token (integrations.rb:161-275)
         .route("/app/installations/{id}/access_tokens", post(handlers::create_token::<B>))
         // apps/get-repo-installation (integrations.rb:402-416)
-        .route("/repos/{owner}/{repo}/installation", get(handlers::repo_installation::<B>))
+        .route("/repositories/{repository_id}/installation", get(handlers::repo_installation::<B>))
         // apps/get-org-installation (integrations.rb:379-400)
-        .route("/orgs/{org}/installation", get(handlers::org_installation::<B>))
+        .route("/organizations/{organization_id}/installation", get(handlers::org_installation::<B>))
         // apps/get-user-installation (integrations.rb:418-429)
-        .route("/users/{user}/installation", get(handlers::user_installation::<B>))
+        .route("/user/{user_id}/installation", get(handlers::user_installation::<B>))
         // apps/list-repos-accessible-to-installation (integration_installations.rb:12-44)
         .route("/installation/repositories", get(handlers::installation_repositories::<B>))
         // apps/list-installations-for-authenticated-user (users.rb:151-182)

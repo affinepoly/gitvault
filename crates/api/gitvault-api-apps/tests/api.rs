@@ -339,60 +339,60 @@ async fn create_token_errors() {
 #[tokio::test]
 async fn installation_for_repo_org_user() {
     let b = backend();
-    let (s, _, v) = send(&b, req("GET", "/repos/acme/two/installation", Some(&app1()), "")).await;
+    let (s, _, v) = send(&b, req("GET", "/repositories/2/installation", Some(&app1()), "")).await;
     assert_eq!((s, v["id"].as_u64()), (StatusCode::OK, Some(10)));
-    let (s, _, v) = send(&b, req("GET", "/repos/octo/mine/installation", Some(&app1()), "")).await;
+    let (s, _, v) = send(&b, req("GET", "/repositories/3/installation", Some(&app1()), "")).await;
     assert_eq!((s, v["id"].as_u64()), (StatusCode::OK, Some(11)));
-    let (s, _, _) = send(&b, req("GET", "/repos/acme/missing/installation", Some(&app1()), "")).await;
+    let (s, _, _) = send(&b, req("GET", "/repositories/0/installation", Some(&app1()), "")).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
-    let (s, _, v) = send(&b, req("GET", "/orgs/ACME/installation", Some(&app1()), "")).await;
+    let (s, _, v) = send(&b, req("GET", "/organizations/50/installation", Some(&app1()), "")).await;
     assert_eq!((s, v["id"].as_u64()), (StatusCode::OK, Some(10)));
     // A user is not an organization.
-    let (s, _, _) = send(&b, req("GET", "/orgs/octo/installation", Some(&app1()), "")).await;
+    let (s, _, _) = send(&b, req("GET", "/organizations/7/installation", Some(&app1()), "")).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
-    let (s, _, v) = send(&b, req("GET", "/users/octo/installation", Some(&app1()), "")).await;
+    let (s, _, v) = send(&b, req("GET", "/user/7/installation", Some(&app1()), "")).await;
     assert_eq!((s, v["id"].as_u64()), (StatusCode::OK, Some(11)));
     assert_eq!(v["html_url"], "https://example.com/settings/installations/11");
-    let (s, _, _) = send(&b, req("GET", "/users/nobody/installation", Some(&app1()), "")).await;
+    let (s, _, _) = send(&b, req("GET", "/user/0/installation", Some(&app1()), "")).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     // App 2 is not installed on user 7.
     let other = format!("Bearer {}", jwt("2", PRIV));
-    let (s, _, _) = send(&b, req("GET", "/users/octo/installation", Some(&other), "")).await;
+    let (s, _, _) = send(&b, req("GET", "/user/7/installation", Some(&other), "")).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     // JWT first.
-    let (s, _, _) = send(&b, req("GET", "/orgs/acme/installation", None, "")).await;
+    let (s, _, _) = send(&b, req("GET", "/organizations/50/installation", None, "")).await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
 }
 
 // ---------------------------------------------------------------- tokens
 
 #[tokio::test]
-async fn app_by_slug_visibility() {
+async fn app_by_id_visibility() {
     let b = backend();
     // Public: anyone.
-    let (s, _, v) = send(&b, req("GET", "/apps/other", None, "")).await;
+    let (s, _, v) = send(&b, req("GET", "/app/2", None, "")).await;
     assert_eq!(s, StatusCode::OK);
     assert!(v.get("installations_count").is_none());
     // Private: hidden from anonymous and strangers.
-    let (s, _, _) = send(&b, req("GET", "/apps/my-app", None, "")).await;
+    let (s, _, _) = send(&b, req("GET", "/app/1", None, "")).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
-    let r = as_principal(req("GET", "/apps/my-app", None, ""), Principal::actor(USER), None);
+    let r = as_principal(req("GET", "/app/1", None, ""), Principal::actor(USER), None);
     assert_eq!(send(&b, r).await.0, StatusCode::NOT_FOUND);
     // Org member: needs read:org on a classic token.
     b.add_member(USER, ORG);
-    let r = as_principal(req("GET", "/apps/my-app", None, ""), Principal::actor(USER), None);
+    let r = as_principal(req("GET", "/app/1", None, ""), Principal::actor(USER), None);
     assert_eq!(send(&b, r).await.0, StatusCode::OK);
     let (p, t) = token_user(1, TokenKind::ClassicPat, Some(vec!["repo"]));
-    assert_eq!(send(&b, as_principal(req("GET", "/apps/my-app", None, ""), p, t)).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(send(&b, as_principal(req("GET", "/app/1", None, ""), p, t)).await.0, StatusCode::NOT_FOUND);
     let (p, t) = token_user(1, TokenKind::ClassicPat, Some(vec!["read:org"]));
-    assert_eq!(send(&b, as_principal(req("GET", "/apps/my-app", None, ""), p, t)).await.0, StatusCode::OK);
+    assert_eq!(send(&b, as_principal(req("GET", "/app/1", None, ""), p, t)).await.0, StatusCode::OK);
     // Its own installation may read it.
     let i = gitvault_apps::Installation::new(InstallationId(10), Account::org(ORG), RepositorySelection::All, &version(1, 1));
     let grant = installation_grant(&i);
     b.put_installation_grant(grant.clone());
-    let r = as_principal(req("GET", "/apps/my-app", None, ""), installation_principal(grant, 900), None);
+    let r = as_principal(req("GET", "/app/1", None, ""), installation_principal(grant, 900), None);
     assert_eq!(send(&b, r).await.0, StatusCode::OK);
-    let (s, _, _) = send(&b, req("GET", "/apps/nope", None, "")).await;
+    let (s, _, _) = send(&b, req("GET", "/app/0", None, "")).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
@@ -474,9 +474,11 @@ async fn user_installation_repositories() {
 fn jwt_routes() {
     assert!(is_jwt_route("/app"));
     assert!(is_jwt_route("/app/installations/1/access_tokens"));
-    assert!(is_jwt_route("/repos/a/b/installation"));
-    assert!(is_jwt_route("/orgs/a/installation"));
-    assert!(!is_jwt_route("/apps/slug"));
+    assert!(is_jwt_route("/repositories/1/installation"));
+    assert!(is_jwt_route("/organizations/1/installation"));
+    assert!(is_jwt_route("/user/1/installation"));
+    assert!(!is_jwt_route("/app/1"));
+    assert!(!is_jwt_route("/user/installations/1"));
     assert!(!is_jwt_route("/installation/repositories"));
     assert!(!is_jwt_route("/user/installations"));
 }

@@ -313,17 +313,17 @@ async fn create_validation_errors() {
 async fn create_in_org() {
     let w = world();
     let forbidden = err(403, "You need admin access to the organization before adding a repository to it.");
-    assert_eq!(call(&w, "POST", "/orgs/nope/repos", Some("boss"), Some("{}")).await.status, StatusCode::NOT_FOUND);
-    assert_eq!(call(&w, "POST", "/orgs/octo/repos", Some("octo"), Some("{}")).await.status, StatusCode::NOT_FOUND);
-    assert_eq!(call(&w, "POST", "/orgs/acme/repos", None, Some("{}")).await.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(call(&w, "POST", "/orgs/acme/repos", Some("stranger"), Some(r#"{"name":"a"}"#)).await.body, forbidden);
+    assert_eq!(call(&w, "POST", "/organizations/999/repos", Some("boss"), Some("{}")).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(call(&w, "POST", "/organizations/1/repos", Some("octo"), Some("{}")).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(call(&w, "POST", "/organizations/100/repos", None, Some("{}")).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(call(&w, "POST", "/organizations/100/repos", Some("stranger"), Some(r#"{"name":"a"}"#)).await.body, forbidden);
     // Members cannot create when the org setting is off.
-    assert_eq!(call(&w, "POST", "/orgs/acme/repos", Some("mem"), Some(r#"{"name":"a"}"#)).await.body, forbidden);
+    assert_eq!(call(&w, "POST", "/organizations/100/repos", Some("mem"), Some(r#"{"name":"a"}"#)).await.body, forbidden);
     assert_eq!(
-        call(&w, "POST", "/orgs/acme/repos", Some("boss"), Some(r#"{"name":"a","visibility":"secret"}"#)).await.body,
+        call(&w, "POST", "/organizations/100/repos", Some("boss"), Some(r#"{"name":"a","visibility":"secret"}"#)).await.body,
         err(422, "Invalid visibility. Valid visibilities are: public, private, internal")
     );
-    let r = call(&w, "POST", "/orgs/acme/repos", Some("boss"), Some(r#"{"name":"a","visibility":"internal"}"#)).await;
+    let r = call(&w, "POST", "/organizations/100/repos", Some("boss"), Some(r#"{"name":"a","visibility":"internal"}"#)).await;
     assert_eq!(
         r.body,
         json!({
@@ -334,10 +334,10 @@ async fn create_in_org() {
         })
     );
     // `visibility` overrides `private`.
-    let r = call(&w, "POST", "/orgs/acme/repos", Some("boss"), Some(r#"{"name":"b","private":true,"visibility":"public"}"#)).await;
+    let r = call(&w, "POST", "/organizations/100/repos", Some("boss"), Some(r#"{"name":"b","private":true,"visibility":"public"}"#)).await;
     assert_eq!(r.status, StatusCode::CREATED);
     assert_eq!(r.body["visibility"], "public");
-    let r = call(&w, "POST", "/orgs/acme/repos", Some("boss"), Some(r#"{"name":"a","private":true}"#)).await;
+    let r = call(&w, "POST", "/organizations/100/repos", Some("boss"), Some(r#"{"name":"a","private":true}"#)).await;
     assert_eq!(r.status, StatusCode::CREATED);
     assert_eq!(r.body["full_name"], "acme/a");
     assert_eq!(r.body["visibility"], "private");
@@ -481,39 +481,39 @@ async fn delete_rules() {
 #[tokio::test]
 async fn list_for_user_is_public_only_and_paginated() {
     let w = world();
-    let r = call(&w, "GET", "/users/octo/repos", Some("octo"), None).await;
+    let r = call(&w, "GET", "/user/1/repos", Some("octo"), None).await;
     let names: Vec<&str> = r.body.as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap()).collect();
     assert_eq!(names, vec!["hello", "zeta"]);
     assert_eq!(r.body[0]["permissions"]["admin"], true);
-    let r = call(&w, "GET", "/users/octo/repos?per_page=1&direction=desc", None, None).await;
+    let r = call(&w, "GET", "/user/1/repos?per_page=1&direction=desc", None, None).await;
     assert_eq!(r.body.as_array().unwrap().len(), 1);
     assert_eq!(r.body[0]["name"], "zeta");
     assert!(r.body[0].get("permissions").is_none());
     assert_eq!(
         r.link.as_deref(),
-        Some(r#"<https://api.gitvault.test/users/octo/repos?direction=desc&page=2&per_page=1>; rel="next", <https://api.gitvault.test/users/octo/repos?direction=desc&page=2&per_page=1>; rel="last""#)
+        Some(r#"<https://api.gitvault.test/user/1/repos?direction=desc&page=2&per_page=1>; rel="next", <https://api.gitvault.test/user/1/repos?direction=desc&page=2&per_page=1>; rel="last""#)
     );
-    assert_eq!(call(&w, "GET", "/users/ghost/repos", None, None).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(call(&w, "GET", "/user/999/repos", None, None).await.status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
 async fn list_for_org() {
     let w = world();
-    let r = call(&w, "GET", "/orgs/acme/repos", None, None).await;
+    let r = call(&w, "GET", "/organizations/100/repos", None, None).await;
     let names: Vec<&str> = r.body.as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap()).collect();
     assert_eq!(names, vec!["site"]);
     // current_user || User.new: permissions are always present.
     assert_eq!(r.body[0]["permissions"]["pull"], true);
     assert_eq!(r.body[0]["custom_properties"], json!({}));
-    let r = call(&w, "GET", "/orgs/acme/repos", Some("mem"), None).await;
+    let r = call(&w, "GET", "/organizations/100/repos", Some("mem"), None).await;
     let names: Vec<&str> = r.body.as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap()).collect();
     assert_eq!(names, vec!["site", "infra"]);
-    let r = call(&w, "GET", "/orgs/acme/repos?type=private", Some("mem"), None).await;
+    let r = call(&w, "GET", "/organizations/100/repos?type=private", Some("mem"), None).await;
     assert_eq!(r.body.as_array().unwrap().len(), 1);
     assert_eq!(r.body[0]["permissions"]["push"], true);
-    let r = call(&w, "GET", "/orgs/acme/repos?type=private", Some("stranger"), None).await;
+    let r = call(&w, "GET", "/organizations/100/repos?type=private", Some("stranger"), None).await;
     assert_eq!(r.body, json!([]));
-    assert_eq!(call(&w, "GET", "/orgs/octo/repos", None, None).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(call(&w, "GET", "/organizations/1/repos", None, None).await.status, StatusCode::NOT_FOUND);
 }
 
 // Test-only accessors.

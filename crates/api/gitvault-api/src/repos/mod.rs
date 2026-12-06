@@ -9,7 +9,7 @@
 //! This module has its own backend trait, [`ReposBackend`], so the shared
 //! `Backend` in `lib.rs` is unchanged. Mount with [`routes`].
 
-mod body;
+pub mod body;
 mod handlers;
 
 use std::collections::HashMap;
@@ -81,10 +81,10 @@ pub fn routes<B: ReposBackend>() -> Router<Arc<B>> {
         // repos/create-for-authenticated-user
         .route("/user/repos", axum::routing::post(handlers::create_for_user::<B>))
         // repos/list-for-user
-        .route("/users/{user}/repos", get(handlers::list_for_user::<B>))
+        .route("/user/{user_id}/repos", get(handlers::list_for_user::<B>))
         // repos/list-for-org, repos/create-in-org
         .route(
-            "/orgs/{org}/repos",
+            "/organizations/{organization_id}/repos",
             get(handlers::list_for_org::<B>).post(handlers::create_in_org::<B>),
         )
 }

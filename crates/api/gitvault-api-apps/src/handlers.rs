@@ -16,7 +16,8 @@ use gitvault_api::shared::request::Authed;
 use gitvault_apps::installation::Suspender;
 use gitvault_apps::ports::AppStore;
 use gitvault_apps::service::TokenRequestBody;
-use gitvault_apps::{AccountKind, Installation, InstallationId, Integration, RepositorySelection, Visibility};
+use gitvault_apps::ports::RepositoryDirectory;
+use gitvault_apps::{AccountKind, Installation, InstallationId, Integration, IntegrationId, RepositorySelection, Visibility};
 use gitvault_core::RepoId;
 
 use crate::body::{installation_hash, integration_hash, permissions_json, store_err};
@@ -399,24 +400,25 @@ async fn installation_on<B: AppsBackend>(
     ok(installation_hash(b, app, &i)?)
 }
 
-/// `GET /repos/:owner/:repo/installation` (legacy
-/// `/repositories/:repository_id/installation`, integrations.rb:402-416):
+/// `GET /repositories/:repository_id/installation` (public
+/// `/repos/:owner/:repo/installation`, integrations.rb:402-416):
 /// `IntegrationInstallations::Public.on_repository`.
 pub async fn repo_installation<B: AppsBackend>(
     State(b): State<Arc<B>>,
     AppJwt(app): AppJwt,
-    Path((owner, repo)): Path<(String, String)>,
+    Path(repo): Path<String>,
 ) -> Response {
     let r = async {
-        let repo = b.directory().repo_by_name(&owner, &repo).map_err(store_err)?.ok_or_else(ApiError::not_found)?;
+        let id = repo.parse::<u64>().ok().and_then(RepoId::new).ok_or_else(ApiError::not_found)?;
+        let repo = b.service().repos.get_repo(id).await.map_err(store_err)?.ok_or_else(ApiError::not_found)?;
         installation_on(&*b, &app, |i| i.covers_repository(repo.id, repo.owner)).await
     }
     .await;
     finish(&*b, r)
 }
 
-/// `GET /orgs/:org/installation` (legacy
-/// `/organizations/:organization_id/installation`, integrations.rb:379-400).
+/// `GET /organizations/:organization_id/installation` (public
+/// `/orgs/:org/installation`, integrations.rb:379-400).
 pub async fn org_installation<B: AppsBackend>(
     State(b): State<Arc<B>>,
     AppJwt(app): AppJwt,
@@ -425,7 +427,7 @@ pub async fn org_installation<B: AppsBackend>(
     let r = async {
         let org = b
             .directory()
-            .account_by_login(&org)
+            .account_by_id(path_id(&org)?)
             .map_err(store_err)?
             .filter(|a| a.kind == AccountKind::Organization)
             .ok_or_else(ApiError::not_found)?;
@@ -435,7 +437,7 @@ pub async fn org_installation<B: AppsBackend>(
     finish(&*b, r)
 }
 
-/// `GET /users/:user/installation` (legacy `/user/:user_id/installation`,
+/// `GET /user/:user_id/installation` (public `/users/:user/installation`,
 /// integrations.rb:418-429). `find_user!` also finds organizations.
 pub async fn user_installation<B: AppsBackend>(
     State(b): State<Arc<B>>,
@@ -445,7 +447,7 @@ pub async fn user_installation<B: AppsBackend>(
     let r = async {
         let user = b
             .directory()
-            .account_by_login(&user)
+            .account_by_id(path_id(&user)?)
             .map_err(store_err)?
             .filter(|a| a.kind != AccountKind::Business)
             .ok_or_else(ApiError::not_found)?;
@@ -457,18 +459,29 @@ pub async fn user_installation<B: AppsBackend>(
 
 // ----------------------------------------------------------- token routes
 
-/// `GET /apps/:app_slug` (legacy `/app/:app_id`, github_apps.rb:4-29).
+/// A numeric path id; `0` (an unknown natural key) and non-numbers are 404.
+fn path_id(s: &str) -> Result<u64, ApiError> {
+    s.parse::<u64>().ok().filter(|&i| i != 0).ok_or_else(ApiError::not_found)
+}
+
+/// `GET /app/:app_id` (public `/apps/:app_slug`, github_apps.rb:4-29).
 /// `gitvault_app_reader` (config/access_control/roles.rb:4576-4606); a
 /// denied read is a 404.
-pub async fn get_app_by_slug<B: AppsBackend>(
+pub async fn get_app_by_id<B: AppsBackend>(
     State(b): State<Arc<B>>,
-    Path(slug): Path<String>,
+    Path(app_id): Path<String>,
     authed: Authed,
     headers: HeaderMap,
 ) -> Response {
     let r = async {
         let who = caller(&*b, &authed, &headers)?;
-        let app = b.directory().app_by_slug(&slug).map_err(store_err)?.ok_or_else(ApiError::not_found)?;
+        let app = b
+            .service()
+            .apps
+            .get_integration(IntegrationId(path_id(&app_id)?))
+            .await
+            .map_err(store_err)?
+            .ok_or_else(ApiError::not_found)?;
         if !app_reader(&*b, &who, &app).await? {
             return Err(ApiError::not_found());
         }

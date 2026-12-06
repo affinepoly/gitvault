@@ -208,15 +208,18 @@ pub async fn create_for_user<B: ReposBackend>(
     .await
 }
 
-/// `find_org!`: an organization by login, else 404.
-fn find_org<B: ReposBackend>(b: &B, login: &str) -> Result<Account> {
-    b.accounts()
-        .by_login(login)
-        .filter(Account::is_org)
-        .ok_or_else(RError::not_found)
+/// `find_org!`: the organization `:organization_id` names (the router
+/// rewrote `/orgs/:org`), else 404.
+fn find_org<B: ReposBackend>(b: &B, id: &str) -> Result<Account> {
+    find_account(b, id).filter(Account::is_org).ok_or_else(RError::not_found)
 }
 
-/// repos/create-in-org: `POST /orgs/{org}/repos` (repositories.rb:548-723).
+/// The account a numeric path id names; `0` and non-numbers name nothing.
+fn find_account<B: ReposBackend>(b: &B, id: &str) -> Option<Account> {
+    id.parse::<u64>().ok().filter(|&i| i != 0).and_then(|i| b.accounts().by_id(i))
+}
+
+/// repos/create-in-org: `POST /organizations/{organization_id}/repos` (repositories.rb:548-723).
 pub async fn create_in_org<B: ReposBackend>(
     State(b): State<Arc<B>>,
     Path(org): Path<String>,
@@ -332,7 +335,7 @@ fn paginate(
     res
 }
 
-/// repos/list-for-user: `GET /users/{user}/repos` (repositories.rb:180-226).
+/// repos/list-for-user: `GET /user/{user_id}/repos` (repositories.rb:180-226).
 /// Public repositories only, whoever asks.
 pub async fn list_for_user<B: ReposBackend>(
     State(b): State<Arc<B>>,
@@ -344,7 +347,8 @@ pub async fn list_for_user<B: ReposBackend>(
     let cfg = b.repos_config().clone();
     respond(&cfg, async {
         let principal = authenticate(&*b, &auth, &headers)?;
-        let user = b.accounts().by_login(&login).ok_or_else(RError::not_found)?;
+        // `find_user!` on `:user_id` (the router rewrote `/users/:username`).
+        let user = find_account(&*b, &login).ok_or_else(RError::not_found)?;
         let (q, ordered) = query_map(&raw);
         let ty = q.get("type").map_or("owner", String::as_str).to_ascii_lowercase();
         let owned = b.repos().list_by_owner(user.id).await.map_err(store_err)?;
@@ -371,12 +375,12 @@ pub async fn list_for_user<B: ReposBackend>(
                 repository_hash(&cfg, r, hash_options(&acc, false))
             })
             .collect();
-        Ok(paginate(&cfg, &format!("/users/{login}/repos"), &ordered, &q, items))
+        Ok(paginate(&cfg, &format!("/user/{login}/repos"), &ordered, &q, items))
     })
     .await
 }
 
-/// repos/list-for-org: `GET /orgs/{org}/repos` (repositories.rb:229-386).
+/// repos/list-for-org: `GET /organizations/{organization_id}/repos` (repositories.rb:229-386).
 pub async fn list_for_org<B: ReposBackend>(
     State(b): State<Arc<B>>,
     Path(login): Path<String>,
@@ -441,7 +445,7 @@ pub async fn list_for_org<B: ReposBackend>(
                 repository_with_custom_properties_hash(&cfg, r, opts)
             })
             .collect();
-        Ok(paginate(&cfg, &format!("/orgs/{login}/repos"), &ordered, &q, items))
+        Ok(paginate(&cfg, &format!("/organizations/{login}/repos"), &ordered, &q, items))
     })
     .await
 }
