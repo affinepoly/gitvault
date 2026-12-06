@@ -1,0 +1,61 @@
+/* Legacy Box values (css-legacy box.scss): 1px border, 6px radius, header 16px
+   padding on the inset background, rows 16px padding with muted separators. */
+.box {
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.header {
+  padding: var(--base-size-16);
+  background-color: var(--bgColor-muted);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-top-left-radius: var(--borderRadius-medium);
+  border-top-right-radius: var(--borderRadius-medium);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--base-size-16);
+  padding: var(--base-size-16);
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.row:first-child {
+  border-top: 0;
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+}
+
+.name {
+  color: var(--fgColor-default);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.label {
+  margin-left: var(--base-size-8);
+}
+
+.desc {
+  margin: var(--base-size-4) 0 0;
+  color: var(--fgColor-muted);
+  font-size: var(--text-body-size-small);
+}
+
+.counts {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--base-size-16);
+  color: var(--fgColor-muted);
+  font-size: var(--text-body-size-small);
+}

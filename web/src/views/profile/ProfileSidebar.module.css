@@ -1,0 +1,130 @@
+/* Legacy vcard values: avatar at full sidebar width, names 16px block padding,
+   full name 24px / 1.25, login 20px light, sections split by 1px muted rules. */
+.sidebar {
+  min-width: 0;
+}
+
+.vcardHeader {
+  display: flex;
+  flex-direction: column;
+}
+
+.avatar {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  box-shadow: 0 0 0 1px var(--avatar-borderColor, var(--borderColor-default));
+}
+
+.names {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding-block: var(--base-size-16);
+}
+
+.fullName {
+  overflow: hidden;
+  color: var(--fgColor-default);
+  font-size: 24px;
+  font-weight: var(--base-text-weight-semibold);
+  line-height: 1.25;
+}
+
+.username {
+  color: var(--fgColor-muted);
+  font-size: 20px;
+  font-style: normal;
+  font-weight: var(--base-text-weight-light, 300);
+  line-height: 24px;
+}
+
+.action {
+  margin-bottom: var(--base-size-16);
+}
+
+.bio {
+  margin-bottom: var(--base-size-16);
+  color: var(--fgColor-default);
+  font-size: var(--text-body-size-large);
+}
+
+.follow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--base-size-4);
+  margin-bottom: var(--base-size-16);
+  color: var(--fgColor-muted);
+  font-size: var(--text-body-size-medium);
+}
+
+.followIcon {
+  margin-right: var(--base-size-4);
+}
+
+.followLink {
+  color: var(--fgColor-muted);
+}
+
+.followLink:hover {
+  color: var(--fgColor-accent);
+  text-decoration: none;
+}
+
+.count {
+  color: var(--fgColor-default);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.followLink:hover .count {
+  color: var(--fgColor-accent);
+}
+
+.details {
+  margin: 0 0 var(--base-size-16);
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-body-size-medium);
+}
+
+.details li {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  padding-top: var(--base-size-4);
+  color: var(--fgColor-default);
+}
+
+.details a {
+  overflow: hidden;
+  color: var(--fgColor-default);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.details a:hover {
+  color: var(--fgColor-accent);
+}
+
+.detailIcon {
+  flex-shrink: 0;
+  color: var(--fgColor-muted);
+}
+
+.section {
+  padding-top: var(--base-size-16);
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.sectionTitle {
+  margin: 0 0 var(--base-size-8);
+  font-size: var(--text-body-size-large);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.orgs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--base-size-4);
+}

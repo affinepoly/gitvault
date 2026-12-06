@@ -1,0 +1,56 @@
+/* Legacy profile layout (container-xl px-md-4 px-lg-5; Layout with a 296px
+   sidebar from 1012px, 256px from 768px, gutter 24px; stacked below). */
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-large (min-width: 63.25rem);
+
+.container {
+  max-width: 1280px;
+  margin-inline: auto;
+  padding: var(--base-size-24) var(--base-size-16);
+}
+
+@media (--viewportRange-large) {
+  .container {
+    padding-inline: var(--base-size-40);
+  }
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--base-size-24);
+}
+
+@media (--viewportRange-regular) {
+  .layout {
+    grid-template-columns: 256px minmax(0, 1fr);
+  }
+}
+
+@media (--viewportRange-large) {
+  .layout {
+    grid-template-columns: 296px minmax(0, 1fr);
+  }
+}
+
+.main {
+  min-width: 0;
+}
+
+.sectionTitle {
+  display: flex;
+  align-items: center;
+  margin: 0 0 var(--base-size-8);
+  color: var(--fgColor-default);
+  font-size: var(--text-body-size-large);
+  font-weight: var(--base-text-weight-normal);
+}
+
+.muted {
+  margin: 0 0 var(--base-size-24);
+  color: var(--fgColor-muted);
+}
+
+.activity {
+  margin-bottom: var(--base-size-24);
+}
