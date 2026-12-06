@@ -1,0 +1,71 @@
+/*
+ * Rules for the Pages settings page that came from global CSS in legacy (`.Box` with padding,
+ * `.form-checkbox`, `.note`, `hr`), rebuilt with tokens.
+ */
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--base-size-16);
+  align-items: center;
+  padding: var(--base-size-16);
+  margin-bottom: var(--base-size-8);
+  background-color: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.statusText {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  max-width: 550px;
+}
+
+.sourceLabel {
+  display: block;
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.check {
+  padding-left: 20px;
+  margin: 0;
+}
+
+.check > input[type='checkbox'] {
+  float: left;
+  margin: 3px 0 0 -20px;
+}
+
+.check > label {
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.note {
+  display: block;
+  margin: var(--base-size-4) 0 2px;
+  font-size: var(--text-body-size-small);
+  font-weight: var(--base-text-weight-normal);
+  color: var(--fgColor-muted);
+}
+
+.inlineNote {
+  display: inline;
+  font-size: var(--text-body-size-small);
+  font-weight: var(--base-text-weight-normal);
+  color: var(--fgColor-muted);
+}
+
+.rule {
+  height: 0;
+  margin: var(--base-size-16) 0;
+  overflow: hidden;
+  clear: both;
+  background: transparent;
+  border: 0;
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.cname {
+  width: 300px;
+  max-width: 100%;
+}
