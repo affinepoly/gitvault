@@ -1,0 +1,110 @@
+/* Legacy source: packages/issue-create/CreateIssueForm.module.css (copied unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.commentBox {
+  position: relative;
+  padding-right: var(--base-size-16);
+
+  /* Only having the padding on small screens for proper alignment */
+  @media (min-width: 768px) {
+    padding-right: 0;
+  }
+}
+
+.errorBanner {
+  @media (max-width: 768px) {
+    margin-right: var(--base-size-16);
+  }
+}
+
+.CreateIssueFormWrapper {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--stack-gap-spacious);
+}
+
+.formGridContainer {
+  display: flex;
+  grid-template-columns: auto;
+  flex-direction: column;
+  flex-grow: 1;
+  column-gap: var(--stack-gap-spacious);
+  row-gap: 0;
+
+  @media screen and (min-width: 768px) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 256px;
+  }
+
+  @media screen and (min-width: 1012px) {
+    grid-template-columns: minmax(0, 1fr) 296px;
+  }
+}
+
+.mainContentSection {
+  grid-area: body;
+  display: flex;
+  flex-direction: column;
+  gap: var(--stack-gap-normal);
+}
+
+.metadataSection {
+  display: flex;
+  flex-direction: column;
+  grid-area: metadata;
+}
+
+.footerButton {
+  padding-right: var(--base-size-8);
+  padding-left: var(--base-size-8);
+  font-weight: var(--base-text-weight-normal);
+  color: var(--fgColor-muted);
+}
+
+.copilotWriteButton {
+  font-weight: var(--base-text-weight-normal);
+  color: var(--fgColor-muted);
+}
+
+.footerArea {
+  grid-area: footer;
+  margin-top: var(--base-size-24);
+}
+
+.footerAreaIssueForm {
+  @media screen and (min-width: 1012px) {
+    margin-top: var(--base-size-8);
+  }
+}
+
+.footerAreaDefault {
+  @media screen and (min-width: 1012px) {
+    margin-top: 0;
+  }
+}
+
+.formGridWithMetadata {
+  grid-template-areas:
+    'body metadata'
+    'footer nil';
+}
+
+.duplicateDetectionStickyFooter {
+  grid-area: footer;
+  position: sticky;
+  bottom: 0;
+  background-color: var(--bgColor-default);
+  padding-top: var(--base-size-8);
+  padding-bottom: var(--base-size-8);
+  /* Extend horizontally to cover focus outline bleeding on sides */
+  margin-left: calc(-1 * var(--base-size-8));
+  margin-right: calc(-1 * var(--base-size-8));
+  padding-left: var(--base-size-8);
+  padding-right: var(--base-size-8);
+}

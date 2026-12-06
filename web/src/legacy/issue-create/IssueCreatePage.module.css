@@ -1,0 +1,89 @@
+/* Legacy source: packages/issue-create/IssueCreatePage.module.css (copied unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.createPane {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  padding-top: var(--base-size-16);
+  padding-left: var(--base-size-12);
+  /* Removing the padding for medium+ screens where the avatar is present */
+  @media (min-width: 768px) {
+    padding-left: 0;
+  }
+}
+
+.createPaneContainer {
+  margin-left: var(--base-size-4);
+  max-width: 1280px;
+  padding-top: var(--base-size-16);
+  width: 100%;
+  /* Removing the margin for small screens to achieve alignment */
+  @media (min-width: 768px) {
+    margin-right: var(--base-size-4);
+  }
+
+  /*
+    This is a temporary fix until the GitVault footer is rendered in our React app to add the bottom padding.
+    Once the footer is in, we can revert this back to py: 3
+  */
+  padding-bottom: var(--base-size-80);
+
+  /* Media query for medium screens */
+  @media (min-width: 544px) {
+    margin-left: var(--base-size-8);
+    margin-right: var(--base-size-8);
+  }
+
+  /* Media query for large screens */
+  @media (min-width: 768px) {
+    margin-right: var(--base-size-16);
+  }
+}
+
+.header {
+  align-items: center;
+  align-self: center;
+  display: flex;
+  flex-direction: row;
+  font-size: var(--text-body-size-large);
+  margin-bottom: var(--base-size-12);
+}
+
+.avatarLink {
+  display: none;
+  height: fit-content;
+  margin-left: var(--base-size-16);
+  padding-top: var(--base-size-12);
+  padding-right: var(--base-size-4);
+
+  /* Media query for medium screens */
+  @media (min-width: 768px) {
+    display: flex;
+  }
+}
+
+.avatar {
+  /* stylelint-disable-next-line primer/box-shadow, declaration-property-value-no-unknown */
+  box-shadow: '0 0 0 2px var(--bgColor-muted, var(--color-canvas-subtle))';
+}
+
+.chooseTemplateLink {
+  cursor: pointer;
+}
+
+.IssueCreatePageHeading {
+  font-size: var(--text-body-size-large, --text-title-size-small);
+}
+
+.IssueCreatePageContainer {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--stack-gap-condensed);
+}

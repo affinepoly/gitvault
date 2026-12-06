@@ -1,0 +1,37 @@
+/* Legacy source: packages/issue-create/CreateIssueFormTitle.module.css (copied unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.container {
+  display: flex;
+  align-items: center;
+}
+
+.formControl {
+  display: flex;
+  flex-direction: column;
+  /* This prevents Primer styles from overriding it to flex-start (which caused https://status.gitvaultapp.com/incidents/2307?viewTimeOption=UTC)  */
+  /* TODO: Remove the !important once FormControl CSS Modules is GA shipped (see https://gitvault.com/orgs/gitvault/projects/19578/views/1) */
+  align-items: stretch !important;
+  flex: 1;
+}
+
+/* stylelint-disable-next-line selector-max-type */
+.formControlLabel > span > span:last-of-type {
+  color: var(--fgColor-danger, var(--color-danger-fg));
+}
+
+.subcontainer {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  margin-right: var(--base-size-16);
+  /* Only having the margin on small screens for proper alignment */
+  @media (min-width: 768px) {
+    margin-right: 0;
+  }
+}

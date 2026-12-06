@@ -44,6 +44,8 @@ type Props = {
    * Pull requests: the legacy Reviewers section above Assignees (requested reviewers and the
    * latest review state per reviewer; the picker requests or removes review requests).
    */
+  /** The new issue page has no participants yet. */
+  hideParticipants?: boolean;
   reviewers?: {
     requested: SimpleUser[];
     reviews: Array<{ user: SimpleUser; state: string }>;
@@ -131,7 +133,7 @@ const assigneeOf = (u: SimpleUser, userHref: (login: string) => string) => ({
   profileResourcePath: userHref(u.login),
 });
 
-export function IssueSidebar({ issue, data, participants, viewer, canEdit, onUpdate, labelHref, milestoneHref, userHref, reviewers }: Props) {
+export function IssueSidebar({ issue, data, participants, viewer, canEdit, onUpdate, labelHref, milestoneHref, userHref, reviewers, hideParticipants = false }: Props) {
   const readonly = !canEdit;
   const users = data?.users ?? issue.assignees;
   const labels = data?.labels ?? issue.labels;
@@ -275,6 +277,7 @@ export function IssueSidebar({ issue, data, participants, viewer, canEdit, onUpd
           />
         )}
       </Section>
+      {!hideParticipants && (
       <Section sectionHeader={<ReadonlySectionHeader title="Participants" />} emptyText={participants.length ? undefined : 'No participants'} hideDivider>
         <div data-testid="sidebar-participants-section" className={participantsStyles.participantsContainer}>
           <div className={participantsStyles.participantsListContainer}>
@@ -289,6 +292,7 @@ export function IssueSidebar({ issue, data, participants, viewer, canEdit, onUpd
           )}
         </div>
       </Section>
+      )}
     </div>
   );
 }

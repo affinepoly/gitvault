@@ -1,0 +1,103 @@
+/* Legacy source: packages/issue-create/CreateIssueFooter.module.css (copied unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.container {
+  width: 100%;
+}
+
+.Checkbox {
+  margin-top: 0;
+}
+
+.CreateIssueFooterContainer {
+  display: flex;
+  flex-direction: column;
+}
+
+.fileUploadWarningSection {
+  color: var(--fgColor-muted);
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-4);
+  margin-bottom: var(--base-size-8);
+  justify-content: flex-end;
+}
+
+.warningMessageText {
+  font: var(--text-body-shorthand-medium);
+}
+
+.mainContentWrapper {
+  width: 100%;
+  display: flex;
+  justify-content: flex-end;
+  column-gap: var(--stack-gap-spacious);
+  row-gap: var(--stack-gap-normal);
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.checkboxAndLinksSection {
+  display: flex;
+  gap: var(--stack-gap-condensed);
+  align-items: center;
+  flex-grow: 1;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  row-gap: var(--base-size-4);
+
+  @media screen and (min-width: 768px) {
+    justify-content: flex-end;
+  }
+}
+
+.FormControl {
+  display: flex;
+  align-items: center;
+
+  > :first-child {
+    display: contents;
+  }
+}
+
+.separatorDot {
+  color: var(--fgColor-muted);
+  display: none;
+
+  @media screen and (min-width: 544px) {
+    display: block;
+  }
+}
+
+.actionButtonsContainer {
+  display: flex;
+  align-items: center;
+  gap: var(--stack-gap-condensed);
+}
+
+/* Applied only when potential duplicates are shown */
+.duplicateDetectionShownWrapper {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--stack-gap-condensed);
+}
+
+/* Applied only when potential duplicates are enabled */
+.duplicateDetectionEnabledActionsGroup {
+  width: auto;
+  margin-left: auto;
+
+  @media screen and (max-width: 544px) {
+    row-gap: var(--stack-gap-condensed);
+  }
+}
+
+.checkboxMarginLeft {
+  margin-left: var(--base-size-8);
+}
