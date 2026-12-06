@@ -1,0 +1,22 @@
+[package]
+name = "gitvault-git-http"
+description = "Git smart HTTP (clone, fetch, push) with legacy gitauth access checks; every pushed ref goes through gitvault-core's UpdateRefService."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-auth = { path = "../../domain/gitvault-auth" }
+gitvault-git = { path = "../../adapters/gitvault-git" }
+gitvault-git-transport = { path = "../../adapters/gitvault-git-transport" }
+axum = { version = "0.8", default-features = false, features = ["query", "http1", "tokio"] }
+base64 = "0.22"
+flate2 = "1"
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["rt", "sync", "macros"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "process"] }
+tempfile = "3"
