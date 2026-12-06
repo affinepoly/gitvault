@@ -29,9 +29,12 @@ use gitvault_core::ids::RepoId;
 use gitvault_core::ports::{CommitInfo, RefEntry, RefReader, RefStore};
 use gitvault_core::refs::{ObjectType, Oid, RefName, UpdateRef};
 use gitvault_git::runner::{GitCommand, GitRunner, Output};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
 /// git's message when unpacking fails (`receive-pack`: `unpack_status`).
 pub const UNPACK_FAILED: &str = "index-pack abnormal exit";
+/// The unpack status for a packfile over the size limit (git: `receive.maxInputSize`).
+pub const PACK_TOO_LARGE: &str = "pack exceeds maximum allowed size";
 
 /// A temporary object directory for one push. See the module docs.
 pub struct Quarantine {
@@ -84,15 +87,77 @@ impl Quarantine {
         self.cmd().args(args).run().await
     }
 
-    /// Indexes `pack` into the quarantine. An empty pack (a push of deletes
-    /// only) is a no-op. `Err` carries the `unpack <reason>` text.
+    /// Indexes a buffered `pack` into the quarantine; see
+    /// [`Quarantine::unpack_stream`].
+    ///
+    /// # Parameters:
+    /// - `pack`: the packfile bytes, possibly empty.
+    ///
+    /// # Errors
+    /// The `unpack <reason>` text when git refuses the pack.
     pub async fn unpack(&self, pack: Vec<u8>) -> Result<(), String> {
-        if pack.is_empty() {
+        self.unpack_stream(&pack[..], u64::MAX).await
+    }
+
+    /// Streams a packfile into the quarantine through `index-pack`, never
+    /// holding more than one read buffer of it in memory.
+    ///
+    /// # Parameters:
+    /// - `pack`: the packfile stream (the rest of a receive-pack request).
+    /// - `max_bytes`: the largest packfile accepted.
+    ///
+    /// # Note
+    /// An empty stream (a push of deletes only) is a no-op. Objects are
+    /// checked as git's `receive.fsckObjects` does (`--strict`, with the
+    /// HFS+ and NTFS `.git` path checks), and git runs with an empty
+    /// environment. The caller bounds the time it may take.
+    ///
+    /// # Errors
+    /// The `unpack <reason>` text: [`PACK_TOO_LARGE`] past `max_bytes`,
+    /// otherwise [`UNPACK_FAILED`].
+    pub async fn unpack_stream<R: AsyncRead + Unpin>(&self, mut pack: R, max_bytes: u64) -> Result<(), String> {
+        let failed = || UNPACK_FAILED.to_owned();
+        let mut buf = vec![0u8; 64 * 1024];
+        let mut n = pack.read(&mut buf).await.map_err(|_| failed())?;
+        if n == 0 {
             return Ok(());
         }
-        match self.cmd().args(["index-pack", "--stdin", "--fix-thin"]).stdin(pack).run().await {
-            Ok(out) if out.success() => Ok(()),
-            _ => Err(UNPACK_FAILED.to_owned()),
+        let mut cmd = self.cmd().clean_env().args(["-c", "core.protectHFS=true", "-c", "core.protectNTFS=true"]);
+        cmd = cmd.args(["index-pack", "--stdin", "--fix-thin", "--strict"]);
+        if max_bytes != u64::MAX {
+            cmd = cmd.arg(format!("--max-input-size={max_bytes}"));
+        }
+        let mut child = cmd.spawn().await.map_err(|_| failed())?;
+        let mut stdin = child.stdin.take().ok_or_else(failed)?;
+        let mut stdout = child.stdout.take().ok_or_else(failed)?;
+        let drain = tokio::spawn(async move { tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await });
+        let mut total = 0u64;
+        let mut too_large = false;
+        while n > 0 {
+            total += n as u64;
+            if total > max_bytes {
+                too_large = true;
+                break;
+            }
+            if stdin.write_all(&buf[..n]).await.is_err() {
+                // git stopped reading: its exit status says why.
+                break;
+            }
+            n = pack.read(&mut buf).await.map_err(|_| failed())?;
+        }
+        if too_large {
+            child.kill().await;
+            return Err(PACK_TOO_LARGE.to_owned());
+        }
+        drop(stdin);
+        let exit = child.wait().await.map_err(|_| failed())?;
+        let _ = drain.await;
+        if exit.success() {
+            Ok(())
+        } else if exit.stderr.contains("pack exceeds maximum allowed size") {
+            Err(PACK_TOO_LARGE.to_owned())
+        } else {
+            Err(failed())
         }
     }
 

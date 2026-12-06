@@ -289,7 +289,7 @@ impl GitCommand<'_> {
             let _ = tokio::io::copy(&mut err_pipe, &mut tokio::io::sink()).await;
             String::from_utf8_lossy(&buf).trim().to_owned()
         });
-        Ok(GitChild { child, stdin, stdout, stderr })
+        Ok(GitChild { child, stdin, stdout, stderr: Some(stderr) })
     }
 
     pub async fn run(self) -> Result<Output, GitError> {
@@ -342,7 +342,7 @@ pub struct GitChild {
     pub stdin: Option<ChildStdin>,
     /// git's stdout.
     pub stdout: Option<ChildStdout>,
-    stderr: JoinHandle<String>,
+    stderr: Option<JoinHandle<String>>,
 }
 
 /// How a streamed git process ended.
@@ -372,10 +372,13 @@ impl GitChild {
     ///
     /// # Errors
     /// `GitError::Other` when waiting fails.
-    pub async fn wait(mut self) -> Result<Exit, GitError> {
+    pub async fn wait(&mut self) -> Result<Exit, GitError> {
         drop(self.stdin.take());
         let status = self.child.wait().await.map_err(|e| GitError::Other(format!("failed to run git: {e}")))?;
-        let stderr = (&mut self.stderr).await.unwrap_or_default();
+        let stderr = match self.stderr.take() {
+            Some(h) => h.await.unwrap_or_default(),
+            None => String::new(),
+        };
         Ok(Exit { code: status.code(), stderr })
     }
 

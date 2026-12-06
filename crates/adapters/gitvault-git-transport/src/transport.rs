@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use gitvault_core::error::GitError;
 use gitvault_core::ids::RepoId;
-use gitvault_git::runner::{Cancel, GitRunner};
+use gitvault_git::runner::{Cancel, GitChild, GitRunner};
 use gitvault_git::RepoLocator;
 
 use crate::pkt;
@@ -44,8 +44,58 @@ impl Service {
 
 /// Config passed to every receive-pack advertisement. Push options are not
 /// advertised: nothing consumes them yet. Atomic pushes are advertised and
-/// honoured by the caller.
-const RECEIVE_CONFIG: &[&str] = &["-c", "receive.advertisePushOptions=false", "-c", "receive.advertiseAtomic=true"];
+/// honoured by the caller. Refs that pushes may not touch (pull request and
+/// internal refs, see the push policy) are not advertised to pushers.
+const RECEIVE_CONFIG: &[&str] = &[
+    "-c",
+    "receive.advertisePushOptions=false",
+    "-c",
+    "receive.advertiseAtomic=true",
+    "-c",
+    "receive.hideRefs=refs/pull/",
+    "-c",
+    "receive.hideRefs=refs/__gh__/",
+];
+
+/// Config passed to every upload-pack (advertisement and fetch), on the
+/// command line so that it wins over anything in the repository's config:
+///
+/// - partial clone is allowed with the legacy filter set only: `blob:none`,
+///   `blob:limit=<n>` and `tree:0`;
+/// - a client may only want objects that the served refs advertise (git's
+///   defaults, spelled out): no fetching of arbitrary or unreachable objects
+///   by id over protocol v0. Every repository has its own object store, so
+///   no other repository's objects are ever reachable from it.
+const UPLOAD_CONFIG: &[&str] = &[
+    "-c",
+    "uploadpack.allowFilter=true",
+    "-c",
+    "uploadpackfilter.allow=false",
+    "-c",
+    "uploadpackfilter.blob:none.allow=true",
+    "-c",
+    "uploadpackfilter.blob:limit.allow=true",
+    "-c",
+    "uploadpackfilter.tree.allow=true",
+    "-c",
+    "uploadpackfilter.tree.maxDepth=0",
+    "-c",
+    "uploadpack.allowAnySHA1InWant=false",
+    "-c",
+    "uploadpack.allowTipSHA1InWant=false",
+    "-c",
+    "uploadpack.allowReachableSHA1InWant=false",
+];
+
+/// How an upload-pack process talks to the client.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UploadMode {
+    /// One HTTP request: `--stateless-rpc`, reads the whole request, answers,
+    /// exits.
+    StatelessRpc,
+    /// A full-duplex session over SSH: advertises, then negotiates.
+    Session,
+}
 
 /// Whether a `Git-Protocol` header value is safe to hand to git as
 /// `GIT_PROTOCOL` (git's own http-backend accepts the same alphabet:
@@ -81,10 +131,11 @@ impl<L: RepoLocator> GitTransport<L> {
     /// advertisement.
     pub async fn advertise(&self, repo: RepoId, service: Service, protocol: Option<&str>) -> Result<Vec<u8>, GitError> {
         let git_dir = self.git_dir(repo)?;
-        let mut cmd = self.runner.cmd(&git_dir);
-        if service == Service::ReceivePack {
-            cmd = cmd.args(RECEIVE_CONFIG);
-        }
+        let mut cmd = self.runner.cmd(&git_dir).clean_env();
+        cmd = match service {
+            Service::ReceivePack => cmd.args(RECEIVE_CONFIG),
+            Service::UploadPack => cmd.args(UPLOAD_CONFIG),
+        };
         let out = cmd
             .arg(service.subcommand())
             .args(["--stateless-rpc", "--advertise-refs"])
@@ -102,24 +153,37 @@ impl<L: RepoLocator> GitTransport<L> {
         Ok(body)
     }
 
-    /// One stateless upload-pack round (v0 negotiation, or a v2 `ls-refs` /
-    /// `fetch` command). Fetches only read, so dropping the request stops git.
-    pub async fn upload_pack(&self, repo: RepoId, request: Vec<u8>, protocol: Option<&str>) -> Result<Vec<u8>, GitError> {
+    /// Starts upload-pack for streaming: the caller writes the client's
+    /// request to its stdin and streams its stdout back.
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository.
+    /// - `protocol`: the client's `Git-Protocol` / `GIT_PROTOCOL` value
+    ///   (dropped unless [`valid_protocol_header`]).
+    /// - `mode`: one stateless HTTP round, or an SSH session.
+    ///
+    /// # Note
+    /// Fetches only read, so dropping the child (a client that went away, a
+    /// timeout) kills git. git runs with an empty environment and
+    /// [`UPLOAD_CONFIG`].
+    ///
+    /// # Returns
+    /// Ok() and the running process.
+    ///
+    /// # Errors
+    /// `GitError::RepoNotFound` without a repository on disk, or when git
+    /// cannot start.
+    pub async fn upload_pack(&self, repo: RepoId, protocol: Option<&str>, mode: UploadMode) -> Result<GitChild, GitError> {
         let git_dir = self.git_dir(repo)?;
-        let out = self
-            .runner
-            .cmd(&git_dir)
-            .args(["upload-pack", "--stateless-rpc"])
-            .arg(&git_dir)
-            .env("GIT_PROTOCOL", protocol.filter(|p| valid_protocol_header(p)).unwrap_or(""))
-            .stdin(request)
-            .cancel(Cancel::Kill)
-            .run()
-            .await?;
-        if !out.success() {
-            return Err(GitError::Protocol(out.stderr));
+        let mut cmd = self.runner.cmd(&git_dir).clean_env().args(UPLOAD_CONFIG).arg("upload-pack");
+        if mode == UploadMode::StatelessRpc {
+            cmd = cmd.arg("--stateless-rpc");
         }
-        Ok(out.stdout)
+        cmd.arg(&git_dir)
+            .env("GIT_PROTOCOL", protocol.filter(|p| valid_protocol_header(p)).unwrap_or(""))
+            .cancel(Cancel::Kill)
+            .spawn()
+            .await
     }
 
     /// A fresh, empty object quarantine inside the repository's object

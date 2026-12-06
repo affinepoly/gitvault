@@ -113,3 +113,22 @@ async fn dropped_quarantines_leave_nothing_and_bad_packs_fail() {
     assert_eq!(missing.len(), 1);
     assert!(t.quarantine(RepoId::new(2).unwrap()).await.is_err());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn streamed_packs_are_size_limited() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_bare, oid, pack) = setup(tmp.path());
+    let repo = RepoId::new(1).unwrap();
+    let t = GitTransport::new(GitRunner::new("git"), FlatLocator::new(tmp.path()));
+    let q = t.quarantine(repo).await.unwrap();
+    let too_small = pack.len() as u64 - 1;
+    assert_eq!(
+        q.unpack_stream(&pack[..], too_small).await,
+        Err(gitvault_git_transport::quarantine::PACK_TOO_LARGE.to_string())
+    );
+    let q = t.quarantine(repo).await.unwrap();
+    q.unpack_stream(&pack[..], pack.len() as u64).await.unwrap();
+    assert!(q.missing(&[Oid::new(&oid).unwrap()]).await.unwrap().is_empty());
+    // An empty stream is a push without objects.
+    q.unpack_stream(&b""[..], 0).await.unwrap();
+}

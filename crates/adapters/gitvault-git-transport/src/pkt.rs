@@ -28,6 +28,10 @@ pub enum PktError {
     Truncated,
     /// The length header is not four hex digits, or is 3 (invalid).
     BadHeader,
+    /// More packet bytes than the reader's limit (see [`AsyncPktReader`]).
+    TooLong,
+    /// Reading the underlying stream failed.
+    Io(String),
 }
 
 impl fmt::Display for PktError {
@@ -35,6 +39,8 @@ impl fmt::Display for PktError {
         match self {
             PktError::Truncated => f.write_str("truncated pkt-line"),
             PktError::BadHeader => f.write_str("invalid pkt-line length"),
+            PktError::TooLong => f.write_str("too many pkt-lines"),
+            PktError::Io(e) => write!(f, "read error: {e}"),
         }
     }
 }
@@ -113,6 +119,89 @@ impl<'a> PktReader<'a> {
     }
 }
 
+/// Reads packets one at a time from an async stream, such as a request
+/// body, without reading past the packet asked for.
+///
+/// # Note
+/// The total number of bytes read is capped (header and payload), so a
+/// client cannot make the server hold an unbounded command list in memory.
+/// Whatever follows the last packet read (a receive-pack packfile) stays in
+/// the stream for the caller.
+pub struct AsyncPktReader<R> {
+    inner: R,
+    buf: Vec<u8>,
+    read: usize,
+    limit: usize,
+}
+
+impl<R: tokio::io::AsyncRead + Unpin> AsyncPktReader<R> {
+    /// A reader over `inner` that reads at most `limit` packet bytes.
+    ///
+    /// # Parameters:
+    /// - `inner`: the stream, positioned at a packet header.
+    /// - `limit`: the most bytes (headers included) all packets may take.
+    pub fn new(inner: R, limit: usize) -> Self {
+        Self { inner, buf: Vec::new(), read: 0, limit }
+    }
+
+    /// The next packet.
+    ///
+    /// # Returns
+    /// Ok(None) at the end of the stream before a header, Ok(Some(pkt))
+    /// otherwise. The packet borrows the reader's buffer.
+    ///
+    /// # Errors
+    /// [`PktError::Truncated`] when the stream ends inside a packet,
+    /// [`PktError::BadHeader`] for an invalid length, [`PktError::TooLong`]
+    /// past the limit, [`PktError::Io`] when reading fails.
+    pub async fn next_pkt(&mut self) -> Result<Option<Pkt<'_>>, PktError> {
+        use tokio::io::AsyncReadExt;
+        let mut header = [0u8; 4];
+        let mut got = 0;
+        while got < 4 {
+            let n = self.inner.read(&mut header[got..]).await.map_err(|e| PktError::Io(e.to_string()))?;
+            if n == 0 {
+                return if got == 0 { Ok(None) } else { Err(PktError::Truncated) };
+            }
+            got += n;
+        }
+        let len = std::str::from_utf8(&header)
+            .ok()
+            .filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))
+            .and_then(|h| usize::from_str_radix(h, 16).ok())
+            .ok_or(PktError::BadHeader)?;
+        self.read += 4;
+        let pkt = match len {
+            0 => Pkt::Flush,
+            1 => Pkt::Delim,
+            2 => Pkt::ResponseEnd,
+            3 => return Err(PktError::BadHeader),
+            n if n > MAX_PACKET => return Err(PktError::BadHeader),
+            n => {
+                self.read += n - 4;
+                if self.read > self.limit {
+                    return Err(PktError::TooLong);
+                }
+                self.buf.resize(n - 4, 0);
+                self.inner.read_exact(&mut self.buf).await.map_err(|e| match e.kind() {
+                    std::io::ErrorKind::UnexpectedEof => PktError::Truncated,
+                    _ => PktError::Io(e.to_string()),
+                })?;
+                return Ok(Some(Pkt::Data(&self.buf)));
+            }
+        };
+        if self.read > self.limit {
+            return Err(PktError::TooLong);
+        }
+        Ok(Some(pkt))
+    }
+
+    /// The stream, positioned after the last packet read.
+    pub fn into_inner(self) -> R {
+        self.inner
+    }
+}
+
 /// Strips one trailing `\n`, as git does for text packets.
 pub fn trim_lf(data: &[u8]) -> &[u8] {
     data.strip_suffix(b"\n").unwrap_or(data)
@@ -157,6 +246,22 @@ mod tests {
             over.extend(std::iter::repeat_n(b'x', len - 4));
             assert_eq!(PktReader::new(&over).next_pkt(), Err(PktError::BadHeader), "{len:04x}");
         }
+    }
+
+    #[tokio::test]
+    async fn async_reader_stops_after_the_packet() {
+        let mut out = Vec::new();
+        write(&mut out, b"hello\n");
+        flush(&mut out);
+        out.extend_from_slice(b"PACKrest");
+        let mut r = AsyncPktReader::new(&out[..], 100);
+        assert_eq!(r.next_pkt().await.unwrap(), Some(Pkt::Data(b"hello\n")));
+        assert_eq!(r.next_pkt().await.unwrap(), Some(Pkt::Flush));
+        assert_eq!(r.into_inner(), b"PACKrest");
+        assert_eq!(AsyncPktReader::new(&b"0010abc"[..], 100).next_pkt().await, Err(PktError::Truncated));
+        assert_eq!(AsyncPktReader::new(&b"zz"[..], 100).next_pkt().await, Err(PktError::Truncated));
+        assert_eq!(AsyncPktReader::new(&b""[..], 100).next_pkt().await, Ok(None));
+        assert_eq!(AsyncPktReader::new(&out[..], 5).next_pkt().await, Err(PktError::TooLong));
     }
 
     #[test]

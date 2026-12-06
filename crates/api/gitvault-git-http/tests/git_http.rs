@@ -17,7 +17,7 @@ use gitvault_core::ports::RepoInfo;
 use gitvault_core::protection::BranchProtection;
 use gitvault_git::runner::GitRunner;
 use gitvault_git::{FlatLocator, GitCli};
-use gitvault_git_http::{routes, GitHttpBackend, GitHttpSettings, GitRepo};
+use gitvault_git_http::{routes, GitGuards, GitHttpBackend, GitHttpSettings, GitRepo};
 use gitvault_git_transport::GitTransport;
 
 const OWNER_ID: u64 = 1;
@@ -40,6 +40,8 @@ struct Backend {
     settings: GitHttpSettings,
     repos: Vec<GitRepo>,
     logins: HashMap<u64, String>,
+    suspended: Vec<u64>,
+    guards: GitGuards,
 }
 
 impl GitHttpBackend for Backend {
@@ -95,6 +97,12 @@ impl GitHttpBackend for Backend {
     }
     async fn login(&self, actor_id: u64) -> Option<String> {
         self.logins.get(&actor_id).cloned()
+    }
+    async fn suspended(&self, user_id: u64) -> bool {
+        self.suspended.contains(&user_id)
+    }
+    fn guards(&self) -> &GitGuards {
+        &self.guards
     }
 }
 
@@ -230,6 +238,8 @@ async fn world(configure: impl FnOnce(&mut Backend)) -> World {
         },
         repos: vec![repo(PUBLIC, "public", true), repo(PRIVATE, "private", false)],
         logins: HashMap::from([(WRITER, "writer".to_string()), (READER, "reader".to_string())]),
+        suspended: Vec::new(),
+        guards: GitGuards::new(8),
     };
     configure(&mut backend);
     let backend = Arc::new(backend);
@@ -542,4 +552,36 @@ async fn atomic_push_with_a_hook_refusal_writes_nothing() {
     assert!(!ok, "{err}");
     assert!(w.rev(PRIVATE, "refs/heads/ok-branch").is_some());
     assert_eq!(w.rev(PRIVATE, "refs/heads/blocked"), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn suspended_accounts_are_refused() {
+    let w = world(|b| b.suspended.push(WRITER)).await;
+    let (ok, err) = w.clone("private", Some(&w.writer_token.clone()), "s").await;
+    assert!(!ok);
+    assert!(err.contains("Your account is suspended."), "{err}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn packs_over_the_limit_are_refused_and_leave_nothing() {
+    let w = world(|b| b.settings.max_pack_bytes = 64).await;
+    let (work, oid) = w.commit("private", &w.writer_token, "work", "big", "big.txt").await;
+    let (ok, _, err) = w.git(&work, &["push", "origin", "big"]).await;
+    assert!(!ok);
+    assert!(err.contains("pack exceeds maximum allowed size"), "{err}");
+    assert!(w.rev(PRIVATE, "refs/heads/big").is_none());
+    assert!(!w.has_object(PRIVATE, &oid));
+    assert_eq!(w.quarantines_left(PRIVATE), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn busy_servers_refuse_instead_of_queueing() {
+    let w = world(|b| b.guards = GitGuards::new(1)).await;
+    let held = w.backend.guards().slot().expect("one slot");
+    let (ok, err) = w.clone("public", None, "busy").await;
+    assert!(!ok);
+    assert!(err.contains("503") || err.contains("Too many git operations"), "{err}");
+    drop(held);
+    let (ok, err) = w.clone("public", None, "free").await;
+    assert!(ok, "{err}");
 }

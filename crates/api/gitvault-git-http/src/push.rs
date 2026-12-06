@@ -22,7 +22,8 @@
 //!
 //! The caller runs this in a spawned task holding the repository's push
 //! lock, so a client that disconnects cannot interrupt step 5 or 6
-//! (fundamental 05).
+//! (fundamental 05). The packfile streams from the request into
+//! `index-pack` (step 1), bounded in size and time.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -38,6 +39,8 @@ use gitvault_core::refs::UpdateRef;
 use gitvault_core::UpdateRefService;
 use gitvault_git_transport::quarantine::UNPACK_FAILED;
 use gitvault_git_transport::{ReceiveRequest, RefStatus, Report};
+use tokio::io::AsyncRead;
+use tokio::time::Instant;
 
 use crate::policy::{self, Denied};
 use crate::{GitHttpBackend, GitRepo};
@@ -159,7 +162,57 @@ impl Push {
     }
 }
 
-pub(crate) async fn receive<B: GitHttpBackend>(b: &B, repo: &GitRepo, principal: &Principal, req: ReceiveRequest) -> Report {
+/// Applies one push through the write path; see the module docs.
+pub struct PushReceiver<'a, B> {
+    backend: &'a B,
+    repo: &'a GitRepo,
+    principal: &'a Principal,
+}
+
+impl<'a, B: GitHttpBackend> PushReceiver<'a, B> {
+    /// A receiver for a push by `principal` to `repo`, already admitted for
+    /// writing.
+    ///
+    /// # Parameters:
+    /// - `backend`: the git host's backend (write path, transport).
+    /// - `repo`: the repository pushed to.
+    /// - `principal`: the pusher.
+    pub fn new(backend: &'a B, repo: &'a GitRepo, principal: &'a Principal) -> Self {
+        Self { backend, repo, principal }
+    }
+
+    /// Receives the packfile from `pack` and applies the commands of `req`.
+    ///
+    /// # Parameters:
+    /// - `req`: the commands and capabilities (its `pack` is ignored).
+    /// - `pack`: the packfile stream (the rest of the request).
+    /// - `deadline`: when the packfile must be unpacked.
+    ///
+    /// # Note
+    /// Run it in a task that holds the repository's push lock and is not
+    /// cancelled when the client goes away (fundamental 05). The deadline
+    /// only bounds receiving the objects; once refs are written the push
+    /// completes. [`GitHttpBackend::after_push`] runs when a ref changed.
+    ///
+    /// # Returns
+    /// The report-status for the client: `ok` or `ng <reason>` per ref.
+    pub async fn receive<R: AsyncRead + Unpin + Send>(self, req: ReceiveRequest, pack: R, deadline: Instant) -> Report {
+        let report = receive(self.backend, self.repo, self.principal, req, pack, deadline).await;
+        if report.refs.iter().any(|(_, s)| *s == RefStatus::Ok) {
+            self.backend.after_push().await;
+        }
+        report
+    }
+}
+
+async fn receive<B: GitHttpBackend, R: AsyncRead + Unpin + Send>(
+    b: &B,
+    repo: &GitRepo,
+    principal: &Principal,
+    req: ReceiveRequest,
+    pack: R,
+    deadline: Instant,
+) -> Report {
     let info = &repo.info;
     let settings = b.settings();
     let atomic = req.atomic();
@@ -180,7 +233,8 @@ pub(crate) async fn receive<B: GitHttpBackend>(b: &B, repo: &GitRepo, principal:
             return push.report(Err(UNPACK_FAILED.into()));
         }
     };
-    if let Err(e) = quarantine.unpack(req.pack).await {
+    let unpacked = tokio::time::timeout_at(deadline, quarantine.unpack_stream(pack, settings.max_pack_bytes)).await;
+    if let Err(e) = unpacked.unwrap_or_else(|_| Err(UNPACK_FAILED.to_owned())) {
         push.deny_all(policy::UNPACKER_ERROR);
         return push.report(Err(e));
     }

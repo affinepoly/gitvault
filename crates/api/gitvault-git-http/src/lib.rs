@@ -28,15 +28,32 @@
 //!
 //! Transport: `git upload-pack` / `git receive-pack --stateless-rpc
 //! --advertise-refs` and `git upload-pack --stateless-rpc`, all through
-//! `gitvault-git-transport` (and so `gitvault-git`'s runner). `git
-//! receive-pack` itself never runs for a push, so it can never move a ref.
+//! `gitvault-git-transport` (and so `gitvault-git`'s runner, with an empty
+//! environment). `git receive-pack` itself never runs for a push, so it can
+//! never move a ref.
+//!
+//! Limits ([`GitHttpSettings`], [`GitGuards`]): responses stream from git
+//! and push packfiles stream into the quarantine, so neither is held in
+//! memory; the negotiation request, the command list and the packfile are
+//! size-limited; every fetch and push has a deadline and takes one of a
+//! fixed number of slots (more are refused with 503).
+//!
+//! [`RepoGate`] (account and repository checks) and [`PushReceiver`] (a
+//! push through the write path) are shared with the SSH transport
+//! (`gitvault-git-ssh`).
 
 pub mod access;
+mod body;
+pub mod gate;
 pub mod policy;
-mod push;
+pub mod push;
 mod routes;
 
 use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use gitvault_core::auth::{Authenticator, Authorizer};
 use gitvault_core::ports::{
@@ -46,6 +63,8 @@ use gitvault_core::ports::{
 use gitvault_git::RepoLocator;
 use gitvault_git_transport::GitTransport;
 
+pub use gate::RepoGate;
+pub use push::PushReceiver;
 pub use routes::routes;
 
 /// A repository as the git host sees it.
@@ -64,7 +83,7 @@ impl GitRepo {
     }
 }
 
-/// Deployment settings.
+/// Deployment settings, shared by the HTTP and SSH transports.
 #[derive(Clone, Debug)]
 pub struct GitHttpSettings {
     /// `GitVault.url`, such as `https://gitvault.com` (rulesets URL, the
@@ -72,9 +91,21 @@ pub struct GitHttpSettings {
     pub web_base: String,
     /// Docs base, such as `https://docs.gitvault.com` (links in rule messages).
     pub docs_base: String,
-    /// Largest request body accepted, after decompression. Requests and
-    /// responses are buffered in memory (see the crate's parity notes).
-    pub max_request_bytes: usize,
+    /// Largest upload-pack request (fetch negotiation) accepted, after
+    /// decompression. These are the only request bodies held in memory.
+    pub max_negotiation_bytes: usize,
+    /// Largest packfile a push may send (legacy `receive.maxsize`, 2 GiB).
+    /// Packs are streamed into the quarantine, never held in memory.
+    pub max_pack_bytes: u64,
+    /// Largest command list (ref updates and push options) of a push.
+    pub max_command_bytes: usize,
+    /// How long one git operation may take: a fetch's whole response, or a
+    /// push until its objects are unpacked. Once a push starts writing refs
+    /// it runs to completion.
+    pub timeout: Duration,
+    /// How many fetches and pushes may run at once, over HTTP and SSH
+    /// together; more are refused (HTTP 503) instead of queued.
+    pub max_concurrent: usize,
 }
 
 impl Default for GitHttpSettings {
@@ -82,8 +113,45 @@ impl Default for GitHttpSettings {
         Self {
             web_base: "https://gitvault.com".into(),
             docs_base: "https://docs.gitvault.com".into(),
-            max_request_bytes: 512 * 1024 * 1024,
+            max_negotiation_bytes: 16 * 1024 * 1024,
+            max_pack_bytes: 2 * 1024 * 1024 * 1024,
+            max_command_bytes: 1024 * 1024,
+            timeout: Duration::from_secs(600),
+            max_concurrent: 32,
         }
+    }
+}
+
+/// Per-process state the transports share: one push at a time per
+/// repository, and the cap on concurrent git operations.
+pub struct GitGuards {
+    locks: push::RepoLocks,
+    slots: Arc<Semaphore>,
+}
+
+impl GitGuards {
+    /// Guards allowing `max_concurrent` operations at once.
+    ///
+    /// # Parameters:
+    /// - `max_concurrent`: [`GitHttpSettings::max_concurrent`] (at least 1).
+    pub fn new(max_concurrent: usize) -> Self {
+        Self { locks: push::RepoLocks::default(), slots: Arc::new(Semaphore::new(max_concurrent.max(1))) }
+    }
+
+    /// A slot for one fetch or push, released when dropped.
+    ///
+    /// # Returns
+    /// `None` when every slot is taken: the caller refuses the operation.
+    pub fn slot(&self) -> Option<OwnedSemaphorePermit> {
+        self.slots.clone().try_acquire_owned().ok()
+    }
+
+    /// The push lock of a repository (fundamental 05, decision 5).
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository pushed to.
+    pub fn push_lock(&self, repo: gitvault_core::ids::RepoId) -> Arc<tokio::sync::Mutex<()>> {
+        self.locks.get(repo)
     }
 }
 
@@ -120,4 +188,23 @@ pub trait GitHttpBackend: Send + Sync + 'static {
     /// The display login of a user or bot, for "Permission to ... denied to
     /// <login>.".
     fn login(&self, actor_id: u64) -> impl Future<Output = Option<String>> + Send + '_;
+
+    /// Whether the user is suspended (or disabled): such accounts may not
+    /// use git at all (legacy `:suspended`).
+    ///
+    /// # Parameters:
+    /// - `user_id`: the signed-in person behind the credential.
+    ///
+    /// # Note
+    /// An account the store cannot find counts as suspended (fail closed).
+    fn suspended(&self, user_id: u64) -> impl Future<Output = bool> + Send + '_;
+
+    /// The transports' shared guards (push locks, concurrency slots).
+    fn guards(&self) -> &GitGuards;
+
+    /// Runs after a push wrote at least one ref, before the client gets its
+    /// report: the in-memory application relays its outbox here.
+    fn after_push(&self) -> impl Future<Output = ()> + Send + '_ {
+        std::future::ready(())
+    }
 }

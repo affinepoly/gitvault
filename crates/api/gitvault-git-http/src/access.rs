@@ -22,10 +22,13 @@
 //! - every other denial: 403 with the legacy message;
 //! - credential store outage: 503 (fundamental 07: never a 401).
 //!
-//! Not ported (no data in the rewrite yet): private mode, suspended users,
-//! email verification, spammy / disabled / DMCA / country-blocked
-//! repositories, IP allow lists, SAML, OAuth app policies, deploy keys,
-//! fork maintainers, temporary clone tokens.
+//! Suspended accounts are refused ([`crate::RepoGate`]); deploy keys act
+//! through [`DeployKeyGrant`] (the SSH transport authenticates them).
+//!
+//! Not ported (no data in the rewrite yet): private mode, email
+//! verification, spammy / DMCA / country-blocked repositories, IP allow
+//! lists, SAML, OAuth app policies, fork maintainers, temporary clone
+//! tokens.
 
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -122,7 +125,23 @@ pub enum Failure {
     WriteAccessNotGranted,
     /// `:access_denied_to_user`.
     AccessDeniedToUser { message: String },
+    /// `:suspended`: the account behind the credential is suspended.
+    Suspended,
+    /// `:read_only_key`: a push with a read-only deploy key.
+    ReadOnlyKey,
+    /// `:invalid_deploy_key`: a deploy key used on another repository.
+    DeployKeyDenied { path: String },
+    /// Every git slot is busy (the concurrency limit).
+    Busy,
 }
+
+/// `GitAuth::Failure` for `:suspended` on an instance where suspended users
+/// cannot reactivate themselves.
+pub const SUSPENDED: &str = "Your account is suspended. Please check with your installation administrator.";
+/// `GitAuth::Failure` for `:read_only_key`.
+pub const READ_ONLY_KEY: &str = "The key you are authenticating with has been marked as read only.";
+/// The answer when the concurrency limit is reached.
+pub const BUSY: &str = "Too many git operations are in progress. Please try again later.";
 
 impl Failure {
     pub fn status(&self) -> StatusCode {
@@ -130,17 +149,32 @@ impl Failure {
             Failure::AuthError | Failure::NoAnonymousWrites | Failure::NotFound { anonymous: true } => {
                 StatusCode::UNAUTHORIZED
             }
-            Failure::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+            Failure::Unavailable | Failure::Busy => StatusCode::SERVICE_UNAVAILABLE,
             Failure::NotFound { anonymous: false } => StatusCode::NOT_FOUND,
             Failure::Locked { .. }
             | Failure::Archived
             | Failure::WriteAccessNotGranted
-            | Failure::AccessDeniedToUser { .. } => StatusCode::FORBIDDEN,
+            | Failure::AccessDeniedToUser { .. }
+            | Failure::Suspended
+            | Failure::ReadOnlyKey
+            | Failure::DeployKeyDenied { .. } => StatusCode::FORBIDDEN,
         }
     }
 
-    pub fn message(&self) -> &str {
+    /// The text shown to the git user.
+    pub fn message(&self) -> String {
         match self {
+            Failure::DeployKeyDenied { path } => format!("Permission to {path} denied to deploy key"),
+            other => other.fixed_message().to_owned(),
+        }
+    }
+
+    fn fixed_message(&self) -> &str {
+        match self {
+            Failure::Suspended => SUSPENDED,
+            Failure::ReadOnlyKey => READ_ONLY_KEY,
+            Failure::Busy => BUSY,
+            Failure::DeployKeyDenied { .. } => "Permission denied to deploy key",
             Failure::AuthError => AUTH_ERROR,
             Failure::Unavailable => "Authentication is temporarily unavailable. Please try again later.",
             Failure::NotFound { .. } => REPOSITORY_NOT_FOUND,
@@ -226,8 +260,69 @@ pub fn check<Z: Authorizer>(
     if !repo.public {
         return Err(Failure::WriteAccessNotGranted);
     }
+    if DeployKeyGrant::is_deploy_key(principal) {
+        return Err(Failure::DeployKeyDenied { path: repo.path() });
+    }
     let login = login.unwrap_or("user");
     Err(Failure::AccessDeniedToUser { message: format!("Permission to {} denied to {login}.", repo.path()) })
+}
+
+/// What a deploy key may do: read and (unless read-only) write the refs of
+/// its own repository, and read public repositories, like legacy
+/// `GitAuth::Authorization` for `repo:` members.
+///
+/// # Note
+/// A deploy key belongs to no user. Its principal is decided by this grant
+/// alone (as an installation is) and is attributed to no user: its actor id
+/// is [`DeployKeyGrant::ACTOR_ID`], which matches no account, so protection
+/// allowances and admin bypasses never apply to it, and activity records
+/// the push as a deploy-key push.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeployKeyGrant {
+    /// The repository the key belongs to.
+    pub repo: gitvault_core::ids::RepoId,
+    /// `public_keys.read_only`.
+    pub read_only: bool,
+}
+
+impl DeployKeyGrant {
+    /// The actor id of every deploy-key principal: no account has it.
+    pub const ACTOR_ID: u64 = 0;
+
+    /// The principal acting with this deploy key.
+    pub fn principal(self) -> Principal {
+        Principal::Installation {
+            installation_id: Self::ACTOR_ID,
+            bot_id: Self::ACTOR_ID,
+            grant: gitvault_core::auth::Grant::new(self),
+        }
+    }
+
+    /// Whether `principal` was made by [`DeployKeyGrant::principal`].
+    ///
+    /// # Parameters:
+    /// - `principal`: any principal.
+    pub fn is_deploy_key(principal: &Principal) -> bool {
+        matches!(
+            principal,
+            Principal::Installation { installation_id: Self::ACTOR_ID, bot_id: Self::ACTOR_ID, .. }
+        )
+    }
+}
+
+impl gitvault_core::auth::CredentialGrant for DeployKeyGrant {
+    fn kind(&self) -> gitvault_core::auth::CredentialKind {
+        gitvault_core::auth::CredentialKind::App
+    }
+
+    fn permits(&self, action: Action, repo: &gitvault_core::auth::RepoFacts) -> bool {
+        let own = repo.id == self.repo;
+        match action {
+            Action::ReadRefs | Action::ReadMetadata => own || repo.public,
+            Action::WriteRef | Action::WriteWorkflowRef => own && !self.read_only,
+            _ => false,
+        }
+    }
 }
 
 /// The `:locked` message: the owner is pointed at the repository page.
@@ -326,6 +421,38 @@ mod tests {
         assert!(other.message().starts_with("Repository 'acme/widgets' is disabled."));
         let owner = check(&g, &Principal::actor(10), Some(&locked), read, None, w).unwrap_err();
         assert!(owner.message().contains("Please see https://gitvault.example/acme/widgets"));
+    }
+
+    #[test]
+    fn deploy_keys_read_public_repositories_and_write_only_their_own() {
+        use gitvault_core::auth::{CredentialAuthorizer, RepoFacts};
+        use gitvault_core::memory::MemRepoFacts;
+        let facts = MemRepoFacts::default();
+        let own = RepoId::new(1).unwrap();
+        let other_public = RepoId::new(2).unwrap();
+        let other_private = RepoId::new(3).unwrap();
+        for (id, public) in [(own, false), (other_public, true), (other_private, false)] {
+            facts.insert(RepoFacts { id, public, owner_id: 10, owner_is_org: false });
+        }
+        let authz = CredentialAuthorizer::new(MemGrants::default(), facts);
+        let key = DeployKeyGrant { repo: own, read_only: false }.principal();
+        assert!(DeployKeyGrant::is_deploy_key(&key));
+        assert_eq!(key.actor_id(), Some(DeployKeyGrant::ACTOR_ID));
+        assert_eq!(key.person_id(), None);
+        let d = |p: &Principal, a, r| authz.decide(p, a, r) == Decision::Allow;
+        assert!(d(&key, Action::WriteRef, own) && d(&key, Action::ReadRefs, own));
+        assert!(d(&key, Action::ReadRefs, other_public) && !d(&key, Action::WriteRef, other_public));
+        assert!(!d(&key, Action::ReadRefs, other_private));
+        assert!(!d(&key, Action::AdminRepo, own) && !d(&key, Action::BypassBranchProtection, own));
+        let ro = DeployKeyGrant { repo: own, read_only: true }.principal();
+        assert!(d(&ro, Action::ReadRefs, own) && !d(&ro, Action::WriteRef, own));
+
+        let w = "https://gitvault.example";
+        let mut public = repo(true);
+        public.info.id = other_public;
+        let denied = check(&authz, &key, Some(&public), GitAction::Write, None, w).unwrap_err();
+        assert_eq!(denied.message(), "Permission to acme/widgets.git denied to deploy key");
+        assert!(!DeployKeyGrant::is_deploy_key(&Principal::actor(1)));
     }
 
     #[test]

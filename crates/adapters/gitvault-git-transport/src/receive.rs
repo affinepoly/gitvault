@@ -87,52 +87,139 @@ pub enum Sideband {
     Large,
 }
 
+/// Where [`HeadParser`] is in the request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Section {
+    Commands,
+    PushOptions,
+    Done,
+}
+
+/// The request up to the packfile, fed one packet at a time, so the same
+/// rules apply to a buffered body ([`ReceiveRequest::parse`]) and a
+/// streamed one ([`ReceiveRequest::read_head`]).
+struct HeadParser {
+    req: ReceiveRequest,
+    first: bool,
+    section: Section,
+}
+
+impl HeadParser {
+    fn new() -> Self {
+        let req = ReceiveRequest {
+            commands: Vec::new(),
+            capabilities: Vec::new(),
+            shallow: Vec::new(),
+            push_options: Vec::new(),
+            pack: Vec::new(),
+        };
+        Self { req, first: true, section: Section::Commands }
+    }
+
+    /// Feeds one packet; `None` is the end of the input.
+    fn feed(&mut self, pkt: Option<Pkt<'_>>) -> Result<(), ProtocolError> {
+        match self.section {
+            Section::Done => Ok(()),
+            Section::Commands => {
+                let line = match pkt {
+                    None | Some(Pkt::Flush) => {
+                        self.section = if self.req.has_capability("push-options") && pkt.is_some() {
+                            Section::PushOptions
+                        } else {
+                            Section::Done
+                        };
+                        return Ok(());
+                    }
+                    Some(Pkt::Delim | Pkt::ResponseEnd) => return Ok(()),
+                    Some(Pkt::Data(d)) => pkt::trim_lf(d),
+                };
+                self.command_line(&String::from_utf8_lossy(line))
+            }
+            Section::PushOptions => {
+                match pkt {
+                    None | Some(Pkt::Flush) => self.section = Section::Done,
+                    Some(Pkt::Data(d)) => {
+                        self.req.push_options.push(String::from_utf8_lossy(pkt::trim_lf(d)).into_owned())
+                    }
+                    Some(_) => {}
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn command_line(&mut self, line: &str) -> Result<(), ProtocolError> {
+        if let Some(oid) = line.strip_prefix("shallow ") {
+            self.req.shallow.push(Oid::new(oid).ok_or_else(|| ProtocolError::BadCommand(line.to_string()))?);
+            return Ok(());
+        }
+        if line.starts_with("push-cert") {
+            return Err(ProtocolError::PushCertNotSupported);
+        }
+        let (cmd, caps) = match line.split_once('\0') {
+            Some((c, caps)) => (c, Some(caps)),
+            None => (line, None),
+        };
+        if self.first {
+            if let Some(caps) = caps {
+                self.req.capabilities = caps.split(' ').filter(|c| !c.is_empty()).map(str::to_owned).collect();
+            }
+            self.first = false;
+        }
+        self.req.commands.push(parse_command(cmd)?);
+        Ok(())
+    }
+
+    fn done(&self) -> bool {
+        self.section == Section::Done
+    }
+}
+
 impl ReceiveRequest {
+    /// Parses a whole buffered request; the rest after the commands (and
+    /// push options) is the pack.
+    ///
+    /// # Parameters:
+    /// - `body`: the request body.
+    ///
+    /// # Returns
+    /// Ok() and the request, with `pack` holding the remaining bytes.
+    ///
+    /// # Errors
+    /// A [`ProtocolError`] for bad framing or command lines.
     pub fn parse(mut body: Vec<u8>) -> Result<Self, ProtocolError> {
         let mut r = PktReader::new(&body);
-        let mut commands = Vec::new();
-        let mut capabilities = Vec::new();
-        let mut shallow = Vec::new();
-        let mut push_options = Vec::new();
-        let mut first = true;
-        loop {
-            let line = match r.next_pkt()? {
-                None | Some(Pkt::Flush) => break,
-                Some(Pkt::Delim | Pkt::ResponseEnd) => continue,
-                Some(Pkt::Data(d)) => pkt::trim_lf(d),
-            };
-            let line = String::from_utf8_lossy(line);
-            if let Some(oid) = line.strip_prefix("shallow ") {
-                shallow.push(Oid::new(oid).ok_or_else(|| ProtocolError::BadCommand(line.to_string()))?);
-                continue;
-            }
-            if line.starts_with("push-cert") {
-                return Err(ProtocolError::PushCertNotSupported);
-            }
-            let (cmd, caps) = match line.split_once('\0') {
-                Some((c, caps)) => (c, Some(caps)),
-                None => (&*line, None),
-            };
-            if first {
-                if let Some(caps) = caps {
-                    capabilities = caps.split(' ').filter(|c| !c.is_empty()).map(str::to_owned).collect();
-                }
-                first = false;
-            }
-            commands.push(parse_command(cmd)?);
-        }
-        if capabilities.iter().any(|c| c == "push-options") {
-            loop {
-                match r.next_pkt()? {
-                    None | Some(Pkt::Flush) => break,
-                    Some(Pkt::Data(d)) => push_options.push(String::from_utf8_lossy(pkt::trim_lf(d)).into_owned()),
-                    Some(_) => continue,
-                }
-            }
+        let mut p = HeadParser::new();
+        while !p.done() {
+            p.feed(r.next_pkt()?)?;
         }
         let pos = r.position();
-        let pack = body.split_off(pos);
-        Ok(Self { commands, capabilities, shallow, push_options, pack })
+        let mut req = p.req;
+        req.pack = body.split_off(pos);
+        Ok(req)
+    }
+
+    /// Reads the request up to the packfile from a stream and leaves the
+    /// packfile in it, for streaming into a quarantine.
+    ///
+    /// # Parameters:
+    /// - `body`: the request stream, at its first packet.
+    /// - `limit`: the most bytes the commands and push options may take.
+    ///
+    /// # Returns
+    /// Ok() and the request (with an empty `pack`) and the stream positioned
+    /// at the packfile.
+    ///
+    /// # Errors
+    /// A [`ProtocolError`] for bad framing, bad command lines, or a command
+    /// section over `limit`.
+    pub async fn read_head<R: tokio::io::AsyncRead + Unpin>(body: R, limit: usize) -> Result<(Self, R), ProtocolError> {
+        let mut r = pkt::AsyncPktReader::new(body, limit);
+        let mut p = HeadParser::new();
+        while !p.done() {
+            p.feed(r.next_pkt().await?)?;
+        }
+        Ok((p.req, r.into_inner()))
     }
 
     pub fn has_capability(&self, name: &str) -> bool {
@@ -294,6 +381,21 @@ mod tests {
         assert_eq!(req.shallow.len(), 1);
         assert_eq!(req.push_options, vec!["ci.skip".to_string()]);
         assert_eq!(req.pack, b"PACK");
+    }
+
+    #[tokio::test]
+    async fn streamed_head_leaves_the_pack() {
+        let first = format!("{A} {B} refs/heads/x\0report-status push-options");
+        let mut body = request(&[&format!("shallow {A}"), &first], b"");
+        pkt::write(&mut body, b"ci.skip\n");
+        pkt::flush(&mut body);
+        body.extend_from_slice(b"PACK");
+        let (req, rest) = ReceiveRequest::read_head(&body[..], 4096).await.unwrap();
+        assert_eq!(req, ReceiveRequest { pack: Vec::new(), ..ReceiveRequest::parse(body.clone()).unwrap() });
+        assert_eq!(rest, b"PACK");
+        assert!(matches!(ReceiveRequest::read_head(&body[..], 10).await, Err(ProtocolError::Pkt(pkt::PktError::TooLong))));
+        let (empty, rest) = ReceiveRequest::read_head(&b"0000"[..], 10).await.unwrap();
+        assert!(empty.commands.is_empty() && rest.is_empty());
     }
 
     #[test]

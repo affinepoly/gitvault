@@ -14,8 +14,10 @@ gitvault-git-transport = { path = "../../adapters/gitvault-git-transport" }
 axum = { version = "0.8", default-features = false, features = ["query", "http1", "tokio"] }
 base64 = "0.22"
 flate2 = "1"
+futures-util = { version = "0.3", default-features = false }
+http-body = "1"
 serde = { version = "1", features = ["derive"] }
-tokio = { version = "1", features = ["rt", "sync", "macros"] }
+tokio = { version = "1", features = ["rt", "sync", "macros", "io-util", "time"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "process"] }

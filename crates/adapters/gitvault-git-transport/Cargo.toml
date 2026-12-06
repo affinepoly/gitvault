@@ -9,7 +9,7 @@ publish.workspace = true
 [dependencies]
 gitvault-core = { path = "../../core/gitvault-core" }
 gitvault-git = { path = "../gitvault-git" }
-tokio = { version = "1", features = ["rt", "macros"] }
+tokio = { version = "1", features = ["rt", "macros", "io-util", "time"] }
 tempfile = "3"
 
 [dev-dependencies]

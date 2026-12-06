@@ -23,4 +23,4 @@ pub mod transport;
 
 pub use quarantine::{DryRunRefs, Quarantine};
 pub use receive::{Command, Report, ReceiveRequest, RefStatus, Sideband};
-pub use transport::{GitTransport, Service};
+pub use transport::{GitTransport, Service, UploadMode};
