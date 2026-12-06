@@ -4,6 +4,7 @@
  */
 import type { MockResponse, MockRoute } from '../../mock';
 import type { Issue, IssueUpdate, TimelineItem } from '../issues';
+import { mockRepo, repositoryResponse } from './sample-repo';
 import { ISSUES, LABELS, MILESTONES, OWNER, REPO, TIMELINES, USERS, makeComment, makeEvent, makeIssue } from './fixtures';
 
 const R = String.raw`^/repos/([^/]+)/([^/]+)`;
@@ -68,25 +69,15 @@ const find = (n: string) => issues.find((i) => i.number === Number(n));
 
 export const issueMockRoutes: MockRoute[] = [
   { method: 'GET', path: /^\/user$/, handler: () => json({ ...VIEWER, name: 'Affine Poly', email: null }) },
+  // `GET /repos/{o}/{r}`: the shared sample repository (./sample-repo.ts), so the counters match
+  // the settings mock and every other page.
   {
     method: 'GET',
     path: re(''),
-    handler: (m) =>
-      json({
-        id: 1,
-        name: m[2],
-        full_name: `${m[1]}/${m[2]}`,
-        description: 'Self-hosted Git forge',
-        private: false,
-        default_branch: 'main',
-        html_url: `http://127.0.0.1:8080/${m[1]}/${m[2]}`,
-        owner: { login: m[1] },
-        visibility: 'public',
-        has_issues: true,
-        // Admin view of the sample repository, so write controls show in mock mode.
-        permissions: { admin: true, maintain: true, push: true, triage: true, pull: true },
-        open_issues_count: issues.filter((i) => i.state === 'open').length,
-      }),
+    handler: (m) => {
+      const r = mockRepo(m);
+      return r ? json(repositoryResponse(r)) : notFound();
+    },
   },
   { method: 'GET', path: re('/issues'), handler: (_m, url) => paginate(filterIssues(issues, url.searchParams), url) },
   {

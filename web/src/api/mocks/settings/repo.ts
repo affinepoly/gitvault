@@ -5,9 +5,11 @@
  *
  * GET/PATCH/DELETE /repos/{o}/{r} are served by the real server; they are mocked here so the
  * settings pages have a repository with admin permissions and the merge settings in mock mode.
+ * The repository itself comes from ../sample-repo.ts, the single source every page reads.
  */
 import type { MockResponse, MockRoute } from '../../../mock';
 import type { Collaborator, EmailNotificationSettings, Invitation, RepoSettings, RepoTeam } from '../../settings/repo';
+import { ORGS, deleteMockRepo, mockRepo, renameMockRepo, repositoryResponse } from '../sample-repo';
 
 const R = String.raw`^/repos/([^/]+)/([^/]+)`;
 export const re = (s: string) => new RegExp(`${R}${s}$`);
@@ -19,68 +21,7 @@ export const bodyOf = <T>(init?: RequestInit): T => JSON.parse(typeof init?.body
 export const isoAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
 export const key = (m: RegExpMatchArray) => `${decodeURIComponent(m[1] ?? '')}/${decodeURIComponent(m[2] ?? '')}`;
 
-const ORGS = new Set(['acme', 'octo-labs']);
 const u = (login: string, id: number) => ({ login, id, avatar_url: '', html_url: `http://127.0.0.1:8080/${login}`, type: 'User' });
-
-const repos = new Map<string, RepoSettings>();
-const deleted = new Set<string>();
-
-function seed(owner: string, name: string): RepoSettings {
-  return {
-    id: 4242,
-    name,
-    full_name: `${owner}/${name}`,
-    description: 'Self-hosted Git forge',
-    homepage: 'https://gitvault.dev',
-    private: false,
-    visibility: 'public',
-    default_branch: 'main',
-    html_url: `http://127.0.0.1:8080/${owner}/${name}`,
-    owner: { login: owner, type: ORGS.has(owner) ? 'Organization' : 'User' },
-    fork: false,
-    archived: false,
-    is_template: false,
-    topics: ['git', 'rust', 'forge'],
-    has_issues: true,
-    has_projects: true,
-    has_wiki: true,
-    has_discussions: false,
-    has_pages: true,
-    has_downloads: true,
-    allow_merge_commit: true,
-    allow_squash_merge: true,
-    allow_rebase_merge: true,
-    allow_auto_merge: false,
-    allow_update_branch: false,
-    delete_branch_on_merge: false,
-    allow_forking: true,
-    web_commit_signoff_required: false,
-    squash_merge_commit_title: 'COMMIT_OR_PR_TITLE',
-    squash_merge_commit_message: 'COMMIT_MESSAGES',
-    merge_commit_title: 'MERGE_MESSAGE',
-    merge_commit_message: 'PR_TITLE',
-    open_issues_count: 7,
-    stargazers_count: 128,
-    forks_count: 12,
-    subscribers_count: 9,
-    permissions: { admin: true, maintain: true, push: true, triage: true, pull: true },
-    created_at: '2024-03-01T09:00:00Z',
-    updated_at: isoAgo(60),
-    pushed_at: isoAgo(30),
-  };
-}
-
-export function mockRepo(m: RegExpMatchArray): RepoSettings | null {
-  const k = key(m);
-  if (deleted.has(k)) return null;
-  let r = repos.get(k);
-  if (!r) {
-    const [owner = '', name = ''] = k.split('/');
-    r = seed(owner, name);
-    repos.set(k, r);
-  }
-  return r;
-}
 
 const collabs = new Map<string, Collaborator[]>();
 const invites = new Map<string, Invitation[]>();
@@ -157,7 +98,7 @@ export const repoSettingsMockRoutes: MockRoute[] = [
     path: re(''),
     handler: (m) => {
       const r = mockRepo(m);
-      return r ? json(r) : notFound();
+      return r ? json(repositoryResponse(r)) : notFound();
     },
   },
   {
@@ -170,20 +111,14 @@ export const repoSettingsMockRoutes: MockRoute[] = [
       if (b.name !== undefined) {
         if (!/^[A-Za-z0-9._-]{1,100}$/.test(b.name)) return unprocessable('name is invalid', 'name');
         const [owner = ''] = key(m).split('/');
-        if (b.name !== r.name) {
-          repos.delete(key(m));
-          r.name = b.name;
-          r.full_name = `${owner}/${b.name}`;
-          r.html_url = `http://127.0.0.1:8080/${owner}/${b.name}`;
-          repos.set(`${owner}/${b.name}`, r);
-        }
+        if (b.name !== r.name) renameMockRepo(key(m), owner, b.name);
       }
       const { name: _n, ...rest } = b;
       Object.assign(r, rest);
       if (b.visibility) r.private = b.visibility !== 'public';
       else if (b.private !== undefined) r.visibility = b.private ? 'private' : 'public';
       r.updated_at = isoAgo(0);
-      return json(r);
+      return json(repositoryResponse(r));
     },
   },
   {
@@ -191,7 +126,7 @@ export const repoSettingsMockRoutes: MockRoute[] = [
     path: re(''),
     handler: (m) => {
       if (!mockRepo(m)) return notFound();
-      deleted.add(key(m));
+      deleteMockRepo(key(m));
       return { status: 204 };
     },
   },
