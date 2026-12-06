@@ -80,3 +80,8 @@ pub(crate) fn inc(c: &AtomicU64) {
 pub(crate) fn add(c: &AtomicU64, n: u64) {
     c.fetch_add(n, Ordering::Relaxed);
 }
+
+/// Increments a counter; for adapters that share a metrics struct.
+pub fn bump(c: &AtomicU64) {
+    inc(c);
+}

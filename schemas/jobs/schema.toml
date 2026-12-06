@@ -1,0 +1,11 @@
+# Fundamental 03: one schema domain, one keyspace, one owner.
+# New for the rewrite: background worker state (leases, attempts) and the
+# reconcile queue. Rows are keyed by outbox id or repository id; the keyspace
+# is unsharded until the outbox placement question (fundamental 01, open
+# question 3) is settled. If the outbox stays in `repositories_pushes`, these
+# tables should move next to it so `reconcile_queue` shares the shard of the
+# `ref_history` rows it repairs.
+owner = "jobs"
+keyspace = "jobs"
+sharding_key = "none"
+tables = ["job_leases", "job_attempts", "reconcile_queue"]

@@ -1,0 +1,18 @@
+[package]
+name = "gitvault-store-mysql-jobs"
+description = "MySQL adapters for the job runtime: partition leases (SKIP LOCKED), attempt counts, the reconcile queue and the ref_history lookup."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-jobs = { path = "../../core/gitvault-jobs" }
+gitvault-store-mysql = { path = "../gitvault-store-mysql" }
+sqlx = { version = "0.9", default-features = false, features = ["mysql", "runtime-tokio"] }
+tokio = { version = "1", features = ["time"] }
+
+[dev-dependencies]
+gitvault-store-mysql-webhooks = { path = "../gitvault-store-mysql-webhooks" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
