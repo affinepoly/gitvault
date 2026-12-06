@@ -119,3 +119,27 @@ async fn accounts_orgs_and_collaborators() {
     assert_eq!(r.body["permission"], "write");
     assert_eq!(r.body["user"]["login"], "hubot");
 }
+
+#[tokio::test]
+async fn meta_is_mounted_without_markdown() {
+    let w = world();
+    let r = w.send_as("GET", "/zen", None, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert!(!r.raw.is_empty());
+    let r = w.send_as("GET", "/versions", None, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body, json!(["2026-03-10", "2022-11-28"]));
+    let r = w.send("GET", "/rate_limit", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert!(r.body["resources"]["core"]["limit"].is_number(), "{}", r.raw);
+    let r = w.send_as("GET", "/licenses/mit", None, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body["spdx_id"], "MIT");
+    let r = w.send_as("GET", "/", None, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    // Held back: the renderer is not served.
+    for path in ["/markdown", "/markdown/raw"] {
+        let r = w.send("POST", path, Some(json!({"text": "# hi"}))).await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{path}: {}", r.raw);
+    }
+}

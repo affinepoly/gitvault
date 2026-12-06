@@ -68,6 +68,16 @@ pub trait MetaBackend: Send + Sync + 'static {
 
 /// The routes. Legacy operation ids in comments.
 pub fn routes<B: MetaBackend>() -> Router<Arc<B>> {
+    routes_without_markdown::<B>()
+        // markdown/render
+        .route("/markdown", post(handlers::markdown::<B>))
+        // markdown/render-raw
+        .route("/markdown/raw", post(handlers::markdown_raw::<B>))
+}
+
+/// [`routes`] without `POST /markdown` and `POST /markdown/raw`, for
+/// assemblies that do not serve the renderer.
+pub fn routes_without_markdown<B: MetaBackend>() -> Router<Arc<B>> {
     Router::new()
         // meta/root
         .route("/", get(handlers::root::<B>))
@@ -99,8 +109,4 @@ pub fn routes<B: MetaBackend>() -> Router<Arc<B>> {
         .route("/codes_of_conduct", get(handlers::codes_of_conduct::<B>))
         // codes-of-conduct/get-conduct-code
         .route("/codes_of_conduct/{key}", get(handlers::code_of_conduct::<B>))
-        // markdown/render
-        .route("/markdown", post(handlers::markdown::<B>))
-        // markdown/render-raw
-        .route("/markdown/raw", post(handlers::markdown_raw::<B>))
 }
