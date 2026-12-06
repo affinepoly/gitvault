@@ -673,6 +673,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-api-keys"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64",
+ "gitvault-api",
+ "gitvault-auth",
+ "gitvault-core",
+ "gitvault-keys",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "gitvault-api-moderation"
 version = "0.1.0"
 dependencies = [
@@ -1125,6 +1142,19 @@ name = "gitvault-jobs"
 version = "0.1.0"
 dependencies = [
  "gitvault-core",
+ "tokio",
+]
+
+[[package]]
+name = "gitvault-keys"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "gitvault-core",
+ "num-bigint",
+ "num-traits",
+ "ring",
+ "sha2",
  "tokio",
 ]
 
