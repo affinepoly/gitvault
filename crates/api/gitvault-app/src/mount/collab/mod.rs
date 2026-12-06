@@ -1,24 +1,40 @@
 //! Issues, pull requests, discussions and what hangs off them: issues,
 //! pulls, discussions, timeline, review-comments, commit-comments, notify,
-//! activity, search, projects.
-//!
-//! Not mounted yet.
+//! activity, search, projects. One submodule per crate implements its
+//! backend for [`Full`]; [`access`] is the credential layer every
+//! repository route of the group passes first.
 
-use std::sync::Arc;
+pub mod access;
+mod issues;
+pub mod pulls;
+
+use std::future::Future;
+use std::pin::pin;
+use std::sync::{Arc, OnceLock};
+use std::task::{Context, Poll, Waker};
 
 use axum::body::Bytes;
-use axum::http::{HeaderMap, Method};
+use axum::extract::{Request, State};
+use axum::http::{header, Extensions, HeaderMap, Method};
 use axum::response::Response;
+use axum::routing::any;
 use axum::Router;
+use tower::ServiceExt;
 
+use gitvault_api::app::RepoAbilities;
+use gitvault_api::auth::AuthOutcome;
 use gitvault_api::response::ApiError;
 use gitvault_api::shared::request::Authed;
+use gitvault_api_issues::gitvault_issues::MemIssueStore;
+use gitvault_authz::RepoRole;
+use gitvault_core::ids::RepoId;
+use gitvault_repos::model::Repository;
+use gitvault_repos::store::RepoStore;
 
 use crate::state::{Core, Full};
+use access::Perm;
 
 // Crates of this group not mounted yet (remove each line when mounting).
-use gitvault_api_issues as _;
-use gitvault_api_pulls as _;
 use gitvault_api_discussions as _;
 use gitvault_api_timeline as _;
 use gitvault_api_review_comments as _;
@@ -28,16 +44,98 @@ use gitvault_api_activity as _;
 use gitvault_api_search as _;
 use gitvault_api_projects as _;
 
-pub struct Stores {}
+pub struct Stores {
+    /// Issues, and the per-repository number sequence issues, pull requests
+    /// and discussions share.
+    pub issues: Arc<MemIssueStore>,
+    /// The issue store as pull requests' number source and backing rows.
+    pub issue_backing: pulls::IssueBacked,
+    /// Pull requests and reviews (shared with review comments).
+    pub pulls: pulls::Pulls,
+    pub merger: pulls::Merger,
+    pub accounts: pulls::Accounts,
+}
 
 impl Stores {
-    pub fn new(_core: &Arc<Core>) -> Self {
-        Stores {}
+    pub fn new(core: &Arc<Core>) -> Self {
+        let issues = Arc::new(MemIssueStore::new());
+        Stores {
+            issue_backing: pulls::IssueBacked(issues.clone()),
+            pulls: pulls::Pulls::new(issues.clone()),
+            merger: pulls::Merger::default(),
+            accounts: pulls::Accounts(core.clone()),
+            issues,
+        }
     }
 }
 
+/// The first path segment after `/repositories/{id}/` of every route this
+/// group serves there, with the permission its credential layer checks.
+const REPO_SEGMENTS: &[(&str, Perm)] = &[
+    ("issues", Perm::Issues),
+    ("labels", Perm::Issues),
+    ("milestones", Perm::Issues),
+    ("assignees", Perm::Issues),
+    ("pulls", Perm::PullRequests),
+];
+
+/// The routes. Repository routes go through [`dispatch`], which applies
+/// the credential layer (it needs the state, which `routes()` does not
+/// get) and then routes into [`repo_router`].
 pub fn routes() -> Router<Arc<Full>> {
-    Router::new()
+    let mut r = Router::new();
+    for (seg, _) in REPO_SEGMENTS {
+        r = r
+            .route(&format!("/repositories/{{id}}/{seg}"), any(dispatch))
+            .route(&format!("/repositories/{{id}}/{seg}/{{*rest}}"), any(dispatch));
+    }
+    r
+}
+
+/// Every repository route of the group, without state. Built once.
+fn repo_router() -> Router<Arc<Full>> {
+    static ROUTER: OnceLock<Router<Arc<Full>>> = OnceLock::new();
+    ROUTER
+        .get_or_init(|| {
+            Router::new()
+                .merge(gitvault_api_issues::routes::<Full>())
+                .merge(gitvault_api_pulls::routes::<Full>())
+                .fallback(|State(full): State<Arc<Full>>| async move { ApiError::not_found().render(full.api_config()) })
+        })
+        .clone()
+}
+
+/// The credential layer for the path's segment ([`access`]), then the
+/// group's repository router.
+async fn dispatch(State(full): State<Arc<Full>>, req: Request) -> Response {
+    let path = req.uri().path();
+    let perm = path
+        .strip_prefix("/repositories/")
+        .and_then(|rest| rest.split('/').nth(1))
+        .and_then(|seg| REPO_SEGMENTS.iter().find(|(s, _)| *s == seg))
+        .map(|(_, p)| *p);
+    if let (Some(perm), Some(repo)) = (perm, access::path_repo(path)) {
+        let outcome = req.extensions().get::<AuthOutcome>();
+        let has_header = req.headers().contains_key(header::AUTHORIZATION);
+        if let Err(res) = access::credential_check(&full, outcome, has_header, repo, perm, access::is_write(req.method())) {
+            return res;
+        }
+    }
+    // The outer route's path parameters live in the extensions and the
+    // inner router would append its own to them: start from fresh
+    // extensions with the authentication outcome (the only one the crates
+    // read, through `Authed`).
+    let (mut parts, body) = req.into_parts();
+    let outcome = parts.extensions.remove::<AuthOutcome>();
+    parts.extensions = Extensions::new();
+    if let Some(o) = outcome {
+        parts.extensions.insert(o);
+    }
+    let req = Request::from_parts(parts, body);
+    match repo_router().with_state(full).oneshot(req).await {
+        Ok(res) => res,
+        Err(never) => match never {},
+    }
 }
 
 /// Paths whose handlers authenticate on their own (the auth middleware
@@ -75,4 +173,29 @@ pub async fn commit_comments_create(
     _body: Bytes,
 ) -> Response {
     ApiError::not_found().render(full.api_config())
+}
+
+// ------------------------------------------------------------- helpers
+
+/// The output of a future that is already complete. The in-memory stores
+/// do their work when called and return ready futures; this reads them
+/// from the synchronous backend hooks. `None` if it is not ready.
+fn now_or_never<F: Future>(f: F) -> Option<F::Output> {
+    let mut f = pin!(f);
+    match f.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(v) => Some(v),
+        Poll::Pending => None,
+    }
+}
+
+/// The repository row, `None` when unknown or unreadable.
+fn repo_row(full: &Full, repo: RepoId) -> Option<Repository> {
+    now_or_never(full.core.repos.get(repo)).and_then(Result::ok).flatten()
+}
+
+/// The user's own role on the repository (`effective_permission`), before
+/// any credential narrowing.
+fn user_role(full: &Full, user: u64, repo: RepoId) -> Option<RepoRole> {
+    let store = RepoAbilities { repos: full.core.repos.clone(), abilities: full.core.abilities.clone() };
+    gitvault_authz::effective_permission(&store, user, repo).ok().and_then(|e| e.role)
 }
