@@ -184,8 +184,10 @@ pub fn read_tar_gz_limited(bytes: &[u8], limits: ArchiveLimits) -> Result<Vec<En
         if headers > limits.max_entries {
             return Err(MigrationError::InvalidArchive);
         }
-        let name: String = String::from_utf8_lossy(&h[..100]).trim_end_matches('\0').to_string();
-        let prefix: String = String::from_utf8_lossy(&h[345..500]).trim_end_matches('\0').to_string();
+        // Names end at the first NUL, as tar reads them.
+        let field = |f: &[u8]| String::from_utf8_lossy(f.split(|&b| b == 0).next().unwrap_or_default()).into_owned();
+        let name = field(&h[..100]);
+        let prefix = field(&h[345..500]);
         let full = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
         let size = parse_octal(&h[124..136]).ok_or(MigrationError::InvalidArchive)? as usize;
         let typeflag = h[156];
@@ -196,10 +198,12 @@ pub fn read_tar_gz_limited(bytes: &[u8], limits: ArchiveLimits) -> Result<Vec<En
         let data = tar[pos..pos + size].to_vec();
         pos += size.div_ceil(512) * 512;
 
-        let path = full.trim_start_matches("./").trim_end_matches('/').to_string();
-        if full.starts_with('/') || path.split('/').any(|s| s == "..") {
+        let trimmed = full.trim_start_matches("./");
+        if full.starts_with('/') || trimmed.starts_with('/') || trimmed.split('/').any(|s| s == "..") {
             return Err(MigrationError::InvalidArchive);
         }
+        // The path the file would have on disk: no empty or `.` segments.
+        let path = trimmed.split('/').filter(|s| !s.is_empty() && *s != ".").collect::<Vec<_>>().join("/");
         if (typeflag == b'0' || typeflag == 0) && !path.is_empty() && kept(&path) {
             out.push(Entry { path, data });
         }
@@ -270,6 +274,38 @@ mod tests {
         assert!(bomb.len() < 64 * 1024);
         let limits = ArchiveLimits { ratio_floor: 1 << 20, max_ratio: 100, ..ArchiveLimits::default() };
         assert_eq!(read_tar_gz_limited(&bomb, limits), Err(MigrationError::InvalidArchive));
+    }
+
+    fn tar_of(names: &[&[u8]]) -> Vec<u8> {
+        let mut tar = Vec::new();
+        for name in names {
+            let mut h = header("x", 1, b'0', 0o644).unwrap();
+            h[..100].fill(0);
+            h[..name.len()].copy_from_slice(name);
+            h[148..156].copy_from_slice(b"        ");
+            let sum: u64 = h.iter().map(|&b| b as u64).sum();
+            h[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+            tar.extend_from_slice(&h);
+            tar.extend_from_slice(b"x");
+            tar.extend(std::iter::repeat_n(0u8, 511));
+        }
+        tar.extend(std::iter::repeat_n(0u8, 1024));
+        gz(&tar)
+    }
+
+    /// Found by the gitvault-fuzz `archive` target: `.//etc/passwd` passed
+    /// the absolute-path check (made on the name before `./` was trimmed)
+    /// and came back as `/etc/passwd`; names kept bytes after a NUL that tar
+    /// ignores; `a/./b` and `a//b` were returned as written, not as the
+    /// file tar extracts.
+    #[test]
+    fn paths_are_checked_after_trimming_and_canonical() {
+        for name in [&b".//etc/passwd"[..], b"././/x", b"./a/../../b"] {
+            assert_eq!(read_tar_gz(&tar_of(&[name])), Err(MigrationError::InvalidArchive), "{name:?}");
+        }
+        let read = read_tar_gz(&tar_of(&[b"a/./b", b"a//c/", b"d\0/../../e", b"./f"])).unwrap();
+        let paths: Vec<_> = read.iter().map(|e| e.path.as_str()).collect();
+        assert_eq!(paths, ["a/b", "a/c", "d", "f"]);
     }
 
     #[test]
