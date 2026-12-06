@@ -11,7 +11,7 @@ Scope: how a domain event becomes an HTTP POST to a user-configured URL: fan-out
 | Payload builders | 77 files in `packages/webhooks/app/models/hook/payload/` | `push_payload`, `create_payload`, `delete_payload` (`payload.rs:125,178,194`) |
 | HTTP send, signing, TLS, retries | Not in this repo: done by the external Go service `hookshot-go` | In-process: `gitvault-webhooks::delivery` + worker `PlainHttpSender` |
 | TLS | Supported by hookshot-go (likely; `insecure_ssl` config is passed through) | **Not supported.** `https://` deliveries fail with `SendError::Tls`; worker refuses to start the consumer unless `GITVAULT_WEBHOOKS_HTTP_ONLY=true` |
-| Delivery log | Owned by hookshot-go (queried over HTTP) | New `hook_deliveries` table (`gitvault-store-mysql-webhooks`) |
+| Delivery log | Owned by hookshot-go (queried over HTTP) | New `hook_deliveries` table (`gitvault-store-mysql::webhooks`) |
 | Redelivery / ping / test API | Rails endpoints → Aqueduct `hookshot-redeliveries` queue | Endpoints exist in `gitvault-api-webhooks` with a `HookDispatcher` port; only an in-memory recording dispatcher implements it; crate is not mounted in any binary |
 
 Coverage rating: **partial** (push-family delivery works end to end over plain HTTP against MySQL; everything else is missing).
@@ -63,7 +63,7 @@ Note: there is no signature computation in the Ruby tree (grep for `Hub-Signatur
   - `redeliver` (`:284`): same GUID and payload, current hook config, `redelivery = true`.
 - `consumer.rs`: `OutboxConsumer` implements the core `OutboxHandler` (`:172-194`). Handles only `OutboxPayload::RefUpdated` (`:134-139`); other kinds (`IssueEvent`, `CommentCreated`) are marked processed and skipped. Emits `push` plus `create`/`delete` (`:113-127`). GUIDs derive from outbox event id + position (`DerivedGuids`, `:55`) so a re-send after a crash reuses `X-GitVault-Delivery`. Port errors are `Retryable`; delivery failures (non-2xx, timeouts, TLS) are only recorded, not retried (`:158-167`, `:190`).
 
-### Storage: `crates/adapters/gitvault-store-mysql-webhooks`
+### Storage: `crates/adapters/gitvault-store-mysql::webhooks`
 
 - `hooks.rs`: `MysqlHookStore` over legacy `hooks`, `hook_config_attributes`, `hook_event_subscriptions`. `hook_config_attributes.value` is Active Record encrypted in legacy; the shipped `PlaintextCodec` refuses encryption envelopes (`hooks.rs:18-21`, `:49-60`), so hooks with encrypted secrets cannot be loaded until a real codec exists.
 - `deliveries.rs`: `MysqlDeliveryLog` over a new `hook_deliveries` table (`insert` `:145`, `for_hook` `:174`); legacy had none (hookshot-go owned it).

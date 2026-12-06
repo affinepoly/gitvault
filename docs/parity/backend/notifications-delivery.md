@@ -7,7 +7,7 @@ Scope: turning domain events into per-user notifications: subscriptions, recipie
 | Aspect | Legacy | Rust |
 |---|---|---|
 | Engine | Two paths: in-process **Newsies** (`lib/newsies`, 58 `.rb`) and the external **notifyd** service fed through hydro/Aqueduct (`packages/notifications/app/models/notifyd`, 50 top-level files) | `gitvault-notify` domain crate: subscriptions, mentions, reasons, recipients, handler routing, thread/inbox model |
-| Package | `packages/notifications/` (235 `.rb`, 50 jobs) | `gitvault-store-mysql-notify` (legacy newsies tables), `gitvault-api-notify` (REST) |
+| Package | `packages/notifications/` (235 `.rb`, 50 jobs) | `gitvault-store-mysql::notify` (legacy newsies tables), `gitvault-api-notify` (REST) |
 | Trigger | `GitVault.newsies.trigger(object, ...)` (21 call sites), `Notifyd::NotifyPublisher#async_publish`, `SubscribeAndNotifyJob` from `NotificationsContent` | Outbox `IssueEvent` / `CommentCreated` decoded by `consumer::decode`; no domain writes those envelopes yet |
 | Channels | web (inbox), email, mobile push (notifyd) | web (inbox upsert) implemented; email via `Outgoing` port (no adapter); no mobile |
 | Runtime | Aqueduct jobs (`DeliverNotificationsJob`, `HydroNotifydDeliverWebJob`, ...) | `NotifyHandler` in `gitvault-worker`, **refused by config** until `Directory` and `Outgoing` adapters exist |
@@ -49,7 +49,7 @@ Coverage rating: **partial** (domain rules and MySQL storage are substantial; it
 - `ports.rs`: `SubscriptionStore`, `EntryStore`, `SettingsStore`, `Directory` (users by login, teams, participants, `summary_for`), `ProcessedEvents`, `Outgoing` (`:139-146`).
 - `consumer.rs` (408): `decode` maps `IssueEvent` and `CommentCreated` outbox payloads to `NotifyEvent` (ref updates return `None`); pipeline: subscribe mentionees, explicit recipients, subscribers, compute recipients, per-user handlers; `Handler::Web` writes the inbox entry (`:200`), `Handler::Email` calls `Outgoing::send` (`:213`).
 
-### Storage: `crates/adapters/gitvault-store-mysql-notify`
+### Storage: `crates/adapters/gitvault-store-mysql::notify`
 
 - `store.rs`: `MysqlNotifyStore` over the legacy tables `notification_thread_subscriptions`, `notification_subscription_events`, `notification_subscriptions`, `notification_thread_type_subscriptions`, `notification_user_settings`, `notification_entries`, `notification_summaries`, plus rewrite-owned `notification_processed_events` (`lib.rs:1-25`). Only `list_type = 'Repository'` rows.
 - `consumer.rs`: `MysqlNotifyConsumer` runs the domain consumer inside one transaction per database (effects + processed marker), at-least-once across two databases; the email hand-off sits outside the transaction, so a retry can resend email (`consumer.rs:20-23`).
@@ -80,7 +80,7 @@ Coverage rating: **partial** (domain rules and MySQL storage are substantial; it
 
 ## Dependencies
 
-- Outbox producers in issues/timeline/pulls (and their MySQL stores, which exist as `gitvault-store-mysql-issues` / `-pulls`).
+- Outbox producers in issues/timeline/pulls (and their MySQL stores, which exist as `gitvault-store-mysql::issues` / `-pulls`).
 - Email transport and templates (email.md).
 - Authorization (`gitvault-authz`) for "can this user read the thread" in `Directory`.
 - Users/orgs/teams persistent stores.

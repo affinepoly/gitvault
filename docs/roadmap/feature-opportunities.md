@@ -590,7 +590,7 @@ The same gap exists for issue and PR bodies: two editors overwrite each other.
 - Legacy has backup code (`lib/github/backups.rb`) and relies on external backup tooling. It does not show a git-to-database consistency check.
 - Rewrite: the reconciler already repairs ref history from git after a failed commit (`crates/core/gitvault-jobs/src/reconcile.rs`, fundamental 01, decision 6). That is the same operation a restore needs.
 
-**Architecture fit.** The reconcile queue (`gitvault-store-mysql-jobs`) and `RefReader` are reused. Backups are an admin CLI concern, not a server feature.
+**Architecture fit.** The reconcile queue (`gitvault-store-mysql::jobs`) and `RefReader` are reused. Backups are an admin CLI concern, not a server feature.
 
 **Effort.** L. Moderate evidence: the need is general self-hosting knowledge, and the mechanism is rewrite-specific.
 
@@ -927,7 +927,7 @@ These are small (S), high value, and can ship within one wave once their parity 
 
 | Idea | Why not |
 |---|---|
-| **SQLite (or any second SQL dialect) for small installs** | Schemas are MySQL baselines owned per domain (fundamental 03) with Vitess-shaped sharding (fundamental 02), and the adapters use MySQL-specific locking (`SELECT ... FOR UPDATE SKIP LOCKED` in `gitvault-store-mysql-jobs`). A second dialect doubles the adapter and test matrix for a deployment size the single-binary mode (4.1) already serves with one MySQL container. |
+| **SQLite (or any second SQL dialect) for small installs** | Schemas are MySQL baselines owned per domain (fundamental 03) with Vitess-shaped sharding (fundamental 02), and the adapters use MySQL-specific locking (`SELECT ... FOR UPDATE SKIP LOCKED` in `gitvault-store-mysql::jobs`). A second dialect doubles the adapter and test matrix for a deployment size the single-binary mode (4.1) already serves with one MySQL container. |
 | **Requiring Kafka (or another broker) for the outbox** | The MySQL outbox with per-partition leases already gives ordering and at-least-once delivery (fundamental 08). A broker should stay an optional relay target for very large installs (fundamental 08, open question 1), never a dependency of the self-hosted product. |
 | **Exposing the raw outbox to customers** | The envelope is an internal schema that may carry private bodies (`CommentCreated.body`, `IssueEvent.previous_body` in `outbox.rs:69-93`). Customer-facing streams must go through a versioned, permission-filtered projection (6.1). |
 | **In-process plugin system (dynamic libraries or embedded scripting)** | It would bypass `Authorized<C>` and the single write path (fundamentals 01 and 07), and Rust has no stable ABI. Extension points should stay out of process: apps, webhooks, the event stream, pre-receive hooks (`ScriptHooks`), and rulesets. |

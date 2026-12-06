@@ -1,8 +1,10 @@
 # Persistence parity: legacy MySQL vs Rust
 
-Inventory produced on 2026-12-06 against `main` at `fa730cb`, by reading `/work/decoded/db/*-structure.sql`, `/work/decoded/db/schema-domains.yml`, `/work/rust/schemas/*`, `crates/adapters/gitvault-store-mysql*` and the binaries. See `docs/parity/schema.md` for the per-table baseline notes; this page is the coverage view.
+Inventory produced on 2026-12-06 against `main` at `fa730cb`, by reading `/work/decoded/db/*-structure.sql`, `/work/decoded/db/schema-domains.yml`, `/work/rust/schemas/*`, `crates/adapters/gitvault-store-mysql` and the binaries. See `docs/parity/schema.md` for the per-table baseline notes; this page is the coverage view.
 
 ## 1. Summary
+
+- **Layout:** every MySQL adapter lives in one crate, `crates/adapters/gitvault-store-mysql`, with one module per domain (`src/accounts/`, `checks/`, `credentials/`, `issues/`, `jobs/`, `notify/`, `pulls/`, `repos/`, `webhooks/`), each behind a default-on cargo feature. The crate root holds `map_error`, `MysqlTransactional` and `MysqlProtectionStore`. Integration tests are in the crate's `tests/`, one file per domain. (Until 2026-12-06 these were ten crates, `gitvault-store-mysql-<domain>`.)
 
 - **Legacy:** about 1,400 `CREATE TABLE` statements in 39 `db/*-structure.sql` dumps. The largest dumps are `structure.sql` (251), `collab` (207), `issues-pull-requests` (177, of which 89 are Vitess `_id_seq`/`_idx` tables), `vt` (122) and `repositories` (79). `db/schema-domains.yml` maps about 1,206 tables to 91 schema domains.
 - **Rust:** 103 tables in 14 directories under `schemas/*/NNNN_*.sql`, plus a crate-local copy for branch protections (section 3.1).
@@ -18,20 +20,20 @@ Inventory produced on 2026-12-06 against `main` at `fa730cb`, by reading `/work/
 
 | Domain crate | Port traits | MySQL adapter (crate::Type) | Schema dir | In-memory only? |
 |---|---|---|---|---|
-| gitvault-core (`src/ports.rs`, `auth.rs`, `outbox.rs`, `protection.rs`, `rulesets`) | Transactional, OutboxSource, ProtectionStore, RulesetStore, RepoDirectory, RepoFactsSource, DeadLetters, ProcessedLog, ReconcileQueue, RefStore/RefReader, PreReceiveHooks, StatusCheckOracle | `store_mysql::MysqlTransactional`, `store_mysql::MysqlProtectionStore`, `store_mysql_repos::MysqlRepoStore` (RepoDirectory, RepoFactsSource), `store_mysql_repos::MysqlRulesetStore`, `store_mysql_webhooks::MysqlDeadLetters`/`MysqlProcessedLog`, `store_mysql_jobs::MysqlReconcileQueue` | repositories_pushes, rulesets, repositories, webhooks, jobs, crate-local branch_protections | Refs are stored in git (`gitvault-git::GitCli`) |
-| gitvault-jobs | LeaseStore, AttemptStore, ReconcileStore, HistoryLookup, RefLog | `store_mysql_jobs::MysqlJobState`, `MysqlReconcileQueue`, `MysqlHistoryLookup` | jobs (all new) | RefLog: file-based (`gitvault-worker/src/reflog.rs`) |
-| gitvault-repos | RepoStore, AccountLookup | `store_mysql_repos::MysqlRepoStore`, `MysqlAccounts` | repositories | Reads `configuration_entries` and `retired_namespaces`, which have **no schema** |
-| gitvault-users | UserStore | `store_mysql_accounts::MysqlUserStore` | usersd | Reads `email_roles` and `reserved_logins`, which have **no schema** (DDL only inline in tests) |
-| gitvault-orgs | OrgStore | `store_mysql_accounts::MysqlOrgStore` | usersd | no |
-| gitvault-authz | AbilityStore | `store_mysql_accounts::MysqlAbilityStore` | iam_abilities, iam | no |
-| gitvault-auth | TokenStore | `store_mysql_credentials::MysqlTokenStore` | credentials, permissions | no |
-| gitvault-apps | AppStore, TokenStore, RepositoryDirectory | `store_mysql_credentials::MysqlAppStore`, `MysqlInstallationTokenStore` | credentials | RepositoryDirectory has no adapter |
-| gitvault-issues | IssueStore | `store_mysql_issues::MysqlIssueStore` | issues_pull_requests/0001 | no |
-| gitvault-timeline | CommentStore, EventStore, ReactionStore | `store_mysql_issues::MysqlTimelineStore` | issues_pull_requests | no |
-| gitvault-pulls | PullStore, IssueBacking, MergeCommits, RefWriter, TreeLookup | `store_mysql_pulls::MysqlPullStore`, `MysqlIssueBacking` | issues_pull_requests/0002 | The git-side ports are git-backed |
-| gitvault-checks | CheckStore, StatusStore, DeploymentStore | `store_mysql_checks::MysqlCheckStore`, `MysqlStatusStore`, `MysqlDeploymentStore` | repositories_actions_checks (4 tables) | `deployments` and `deployment_statuses` have **no schema** (inline in tests) |
-| gitvault-notify | SubscriptionStore, SettingsStore, EntryStore, ProcessedEvents, Directory, Outgoing | `store_mysql_notify::MysqlNotifyStore` (the first 4) | notifications | `notification_entries` and `notification_summaries` have no schema. Directory and Outgoing are in-memory only. |
-| gitvault-webhooks | HookStore, DeliveryLog, ProcessedEvents, RepoContext, HttpSender, Resolver | `store_mysql_webhooks::MysqlHookStore`, `MysqlDeliveryLog`, `MysqlProcessedLog` | webhooks | The sender is `PlainHttpSender` in the worker and refuses https |
+| gitvault-core (`src/ports.rs`, `auth.rs`, `outbox.rs`, `protection.rs`, `rulesets`) | Transactional, OutboxSource, ProtectionStore, RulesetStore, RepoDirectory, RepoFactsSource, DeadLetters, ProcessedLog, ReconcileQueue, RefStore/RefReader, PreReceiveHooks, StatusCheckOracle | `store_mysql::MysqlTransactional`, `store_mysql::MysqlProtectionStore`, `store_mysql::repos::MysqlRepoStore` (RepoDirectory, RepoFactsSource), `store_mysql::repos::MysqlRulesetStore`, `store_mysql::webhooks::MysqlDeadLetters`/`MysqlProcessedLog`, `store_mysql::jobs::MysqlReconcileQueue` | repositories_pushes, rulesets, repositories, webhooks, jobs, crate-local branch_protections | Refs are stored in git (`gitvault-git::GitCli`) |
+| gitvault-jobs | LeaseStore, AttemptStore, ReconcileStore, HistoryLookup, RefLog | `store_mysql::jobs::MysqlJobState`, `MysqlReconcileQueue`, `MysqlHistoryLookup` | jobs (all new) | RefLog: file-based (`gitvault-worker/src/reflog.rs`) |
+| gitvault-repos | RepoStore, AccountLookup | `store_mysql::repos::MysqlRepoStore`, `MysqlAccounts` | repositories | Reads `configuration_entries` and `retired_namespaces`, which have **no schema** |
+| gitvault-users | UserStore | `store_mysql::accounts::MysqlUserStore` | usersd | Reads `email_roles` and `reserved_logins`, which have **no schema** (DDL only inline in tests) |
+| gitvault-orgs | OrgStore | `store_mysql::accounts::MysqlOrgStore` | usersd | no |
+| gitvault-authz | AbilityStore | `store_mysql::accounts::MysqlAbilityStore` | iam_abilities, iam | no |
+| gitvault-auth | TokenStore | `store_mysql::credentials::MysqlTokenStore` | credentials, permissions | no |
+| gitvault-apps | AppStore, TokenStore, RepositoryDirectory | `store_mysql::credentials::MysqlAppStore`, `MysqlInstallationTokenStore` | credentials | RepositoryDirectory has no adapter |
+| gitvault-issues | IssueStore | `store_mysql::issues::MysqlIssueStore` | issues_pull_requests/0001 | no |
+| gitvault-timeline | CommentStore, EventStore, ReactionStore | `store_mysql::issues::MysqlTimelineStore` | issues_pull_requests | no |
+| gitvault-pulls | PullStore, IssueBacking, MergeCommits, RefWriter, TreeLookup | `store_mysql::pulls::MysqlPullStore`, `MysqlIssueBacking` | issues_pull_requests/0002 | The git-side ports are git-backed |
+| gitvault-checks | CheckStore, StatusStore, DeploymentStore | `store_mysql::checks::MysqlCheckStore`, `MysqlStatusStore`, `MysqlDeploymentStore` | repositories_actions_checks (4 tables) | `deployments` and `deployment_statuses` have **no schema** (inline in tests) |
+| gitvault-notify | SubscriptionStore, SettingsStore, EntryStore, ProcessedEvents, Directory, Outgoing | `store_mysql::notify::MysqlNotifyStore` (the first 4) | notifications | `notification_entries` and `notification_summaries` have no schema. Directory and Outgoing are in-memory only. |
+| gitvault-webhooks | HookStore, DeliveryLog, ProcessedEvents, RepoContext, HttpSender, Resolver | `store_mysql::webhooks::MysqlHookStore`, `MysqlDeliveryLog`, `MysqlProcessedLog` | webhooks | The sender is `PlainHttpSender` in the worker and refuses https |
 | gitvault-actions | RunStore, CredentialStore, RunnerService, SecretKeys, ... | none | none | **yes** |
 | gitvault-activity | EventStore, ActivityDirectory | none | none | **yes** |
 | gitvault-audit | AuditRecorder, AuditSearch | none | none (legacy audit storage is external) | **yes** |
@@ -86,10 +88,10 @@ Inventory produced on 2026-12-06 against `main` at `fa730cb`, by reading `/work/
 
 | Table | Used by | Inline DDL |
 |---|---|---|
-| configuration_entries, retired_namespaces | store-mysql-repos | store-mysql-accounts / store-mysql-repos tests |
-| email_roles, reserved_logins | store-mysql-accounts/src/user.rs | tests/users_integration.rs |
-| deployments, deployment_statuses | store-mysql-checks/src/deployment.rs | tests/integration.rs |
-| notification_entries, notification_summaries | store-mysql-notify | tests/integration.rs |
+| configuration_entries, retired_namespaces | store-mysql::repos | store-mysql::accounts / store-mysql::repos tests |
+| email_roles, reserved_logins | store-mysql::accounts/src/user.rs | tests/users_integration.rs |
+| deployments, deployment_statuses | store-mysql::checks/src/deployment.rs | tests/integration.rs |
+| notification_entries, notification_summaries | store-mysql::notify | tests/integration.rs |
 
 - `crates/core/gitvault-setup/src/mysql.rs:10-16` records that OAuth client secrets and `billing_product_uuids` have no table.
 
@@ -104,7 +106,7 @@ job_leases, job_attempts, reconcile_queue (`schemas/jobs`); ref_history, outbox 
 | gitvault-server | None. It refuses to start when `GITVAULT_MYSQL_URL` is set, and its Cargo.toml has no store-mysql dependency. | `crates/api/gitvault-server/src/config.rs:93-96` |
 | gitvault-worker | MysqlTransactional, MysqlDeadLetters, MysqlJobState, MysqlReconcileQueue, MysqlHistoryLookup, MysqlHookStore, MysqlDeliveryLog, MysqlProcessedLog, MysqlRepoStore, MysqlUserStore. The notify consumer is linked but refused by config. | `crates/api/gitvault-worker/src/main.rs`, `src/config.rs` |
 | gitvault-admin | MysqlUserStore, MysqlOrgStore, MysqlTokenStore, MysqlRepoStore, plus setup's own MySQL stores | `crates/api/gitvault-admin/src/lib.rs`, `crates/core/gitvault-setup/src/mysql.rs` |
-| No binary | store-mysql-checks, -issues, -pulls; MysqlProtectionStore, MysqlRulesetStore, MysqlAbilityStore, MysqlAppStore, MysqlInstallationTokenStore, MysqlTimelineStore | `grep store-mysql crates/api/*/Cargo.toml` |
+| No binary | store-mysql::checks, -issues, -pulls; MysqlProtectionStore, MysqlRulesetStore, MysqlAbilityStore, MysqlAppStore, MysqlInstallationTokenStore, MysqlTimelineStore | `grep store-mysql crates/api/*/Cargo.toml` |
 
 ## 5. MySQL integration tests
 

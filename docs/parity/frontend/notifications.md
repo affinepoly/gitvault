@@ -3,7 +3,7 @@
 ## 1. Summary
 - Legacy: 5 packages, all subscription/settings UI. They are a `/settings/notifications` navigator app, the repo "Watch" menu partial and three subscription-form elements. The **notifications inbox `/notifications` is not React**: it is Rails ERB plus about 1.4k lines in /work/frontend/app/assets/modules/gitvault/notifications*.ts and notifications/v2/*. The header bell lives in global-navigation (shell).
 - web/src: **none**. There are no notification routes, components or API calls.
-- Backend: the REST notifications API (list, mark read/done, thread subscription, repo subscription, watchers) is **implemented in gitvault-api-notify but not mounted** (gitvault-api-notify/src/lib.rs:76-110, and gitvault-server does not depend on it). A MySQL store adapter exists (crates/adapters/gitvault-store-mysql-notify). Missing: notification settings/preferences, custom (per-event) watch, saved/starred notifications, custom inboxes, `GET /user/subscriptions`, and any push channel.
+- Backend: the REST notifications API (list, mark read/done, thread subscription, repo subscription, watchers) is **implemented in gitvault-api-notify but not mounted** (gitvault-api-notify/src/lib.rs:76-110, and gitvault-server does not depend on it). A MySQL store adapter exists (crates/adapters/gitvault-store-mysql::notify). Missing: notification settings/preferences, custom (per-event) watch, saved/starred notifications, custom inboxes, `GET /user/subscriptions`, and any push channel.
 
 ## 2. Legacy packages
 Paths are relative to /work/frontend/packages.

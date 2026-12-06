@@ -42,7 +42,7 @@ Route counts by file (grep of `get/post/put/patch/delete` lines):
 
 ### 2.1 `crates/api/gitvault-admin` (622 lines incl. tests)
 
-An admin CLI only (Cargo description: "first-run setup, schema migrations, admin creation, development seed"). Commands (src/lib.rs:1-8, `USAGE`): `setup [--reset] [--dev]`, `migrate`, `create-admin <login> <email>`. Config from env (src/config.rs:1-22: `GITVAULT_ENV`, `GITVAULT_DEPLOYMENT_MODE`, `GITVAULT_GIT_ROOT`, `GITVAULT_SCHEMAS_DIR`, `GITVAULT_MYSQL_URL[_FILE]`, `GITVAULT_INITIAL_ADMINS`, `GITVAULT_STAFF_USER`, Gist app settings); secrets via files, redacted in `Debug`. Uses MySQL adapters (`gitvault-store-mysql-accounts`, `-credentials`, `-repos`) when a URL is given, in-memory otherwise (refused in staging/production).
+An admin CLI only (Cargo description: "first-run setup, schema migrations, admin creation, development seed"). Commands (src/lib.rs:1-8, `USAGE`): `setup [--reset] [--dev]`, `migrate`, `create-admin <login> <email>`. Config from env (src/config.rs:1-22: `GITVAULT_ENV`, `GITVAULT_DEPLOYMENT_MODE`, `GITVAULT_GIT_ROOT`, `GITVAULT_SCHEMAS_DIR`, `GITVAULT_MYSQL_URL[_FILE]`, `GITVAULT_INITIAL_ADMINS`, `GITVAULT_STAFF_USER`, Gist app settings); secrets via files, redacted in `Debug`. Uses MySQL adapters (`gitvault-store-mysql::accounts`, `-credentials`, `-repos`) when a URL is given, in-memory otherwise (refused in staging/production).
 
 ### 2.2 `crates/core/gitvault-setup` (~2.9k lines non-test)
 

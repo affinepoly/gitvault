@@ -30,7 +30,7 @@ Paths are relative to `/work/rust` (Rust) and `/work/decoded` (legacy) unless th
    - Fix: a full-assembly test, plus one owner per path.
 6. `[medium]` **Error `documentation_url` is `/rest` on most crates; legacy uses per-operation docs** (section 3). Fix: a per-route doc extension and one `ApiError`.
 7. `[medium]` **The worker can't read legacy webhooks, and new hook secrets are stored in plaintext** (1.6).
-   - Evidence: `gitvault-store-mysql-webhooks/src/hooks.rs:55-72,242`; legacy `hook_config_attribute.rb:6`.
+   - Evidence: `gitvault-store-mysql::webhooks/src/hooks.rs:55-72,242`; legacy `hook_config_attribute.rb:6`.
    - Fix: an Active Record encryption codec.
 8. `[medium]` **The route parity test checks 40 routes in one direction only, with lenient splats** (section 4).
    - Evidence: `crates/api/gitvault-api/tests/route_parity.rs:18,258-284`.
@@ -106,7 +106,7 @@ Verified sound:
 
 ### 1.4 `[medium]` User-to-server tokens are authorized by classic scopes (likely)
 
-- `crates/adapters/gitvault-store-mysql-credentials/src/auth_tokens.rs:105,146`: `Integration` rows become `TokenKind::UserToServer` with `TokenAccess::Scopes(raw_data scopes)`.
+- `crates/adapters/gitvault-store-mysql::credentials/src/auth_tokens.rs:105,146`: `Integration` rows become `TokenKind::UserToServer` with `TokenAccess::Scopes(raw_data scopes)`.
 - `TokenGrant::Classic` then applies `repo`/`public_repo` (`credential.rs:61-79`).
 - Legacy `UserToServerAuthorizer` intersects the user's abilities with the installation's permissions, not with scopes.
   - With empty scopes this fails closed (public reads only).
@@ -132,7 +132,7 @@ Verified sound:
   - Two RSA private keys are committed as test fixtures: `crates/domain/gitvault-apps/tests/fixtures/app_key.pem` and `other_key.pem`. `[low]` They will trip secret scanners; generate them at test time, or keep them and add an allowlist entry.
 - **Token storage:** tokens are stored and looked up by hash with a constant-time compare (`crates/domain/gitvault-auth/src/store.rs:62`). The dev token is written once with mode 0600 (`dev_seed.rs:81-88`). No log line prints a token.
 - `[medium]` **Webhook secrets are stored in plaintext, and legacy rows can't be read.** Legacy encrypts every `hook_config_attributes.value` (`packages/webhooks/app/models/hook_config_attribute.rb:6`, `encrypts :value`).
-  - `PlaintextCodec` writes plaintext and refuses ciphertext (`crates/adapters/gitvault-store-mysql-webhooks/src/hooks.rs:55-72`).
+  - `PlaintextCodec` writes plaintext and refuses ciphertext (`crates/adapters/gitvault-store-mysql::webhooks/src/hooks.rs:55-72`).
   - The worker uses the default codec (`crates/api/gitvault-worker/src/main.rs:88`, `MysqlHookStore<C = PlaintextCodec>` at `hooks.rs:242`).
   - So against a legacy database every hook (url included) fails to decode and nothing is delivered. That fails closed, but it is a functional outage.
   - **Fix:** an Active Record encryption-compatible codec, with keys from the secret store.
@@ -141,7 +141,7 @@ Verified sound:
 ### 1.7 SQL construction (verified)
 
 Every `format!` that builds SQL in `crates/adapters/*` interpolates only:
-- compile-time column lists and `&'static str` clauses (`gitvault-store-mysql-issues/src/issues.rs:355-358`, `gitvault-store-mysql-repos/src/repo.rs:262-298`);
+- compile-time column lists and `&'static str` clauses (`gitvault-store-mysql::issues/src/issues.rs:355-358`, `gitvault-store-mysql::repos/src/repo.rs:262-298`);
 - table names chosen from enums (`timeline.rs:382,426`);
 - `?` placeholder lists.
 

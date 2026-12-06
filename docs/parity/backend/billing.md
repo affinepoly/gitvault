@@ -88,4 +88,4 @@ Routes (src/lib.rs:139-157): retired per-product endpoints returning 410, `/sett
 ## 4. Dependencies
 
 - jobs.md (scheduler, queue for long-running billing jobs), email.md, configuration.md (Billing Platform / processor endpoints and credentials via secret store), webhook-delivery.md (TLS HTTP client; billing APIs are HTTPS), audit-log.md (billing changes are audited), enterprise-admin.md (stafftools billing screens).
-- Account/org persistent stores (`gitvault-store-mysql-accounts`) for seat counting inputs.
+- Account/org persistent stores (`gitvault-store-mysql::accounts`) for seat counting inputs.

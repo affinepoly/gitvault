@@ -44,7 +44,7 @@ No memcached, Redis, or in-process cache crate is a dependency anywhere (no `red
 
 ### 2.3 Denormalised MySQL caches: ported where touched
 
-`crates/adapters/gitvault-store-mysql-credentials/src/apps.rs` reads and writes `permissions_cache` and `repository_selection_cache` (`:123-152`, `:211-212`, upsert at `:397-416`), matching legacy `integration_installation.rb:962-975`.
+`crates/adapters/gitvault-store-mysql::credentials/src/apps.rs` reads and writes `permissions_cache` and `repository_selection_cache` (`:123-152`, `:211-212`, upsert at `:397-416`), matching legacy `integration_installation.rb:962-975`.
 
 ## 3. What is needed
 

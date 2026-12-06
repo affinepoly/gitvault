@@ -81,7 +81,7 @@ Filename matches for `hook|notif|index|push|receive|mail|email|audit` in all job
 - `Shutdown`, `Metrics` (plain counters), `memory` in-memory adapters.
 - Core contracts in `crates/core/gitvault-core/src/outbox.rs`: `OutboxEnvelope`/`OutboxPayload` (`:59`, `:69`) with only three variants, `RefUpdated`, `IssueEvent`, `CommentCreated`; `DeadLetters` (`:288`), `HandlerError::{Retryable, Permanent}` (`:294`), `OutboxHandler` (`:303`), `ProcessedLog` + `Idempotent` wrapper (`:317`, `:323`) for at-least-once dedupe.
 
-### 2.2 Persistence (`crates/adapters/gitvault-store-mysql-jobs`, `schemas/jobs/0001_baseline.sql`)
+### 2.2 Persistence (`crates/adapters/gitvault-store-mysql::jobs`, `schemas/jobs/0001_baseline.sql`)
 
 Tables `job_leases`, `job_attempts`, `reconcile_queue` (new, no legacy equivalent). `MysqlJobState` (`src/leases.rs:30`) claims with `FOR UPDATE SKIP LOCKED` (`:78`) and has `prune` (`:147`); `MysqlReconcileQueue` (`src/reconcile.rs:36`, claim at `:128`). Outbox table itself: `schemas/repositories_pushes/0001_ref_history_and_outbox.sql` and `0002_outbox_envelope.sql` (versioned JSON envelope).
 

@@ -47,10 +47,8 @@ Domain logic ported from legacy packages, each with ports and in-memory adapters
 ### `crates/adapters`
 
 - `gitvault-git`: git CLI adapters. `RefStore`/`RefReader` (CAS via `git update-ref <ref> <new> <old>`), `ScriptHooks` (pre-receive hooks), `objects` (commit/tree/blob/tag reads), `compare` (ahead/behind, diffs), `merge` (merge/squash/rebase via `merge-tree`). Tests use real bare repositories.
-- `gitvault-store-mysql`: `Transactional` (ref history + outbox) and `MysqlProtectionStore`.
-- `gitvault-store-mysql-accounts`: `AbilityStore` and `OrgStore` over the legacy accounts and abilities tables.
-- `gitvault-store-mysql-jobs`: `schemas/jobs` (partition leases with `SELECT ... FOR UPDATE SKIP LOCKED`, attempt counts, the durable reconcile queue) and the reconciler's `ref_history` lookup.
-- MySQL integration tests are `#[ignore]`d and need `GITVAULT_TEST_MYSQL_URL` pointing at a disposable MySQL 8 database. They have **not been run yet**.
+- `gitvault-store-mysql`: every MySQL adapter, in one crate with one module per domain, each behind a default-on cargo feature: `accounts` (users, organizations, abilities), `checks`, `credentials` (tokens, apps, installations), `issues` (issues, timeline), `jobs` (partition leases with `SELECT ... FOR UPDATE SKIP LOCKED`, attempt counts, the durable reconcile queue, the reconciler's `ref_history` lookup), `notify`, `pulls`, `repos` and `webhooks`. The crate root holds `map_error`, `MysqlTransactional` (ref history + outbox), `MysqlProtectionStore` (the push rule engine's reader) and `protection_rows` (whole classic protections for the API). The integration tests are in `tests/`, one file per domain. See `docs/parity/persistence.md`.
+- MySQL integration tests are `#[ignore]`d and need `GITVAULT_TEST_MYSQL_URL` pointing at a disposable MySQL 8 database. Run them with `cargo test -p gitvault-store-mysql -- --ignored --test-threads=1`.
 
 ### `crates/api`
 
