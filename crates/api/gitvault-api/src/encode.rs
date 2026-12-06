@@ -1,9 +1,12 @@
 //! Byte-exact encodings the legacy API exposes to clients.
 
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use base64::Engine;
 
 use gitvault_core::ids::RepoId;
+
+#[cfg(test)]
+use crate::shared::node_id::{msgpack_str, msgpack_uint};
+#[cfg(test)]
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 
 /// `Api::LegacyEncode.encode` (`app/api/legacy_encode.rb`): percent-encode every
 /// byte outside Ruby's `URI::UNSAFE` safe set, with upper-case hex. `/` is safe,
@@ -59,69 +62,7 @@ pub fn legacy_encode(s: &str) -> String {
 /// which stays UTF-8 for ASCII names and becomes binary for non-ASCII bytes.
 /// The non-ASCII case is inferred from the code, not observed.
 pub fn ref_node_id(repo: RepoId, qualified_name: &str) -> String {
-    let mut buf = Vec::with_capacity(qualified_name.len() + 16);
-    buf.push(0x93); // fixarray, 3 elements
-    msgpack_uint(&mut buf, 0);
-    msgpack_uint(&mut buf, repo.get());
-    let bytes = qualified_name.as_bytes();
-    if qualified_name.is_ascii() {
-        msgpack_str(&mut buf, bytes);
-    } else {
-        msgpack_bin(&mut buf, bytes);
-    }
-    format!("REF_{}", URL_SAFE_NO_PAD.encode(buf))
-}
-
-fn msgpack_uint(buf: &mut Vec<u8>, n: u64) {
-    match n {
-        0..=0x7f => buf.push(n as u8),
-        0x80..=0xff => buf.extend_from_slice(&[0xcc, n as u8]),
-        0x100..=0xffff => {
-            buf.push(0xcd);
-            buf.extend_from_slice(&(n as u16).to_be_bytes());
-        }
-        0x1_0000..=0xffff_ffff => {
-            buf.push(0xce);
-            buf.extend_from_slice(&(n as u32).to_be_bytes());
-        }
-        _ => {
-            buf.push(0xcf);
-            buf.extend_from_slice(&n.to_be_bytes());
-        }
-    }
-}
-
-fn msgpack_str(buf: &mut Vec<u8>, s: &[u8]) {
-    let len = s.len();
-    match len {
-        0..=31 => buf.push(0xa0 | len as u8),
-        32..=0xff => buf.extend_from_slice(&[0xd9, len as u8]),
-        0x100..=0xffff => {
-            buf.push(0xda);
-            buf.extend_from_slice(&(len as u16).to_be_bytes());
-        }
-        _ => {
-            buf.push(0xdb);
-            buf.extend_from_slice(&(len as u32).to_be_bytes());
-        }
-    }
-    buf.extend_from_slice(s);
-}
-
-fn msgpack_bin(buf: &mut Vec<u8>, s: &[u8]) {
-    let len = s.len();
-    match len {
-        0..=0xff => buf.extend_from_slice(&[0xc4, len as u8]),
-        0x100..=0xffff => {
-            buf.push(0xc5);
-            buf.extend_from_slice(&(len as u16).to_be_bytes());
-        }
-        _ => {
-            buf.push(0xc6);
-            buf.extend_from_slice(&(len as u32).to_be_bytes());
-        }
-    }
-    buf.extend_from_slice(s);
+    crate::shared::node_id::ref_node_id(repo, qualified_name)
 }
 
 #[cfg(test)]

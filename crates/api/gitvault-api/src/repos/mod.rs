@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::Response;
 use axum::routing::get;
 use axum::Router;
@@ -24,12 +24,12 @@ use serde::Serialize;
 use serde_json::Value;
 
 use gitvault_authz::{AbilityStore, CustomRole, OrgRole, RepoFacts, RepoRole, RoleRef, StoreError};
-use gitvault_core::auth::{AuthError, Authenticator, Principal};
+use gitvault_core::auth::{Authenticator, Principal};
 use gitvault_core::RepoId;
 use gitvault_repos::store::{AccountLookup, RepoStore};
 use gitvault_repos::FieldError;
 
-pub use body::node_id;
+pub use crate::shared::node_id::node_id;
 
 /// Deployment settings for repository bodies.
 #[derive(Clone, Debug)]
@@ -153,6 +153,17 @@ impl RError {
     }
 }
 
+impl From<crate::response::ApiError> for RError {
+    fn from(e: crate::response::ApiError) -> Self {
+        Self {
+            status: e.status.as_u16(),
+            message: Some(e.message),
+            errors: None,
+            doc: e.documentation_path.map(str::to_owned),
+        }
+    }
+}
+
 type Result<T> = std::result::Result<T, RError>;
 
 /// `Api::Serializer.validation_errors` (app/api/serializer.rb:250-286) for
@@ -198,27 +209,12 @@ async fn respond(cfg: &ReposConfig, work: impl Future<Output = Result<Response>>
 
 // ------------------------------------------------------------- helpers
 
-/// `Authorization: token <t>` or `Bearer <t>`; bad credentials are a 401
-/// before any handler code (same as the ref endpoints).
-fn authenticate<B: ReposBackend>(b: &B, headers: &HeaderMap) -> Result<Principal> {
-    let bad = || RError::new(401, "Bad credentials");
-    let credential = match headers.get(header::AUTHORIZATION) {
-        None => None,
-        Some(v) => {
-            let v = v.to_str().map_err(|_| bad())?;
-            let (scheme, token) = v.split_once(' ').ok_or_else(bad)?;
-            if !scheme.eq_ignore_ascii_case("token") && !scheme.eq_ignore_ascii_case("bearer") {
-                return Err(bad());
-            }
-            Some(token.trim().to_owned())
-        }
-    };
-    b.authn()
-        .authenticate(credential.as_deref())
-        .map_err(|e| match e {
-            AuthError::BadCredentials => bad(),
-            AuthError::Unavailable => RError::status(503),
-        })
+pub(crate) use crate::shared::request::Authed;
+
+/// The caller; bad credentials are a 401 before any handler code (same as the
+/// ref endpoints).
+fn authenticate<B: ReposBackend>(b: &B, auth: &Authed, headers: &HeaderMap) -> Result<Principal> {
+    Ok(crate::shared::request::principal(auth, b.authn(), headers)?)
 }
 
 /// An `AbilityStore` that answers `repo()` for one repository from its row and
@@ -290,25 +286,22 @@ pub(crate) fn access<B: ReposBackend>(
 ) -> Access {
     let overlay = Overlay { inner: b.abilities(), id: repo.id, facts: repo.authz_facts() };
     let public_read = repo.visibility.is_public().then_some(RepoRole::Read);
-    match principal {
-        Principal::Anonymous => Access { role: public_read, logged_in: false },
-        // Credentials do not narrow here yet (this module is not mounted).
-        Principal::Actor { id, .. } => {
-            let eff = gitvault_authz::effective_permission(&overlay, *id, repo.id)
+    // Credentials do not narrow here yet. An installation's bot has no
+    // grants of its own, so it reads public repositories only.
+    match principal.actor_id() {
+        None => Access { role: public_read, logged_in: false },
+        Some(id) => {
+            let eff = gitvault_authz::effective_permission(&overlay, id, repo.id)
                 .map(|e| e.role)
                 .unwrap_or(None);
             Access { role: eff.max(public_read), logged_in: true }
         }
-        // App installations are not modelled in this module: public read only.
-        Principal::Installation { .. } => Access { role: public_read, logged_in: true },
     }
 }
 
 pub(crate) fn org_role<B: ReposBackend>(b: &B, principal: &Principal, org: u64) -> Option<OrgRole> {
-    match principal {
-        Principal::Actor { id, .. } => b.abilities().org_role(*id, org).ok().flatten(),
-        Principal::Anonymous | Principal::Installation { .. } => None,
-    }
+    let id = principal.actor_id()?;
+    b.abilities().org_role(id, org).ok().flatten()
 }
 
 /// `receive_json` (app/api/app/input_dependency.rb:161-179). With

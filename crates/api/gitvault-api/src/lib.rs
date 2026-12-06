@@ -5,6 +5,7 @@
 //! rewrites `/repos/{owner}/{repo}` to these (`lib/api_routes/ast_endpoint.rb`);
 //! that rewrite is not part of this crate yet.
 
+pub mod app;
 pub mod auth;
 pub mod branches;
 pub mod encode;
@@ -15,6 +16,7 @@ mod extract_ref;
 pub mod platform;
 mod refs;
 pub mod response;
+pub mod shared;
 
 use std::sync::Arc;
 
@@ -169,4 +171,11 @@ pub fn router<B: Backend>(backend: Arc<B>) -> Router {
             get(extract_ref::extract_ref::<B>),
         )
         .with_state(backend)
+        .layer(axum::middleware::map_response(accepted_repo_scope))
+}
+
+/// `@accepted_scopes = [:repo]` (`git_refs.rb:7`), for every ref endpoint.
+async fn accepted_repo_scope(mut res: axum::response::Response) -> axum::response::Response {
+    res.extensions_mut().insert(auth::AcceptedScopes(vec!["repo"]));
+    res
 }

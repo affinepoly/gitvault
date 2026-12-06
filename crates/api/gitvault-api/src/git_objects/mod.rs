@@ -35,11 +35,7 @@ pub trait ObjectsBackend: Backend {
     /// `GitVault.url`, the web host used in `html_url`. Defaults to the API
     /// base with a leading `api.` host label removed.
     fn web_base(&self) -> String {
-        let api = &self.config().api_base;
-        match api.split_once("://") {
-            Some((scheme, rest)) => format!("{scheme}://{}", rest.strip_prefix("api.").unwrap_or(rest)),
-            None => api.clone(),
-        }
+        crate::shared::web_base_from_api(&self.config().api_base)
     }
 
     /// Prefix of `download_url`. Legacy uses the raw host when configured,

@@ -6,17 +6,17 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use serde::Serialize;
 
-use gitvault_core::auth::{Action, Authenticator, Authorizer, Decision, Principal};
+use gitvault_core::auth::Action;
 use gitvault_core::extract::{extract, ExtractError, RefLookup};
-use gitvault_core::ids::RepoId;
-use gitvault_core::ports::{RefEntry, RefReader, RepoDirectory, RepoInfo};
+use gitvault_core::ports::{RefEntry, RefReader};
 use gitvault_core::refs::{ObjectType, Oid};
 
 use crate::response::{json_response, ApiError};
+use crate::shared::request::{self, Authed};
 use crate::Backend;
 
 type Result<T> = std::result::Result<T, ApiError>;
@@ -32,19 +32,20 @@ struct ExtractBody {
 pub async fn extract_ref<B: Backend>(
     State(b): State<Arc<B>>,
     Path((id, splat)): Path<(String, String)>,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.config().clone();
-    match run(&*b, &id, &splat, &headers).await {
+    match run(&*b, &id, &splat, &auth, &headers).await {
         Ok(res) => res,
         Err(e) => e.render(&cfg),
     }
 }
 
-async fn run<B: Backend>(b: &B, id: &str, splat: &str, headers: &HeaderMap) -> Result<Response> {
+async fn run<B: Backend>(b: &B, id: &str, splat: &str, auth: &Authed, headers: &HeaderMap) -> Result<Response> {
     // control_access :extract_ref is a read; ensure_repo_content! is a 409.
-    let principal = authenticate(b, headers)?;
-    let repo = repo_for(b, &principal, id).await?;
+    let principal = request::principal(auth, b.authn(), headers)?;
+    let repo = request::repo_for(b, &principal, id, Action::ReadRefs).await?;
     let all = b.refs().list_refs(repo.id, "").await.map_err(|e| ApiError::from_service(&e.into()))?;
     if all.is_empty() {
         return Err(ApiError::new(409, "Git Repository is empty."));
@@ -115,31 +116,4 @@ impl RefLookup for Snapshot<'_> {
     fn ref_exists(&self, qualified: &str) -> bool {
         self.entry(qualified).is_some()
     }
-}
-
-// Minimal copies of the private helpers in refs.rs.
-
-fn authenticate<B: Backend>(b: &B, headers: &HeaderMap) -> Result<Principal> {
-    let bad = || ApiError::new(401, "Bad credentials");
-    let credential = match headers.get(header::AUTHORIZATION) {
-        None => None,
-        Some(v) => {
-            let v = v.to_str().map_err(|_| bad())?;
-            let (scheme, token) = v.split_once(' ').ok_or_else(bad)?;
-            if !scheme.eq_ignore_ascii_case("token") && !scheme.eq_ignore_ascii_case("bearer") {
-                return Err(bad());
-            }
-            Some(token.trim().to_owned())
-        }
-    };
-    b.authn().authenticate(credential.as_deref()).map_err(|e| ApiError::from_auth(&e))
-}
-
-async fn repo_for<B: Backend>(b: &B, principal: &Principal, id: &str) -> Result<RepoInfo> {
-    let repo_id = id.parse::<u64>().ok().and_then(RepoId::new).ok_or_else(ApiError::not_found)?;
-    let repo = b.directory().get(repo_id).await.ok_or_else(ApiError::not_found)?;
-    if b.authz().decide(principal, Action::ReadRefs, repo_id) == Decision::Deny {
-        return Err(ApiError::not_found());
-    }
-    Ok(repo)
 }

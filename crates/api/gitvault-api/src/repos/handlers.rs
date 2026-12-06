@@ -20,7 +20,7 @@ use gitvault_repos::FieldError;
 use super::body::{full_repository_hash, repository_hash, repository_with_custom_properties_hash, HashOptions};
 use super::{
     access, authenticate, coerce_string, link_header, org_role, page_params, parse_bool, parse_json,
-    respond, truthy, validation_errors, Access, RError, ReposBackend, ReposConfig, Result,
+    respond, truthy, validation_errors, Access, Authed, RError, ReposBackend, ReposConfig, Result,
 };
 use crate::response::json_response;
 
@@ -77,11 +77,12 @@ fn with_status(mut r: Response, s: StatusCode) -> Response {
 pub async fn get<B: ReposBackend>(
     State(b): State<Arc<B>>,
     Path(id): Path<String>,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.repos_config().clone();
     respond(&cfg, async {
-        let principal = authenticate(&*b, &headers)?;
+        let principal = authenticate(&*b, &auth, &headers)?;
         let repo = find_repo(&*b, &id).await?;
         let acc = access(&*b, &principal, &repo);
         if !acc.can_read() {
@@ -98,12 +99,13 @@ pub async fn get<B: ReposBackend>(
 pub async fn delete<B: ReposBackend>(
     State(b): State<Arc<B>>,
     Path(id): Path<String>,
+    auth: Authed,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
     let cfg = b.repos_config().clone();
     respond(&cfg, async {
-        let principal = authenticate(&*b, &headers)?;
+        let principal = authenticate(&*b, &auth, &headers)?;
         // receive_with_schema("repository", "delete", skip_validation: true)
         parse_json(&body, false)?;
         let repo = find_repo(&*b, &id).await?;
@@ -171,14 +173,15 @@ fn invalid(errs: &[FieldError]) -> RError {
 /// repos/create-for-authenticated-user: `POST /user/repos` (repositories.rb:442-546).
 pub async fn create_for_user<B: ReposBackend>(
     State(b): State<Arc<B>>,
+    auth: Authed,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
     let cfg = b.repos_config().clone();
     respond(&cfg, async {
-        let principal = authenticate(&*b, &headers)?;
+        let principal = authenticate(&*b, &auth, &headers)?;
         // control_access :create_repo, challenge: true
-        let Principal::Actor { id: actor, .. } = principal else {
+        let Some(actor) = principal.actor_id() else {
             return Err(RError::status(401));
         };
         let owner = b.accounts().by_id(actor).ok_or_else(RError::not_found)?;
@@ -211,12 +214,13 @@ fn find_org<B: ReposBackend>(b: &B, login: &str) -> Result<Account> {
 pub async fn create_in_org<B: ReposBackend>(
     State(b): State<Arc<B>>,
     Path(org): Path<String>,
+    auth: Authed,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
     let cfg = b.repos_config().clone();
     respond(&cfg, async {
-        let principal = authenticate(&*b, &headers)?;
+        let principal = authenticate(&*b, &auth, &headers)?;
         let org = find_org(&*b, &org)?;
         // control_access :create_repo_for_org (org_repo_creator), challenge: true,
         // with set_forbidden_message.
@@ -328,11 +332,12 @@ pub async fn list_for_user<B: ReposBackend>(
     State(b): State<Arc<B>>,
     Path(login): Path<String>,
     RawQuery(raw): RawQuery,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.repos_config().clone();
     respond(&cfg, async {
-        let principal = authenticate(&*b, &headers)?;
+        let principal = authenticate(&*b, &auth, &headers)?;
         let user = b.accounts().by_login(&login).ok_or_else(RError::not_found)?;
         let (q, ordered) = query_map(&raw);
         let ty = q.get("type").map_or("owner", String::as_str).to_ascii_lowercase();
@@ -370,11 +375,12 @@ pub async fn list_for_org<B: ReposBackend>(
     State(b): State<Arc<B>>,
     Path(login): Path<String>,
     RawQuery(raw): RawQuery,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.repos_config().clone();
     respond(&cfg, async {
-        let principal = authenticate(&*b, &headers)?;
+        let principal = authenticate(&*b, &auth, &headers)?;
         let org = find_org(&*b, &login)?;
         let (q, ordered) = query_map(&raw);
         let ty = q.get("type").map_or("all", String::as_str).to_ascii_lowercase();
@@ -460,12 +466,13 @@ fn default_branch_error(message: String) -> RError {
 pub async fn update<B: ReposBackend>(
     State(b): State<Arc<B>>,
     Path(id): Path<String>,
+    auth: Authed,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
     let cfg = b.repos_config().clone();
     respond(&cfg, async {
-        let principal = authenticate(&*b, &headers)?;
+        let principal = authenticate(&*b, &auth, &headers)?;
         // data = receive(Hash)
         let mut data = parse_json(&body, true)?;
         // control_access :edit_repo (repo_administration_writer): 404 when denied.

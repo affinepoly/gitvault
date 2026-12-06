@@ -14,15 +14,16 @@ use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::Value;
 
-use gitvault_core::auth::{Action, Authenticator, Authorizer, Decision, Principal};
+use gitvault_core::auth::{Action, Principal};
 use gitvault_core::error::{GitError, Rejection, ServiceError};
 use gitvault_core::ids::RepoId;
-use gitvault_core::ports::{RefEntry, RefReader, RepoDirectory, RepoInfo};
+use gitvault_core::ports::{RefEntry, RefReader, RepoInfo};
 use gitvault_core::protection::AUTHORIZATION_DOCS_PLACEHOLDER;
 use gitvault_core::refs::{ObjectType, Oid, RefName, UpdateRef};
 use gitvault_core::service::{write_name_guard, UpdateRefService};
 
 use crate::response::{json_response, ref_body, with_poll_interval, ApiError, RefBody};
+use crate::shared::request::{self, Authed};
 use crate::Backend;
 
 type Result<T> = std::result::Result<T, ApiError>;
@@ -40,11 +41,12 @@ const MAX_PER_PAGE: usize = 100;
 pub async fn get_all<B: Backend>(
     State(b): State<Arc<B>>,
     Path((id, splat)): Path<(String, String)>,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let (_, repo) = authorize_repo(&*b, &headers, &id, Action::ReadRefs).await?;
+        let (_, repo) = authorize_repo(&*b, &auth, &headers, &id, Action::ReadRefs).await?;
         let all = ensure_repo_content(&*b, &repo).await?;
         let name = name_from_splat(&splat);
         if let Some(exact) = all.iter().find(|r| r.name.as_str() == name) {
@@ -70,11 +72,12 @@ pub async fn get_all<B: Backend>(
 pub async fn get_one<B: Backend>(
     State(b): State<Arc<B>>,
     Path((id, splat)): Path<(String, String)>,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let (_, repo) = authorize_repo(&*b, &headers, &id, Action::ReadRefs).await?;
+        let (_, repo) = authorize_repo(&*b, &auth, &headers, &id, Action::ReadRefs).await?;
         let all = ensure_repo_content(&*b, &repo).await?;
         let name = name_from_splat(&splat);
         let entry = all
@@ -94,29 +97,32 @@ pub async fn get_one<B: Backend>(
 pub async fn matching<B: Backend>(
     State(b): State<Arc<B>>,
     Path((id, splat)): Path<(String, String)>,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
-    matching_impl(b, id, name_from_splat(&splat), headers).await
+    matching_impl(b, id, name_from_splat(&splat), auth, headers).await
 }
 
 /// `matching-refs/` with an empty name: the legacy name is `refs/`.
 pub async fn matching_all<B: Backend>(
     State(b): State<Arc<B>>,
     Path(id): Path<String>,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
-    matching_impl(b, id, "refs/".to_owned(), headers).await
+    matching_impl(b, id, "refs/".to_owned(), auth, headers).await
 }
 
 async fn matching_impl<B: Backend>(
     b: Arc<B>,
     id: String,
     name: String,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let (_, repo) = authorize_repo(&*b, &headers, &id, Action::ReadRefs).await?;
+        let (_, repo) = authorize_repo(&*b, &auth, &headers, &id, Action::ReadRefs).await?;
         let all = ensure_repo_content(&*b, &repo).await?;
         let subset = bodies(
             &cfg,
@@ -134,11 +140,12 @@ pub async fn list_all<B: Backend>(
     State(b): State<Arc<B>>,
     Path(id): Path<String>,
     Query(query): Query<HashMap<String, String>>,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let (_, repo) = authorize_repo(&*b, &headers, &id, Action::ReadRefs)
+        let (_, repo) = authorize_repo(&*b, &auth, &headers, &id, Action::ReadRefs)
             .await
             .map_err(|e| with_doc(e, "/rest/reference/git#get-all-references"))?;
         let all = ensure_repo_content(&*b, &repo)
@@ -172,13 +179,14 @@ pub async fn list_all<B: Backend>(
 pub async fn create<B: Backend>(
     State(b): State<Arc<B>>,
     Path(id): Path<String>,
+    auth: Authed,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
         // Authentication runs before any handler code in the legacy app.
-        let principal = authenticate(&*b, &headers)?;
+        let principal = authenticate(&*b, &auth, &headers)?;
         // receive_with_schema("git-ref", "create-legacy"), then sha_param!.
         let data = parse_json(&body)?;
         let name = required_string(&data, "ref")?;
@@ -252,12 +260,13 @@ pub async fn create<B: Backend>(
 pub async fn update<B: Backend>(
     State(b): State<Arc<B>>,
     Path((id, splat)): Path<(String, String)>,
+    auth: Authed,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let principal = authenticate(&*b, &headers)?;
+        let principal = authenticate(&*b, &auth, &headers)?;
         let name = name_from_splat(&splat);
         // receive_with_schema("git-ref", "update-legacy"), then sha_param!.
         let data = parse_json(&body)?;
@@ -331,11 +340,12 @@ pub async fn update<B: Backend>(
 pub async fn delete<B: Backend>(
     State(b): State<Arc<B>>,
     Path((id, splat)): Path<(String, String)>,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let principal = authenticate(&*b, &headers)?;
+        let principal = authenticate(&*b, &auth, &headers)?;
         // The legacy body is read with validation skipped, so it is ignored here.
         let repo = repo_for(&*b, &principal, &id, Action::WriteRef).await?;
         let all = ensure_repo_content(&*b, &repo).await?;
@@ -444,60 +454,27 @@ fn service<B: Backend>(
     }
 }
 
-/// `Authorization: token <t>` or `Authorization: Bearer <t>`.
-fn authenticate<B: Backend>(b: &B, headers: &HeaderMap) -> Result<Principal> {
-    let bad = || ApiError::new(401, "Bad credentials");
-    let credential = match headers.get(header::AUTHORIZATION) {
-        None => None,
-        Some(v) => {
-            let v = v.to_str().map_err(|_| bad())?;
-            let (scheme, token) = v.split_once(' ').ok_or_else(bad)?;
-            if !scheme.eq_ignore_ascii_case("token") && !scheme.eq_ignore_ascii_case("bearer") {
-                return Err(bad());
-            }
-            Some(token.trim().to_owned())
-        }
-    };
-    b.authn()
-        .authenticate(credential.as_deref())
-        .map_err(|e| ApiError::from_auth(&e))
+fn authenticate<B: Backend>(b: &B, auth: &Authed, headers: &HeaderMap) -> Result<Principal> {
+    request::principal(auth, b.authn(), headers)
 }
 
-/// Finds the repository and checks access. A repository the caller cannot read
-/// is a 404, the same as one that does not exist (fundamental 07, decision 9).
 async fn repo_for<B: Backend>(
     b: &B,
     principal: &Principal,
     id: &str,
     action: Action,
 ) -> Result<RepoInfo> {
-    let repo_id = id
-        .parse::<u64>()
-        .ok()
-        .and_then(RepoId::new)
-        .ok_or_else(ApiError::not_found)?;
-    let repo = b
-        .directory()
-        .get(repo_id)
-        .await
-        .ok_or_else(ApiError::not_found)?;
-    if b.authz().decide(principal, Action::ReadRefs, repo_id) == Decision::Deny {
-        return Err(ApiError::not_found());
-    }
-    if action != Action::ReadRefs && b.authz().decide(principal, action, repo_id) == Decision::Deny
-    {
-        return Err(ApiError::not_found());
-    }
-    Ok(repo)
+    request::repo_for(b, principal, id, action).await
 }
 
 async fn authorize_repo<B: Backend>(
     b: &B,
+    auth: &Authed,
     headers: &HeaderMap,
     id: &str,
     action: Action,
 ) -> Result<(Principal, RepoInfo)> {
-    let principal = authenticate(b, headers)?;
+    let principal = authenticate(b, auth, headers)?;
     let repo = repo_for(b, &principal, id, action).await?;
     Ok((principal, repo))
 }

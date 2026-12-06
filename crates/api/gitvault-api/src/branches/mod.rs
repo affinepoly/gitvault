@@ -35,9 +35,10 @@ use gitvault_git::compare::{CompareReader, DEFAULT_MAX_FILES};
 
 use crate::platform::pagination::{LinkCollection, Paginator};
 use crate::response::{json_response, ApiError};
+use crate::shared::routes;
 use crate::{Backend, Deps};
 
-use common::{authenticate, control_access, find_repo, internal, respond, with_doc, Result};
+use common::{authenticate, control_access, Authed, find_repo, internal, respond, with_doc, Result};
 use serial::Urls;
 
 /// What the branch and compare endpoints need beyond `Backend`.
@@ -119,11 +120,12 @@ pub async fn list<B: BranchesBackend>(
     Path(id): Path<String>,
     Query(query): Query<HashMap<String, String>>,
     RawQuery(raw): RawQuery,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let principal = authenticate(&*b, &headers)?;
+        let principal = authenticate(&*b, &auth, &headers)?;
         let repo = find_repo(&*b, &id).await?;
         control_access(&*b, &principal, &repo, Action::ReadRefs)?;
 
@@ -177,11 +179,17 @@ pub async fn list<B: BranchesBackend>(
 pub async fn get_branch<B: BranchesBackend>(
     State(b): State<Arc<B>>,
     Path((id, name)): Path<(String, String)>,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let principal = authenticate(&*b, &headers)?;
+        // `branches/*/protection...` and `branches/*/push_control` are other
+        // endpoints (shared::routes).
+        if routes::claimed(&name, routes::BRANCH_SUFFIXES) {
+            return Err(ApiError::not_found());
+        }
+        let principal = authenticate(&*b, &auth, &headers)?;
         let repo = find_repo(&*b, &id).await?;
         control_access(&*b, &principal, &repo, Action::ReadRefs)?;
 
@@ -213,11 +221,12 @@ pub async fn compare<B: BranchesBackend>(
     Path((id, basehead)): Path<(String, String)>,
     Query(query): Query<HashMap<String, String>>,
     RawQuery(raw): RawQuery,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let principal = authenticate(&*b, &headers)?;
+        let principal = authenticate(&*b, &auth, &headers)?;
         let repo = find_repo(&*b, &id).await?;
         control_access(&*b, &principal, &repo, Action::ReadRefs)?;
 

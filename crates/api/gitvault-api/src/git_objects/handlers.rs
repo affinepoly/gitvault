@@ -8,16 +8,18 @@ use axum::http::{header, HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
-use gitvault_core::auth::{Action, Authenticator, Authorizer, Decision, Principal};
+use gitvault_core::auth::Action;
 use gitvault_core::error::GitError;
 use gitvault_core::ids::RepoId;
-use gitvault_core::ports::{RefReader, RepoDirectory, RepoInfo};
+use gitvault_core::ports::{RefReader, RepoInfo};
 use gitvault_core::refs::{ObjectType, Oid};
 use gitvault_git::objects::{normalize_path, Commit, LogQuery, Lookup, ObjectReader, TreeEntry};
 
 use super::serial::{self, ContentCtx, Urls, RAW_OBJECT_ONLY_BLOB_SIZE};
 use super::ObjectsBackend;
-use crate::response::json_response;
+use crate::response::{json_response, ApiError};
+use crate::shared::request::{self, Authed};
+use crate::shared::routes;
 use crate::ApiConfig;
 
 /// Legacy `Api::GitBlobs::MAX_BLOB_SIZE` and `Api::RepositoryContents::MAX_BLOB_SIZE`.
@@ -90,6 +92,12 @@ impl Fail {
     }
 }
 
+impl From<ApiError> for Fail {
+    fn from(e: ApiError) -> Self {
+        Self { status: e.status.as_u16(), message: e.message, errors: None, doc: e.documentation_path }
+    }
+}
+
 impl From<GitError> for Fail {
     fn from(e: GitError) -> Self {
         Fail::git(e)
@@ -107,37 +115,13 @@ async fn respond(cfg: &ApiConfig, work: impl std::future::Future<Output = Result
 
 // ---------------------------------------------------------------- shared steps
 
-/// Same rules as `refs.rs`: `Authorization: token|Bearer <t>`.
-fn authenticate<B: ObjectsBackend>(b: &B, headers: &HeaderMap) -> Result<Principal> {
-    let bad = || Fail::new(401, "Bad credentials");
-    let credential = match headers.get(header::AUTHORIZATION) {
-        None => None,
-        Some(v) => {
-            let v = v.to_str().map_err(|_| bad())?;
-            let (scheme, token) = v.split_once(' ').ok_or_else(bad)?;
-            if !scheme.eq_ignore_ascii_case("token") && !scheme.eq_ignore_ascii_case("bearer") {
-                return Err(bad());
-            }
-            Some(token.trim().to_owned())
-        }
-    };
-    b.authn().authenticate(credential.as_deref()).map_err(|e| match e {
-        gitvault_core::auth::AuthError::BadCredentials => bad(),
-        gitvault_core::auth::AuthError::Unavailable => Fail::status(503),
-    })
-}
-
-/// `find_repo!` + `control_access`. The legacy read actions (`get_commit`,
-/// `get_tree`, `get_blob`, `get_tag`, `list_commits`, `get_contents`) map to
-/// `Action::ReadRefs` until the core has finer actions. Hidden is 404.
-async fn repo<B: ObjectsBackend>(b: &B, headers: &HeaderMap, id: &str) -> Result<RepoInfo> {
-    let principal = authenticate(b, headers)?;
-    let repo_id = id.parse::<u64>().ok().and_then(RepoId::new).ok_or_else(Fail::not_found)?;
-    let repo = b.directory().get(repo_id).await.ok_or_else(Fail::not_found)?;
-    if b.authz().decide(&principal, Action::ReadRefs, repo_id) == Decision::Deny {
-        return Err(Fail::not_found());
-    }
-    Ok(repo)
+/// The caller, then `find_repo!` + `control_access`. The legacy read actions
+/// (`get_commit`, `get_tree`, `get_blob`, `get_tag`, `list_commits`,
+/// `get_contents`) map to `Action::ReadRefs` until the core has finer actions.
+/// Hidden is 404.
+async fn repo<B: ObjectsBackend>(b: &B, auth: &Authed, headers: &HeaderMap, id: &str) -> Result<RepoInfo> {
+    let principal = request::principal(auth, b.authn(), headers)?;
+    Ok(request::repo_for(b, &principal, id, Action::ReadRefs).await?)
 }
 
 /// `ensure_repo_content!`.
@@ -243,11 +227,12 @@ async fn peel<B: ObjectsBackend>(b: &B, repo: RepoId, mut oid: Oid) -> Result<Op
 pub async fn git_commit<B: ObjectsBackend>(
     State(b): State<Arc<B>>,
     Path((id, commit_id)): Path<(String, String)>,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let repo = repo(&*b, &headers, &id).await?;
+        let repo = repo(&*b, &auth, &headers, &id).await?;
         ensure_content(&*b, &repo).await?;
         // InvalidObjectId, ObjectMissing and InvalidObject are all 404.
         let oid = Oid::new(&commit_id).ok_or_else(Fail::not_found)?;
@@ -262,11 +247,12 @@ pub async fn git_tree<B: ObjectsBackend>(
     State(b): State<Arc<B>>,
     Path((id, tree_ref)): Path<(String, String)>,
     Query(query): Query<HashMap<String, String>>,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let repo = repo(&*b, &headers, &id).await?;
+        let repo = repo(&*b, &auth, &headers, &id).await?;
         ensure_content(&*b, &repo).await?;
         let sha = b.objects().resolve(repo.id, &tree_ref).await?.ok_or_else(Fail::not_found)?;
         // Any value, even empty, turns recursion on (`if params[:recursive]`).
@@ -293,11 +279,12 @@ pub async fn git_tree<B: ObjectsBackend>(
 pub async fn git_blob<B: ObjectsBackend>(
     State(b): State<Arc<B>>,
     Path((id, sha)): Path<(String, String)>,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let repo = repo(&*b, &headers, &id).await?;
+        let repo = repo(&*b, &auth, &headers, &id).await?;
         ensure_content(&*b, &repo).await?;
         // sha_param!(:sha)
         let oid = Oid::new(&sha).filter(|_| sha.len() == 40).ok_or_else(|| Fail::new(422, SHA_MESSAGE))?;
@@ -336,11 +323,12 @@ fn raw_content_type(data: &[u8]) -> &'static str {
 pub async fn git_tag<B: ObjectsBackend>(
     State(b): State<Arc<B>>,
     Path((id, tag_id)): Path<(String, String)>,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let repo = repo(&*b, &headers, &id).await?;
+        let repo = repo(&*b, &auth, &headers, &id).await?;
         ensure_content(&*b, &repo).await?;
         let oid = Oid::new(&tag_id).ok_or_else(Fail::not_found)?;
         let tag = b.objects().read_tag(repo.id, &oid).await?.found().ok_or_else(Fail::not_found)?;
@@ -356,11 +344,12 @@ pub async fn list_commits<B: ObjectsBackend>(
     State(b): State<Arc<B>>,
     Path(id): Path<String>,
     Query(query): Query<HashMap<String, String>>,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let repo = repo(&*b, &headers, &id).await?;
+        let repo = repo(&*b, &auth, &headers, &id).await?;
         ensure_content(&*b, &repo).await?;
         let mut q = LogQuery {
             path: query.get("path").cloned(),
@@ -428,11 +417,16 @@ pub async fn get_commit<B: ObjectsBackend>(
     State(b): State<Arc<B>>,
     Path((id, commit_ref)): Path<(String, String)>,
     Query(query): Query<HashMap<String, String>>,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let repo = repo(&*b, &headers, &id).await?;
+        // `commits/*/pulls` and friends are other endpoints (shared::routes).
+        if routes::claimed(&commit_ref, routes::COMMIT_SUFFIXES) {
+            return Err(Fail::not_found());
+        }
+        let repo = repo(&*b, &auth, &headers, &id).await?;
         ensure_content(&*b, &repo).await?;
         let commit = find_commit(&*b, repo.id, &commit_ref).await?;
         let media = media_params(&headers);
@@ -482,9 +476,10 @@ pub async fn contents_root<B: ObjectsBackend>(
     Path(id): Path<String>,
     query: Query<HashMap<String, String>>,
     uri: Uri,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
-    contents_impl(state, id, String::new(), query, uri, headers).await
+    contents_impl(state, id, String::new(), query, uri, auth, headers).await
 }
 
 /// repos/get-content (`app/api/repository_contents.rb:102-110`,
@@ -494,9 +489,10 @@ pub async fn contents<B: ObjectsBackend>(
     Path((id, path)): Path<(String, String)>,
     query: Query<HashMap<String, String>>,
     uri: Uri,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
-    contents_impl(state, id, path, query, uri, headers).await
+    contents_impl(state, id, path, query, uri, auth, headers).await
 }
 
 const CONTENTS_DOC: &str = "/v3/repos/contents/";
@@ -507,11 +503,12 @@ async fn contents_impl<B: ObjectsBackend>(
     path: String,
     Query(query): Query<HashMap<String, String>>,
     uri: Uri,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let repo = repo(&*b, &headers, &id).await?;
+        let repo = repo(&*b, &auth, &headers, &id).await?;
         // A path ending in `/` redirects to the path without it.
         if path.ends_with('/') {
             let p = uri.path();

@@ -1,21 +1,20 @@
-//! Steps shared by the branch, compare and release handlers. They mirror the
-//! private helpers of `refs.rs` (authentication, 404 masking, writability,
-//! the write service) so these modules do not depend on that file.
+//! Steps shared by the branch, compare and release handlers. Authentication
+//! and 404 masking come from `crate::shared::request`; writability and the
+//! write service mirror `refs.rs`.
 
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use base64::Engine;
 use serde::Serialize;
 use serde_json::Value;
 
-use gitvault_core::auth::{Action, Authenticator, Authorizer, Decision, Principal};
+use gitvault_core::auth::Principal;
 use gitvault_core::ids::RepoId;
-use gitvault_core::ports::{RepoDirectory, RepoInfo};
+use gitvault_core::ports::RepoInfo;
 use gitvault_core::service::UpdateRefService;
 
 use crate::encode::legacy_encode;
-use crate::platform::clock::iso_date;
+use crate::shared::node_id::{object_node_id, repo_scoped_node_id};
+use crate::shared::time::xmlschema;
 use crate::response::{json_response, ApiError};
 use crate::{ApiConfig, Backend};
 
@@ -38,57 +37,10 @@ pub(crate) fn with_doc(mut e: ApiError, path: &'static str) -> ApiError {
     e
 }
 
-/// `Authorization: token <t>` or `Authorization: Bearer <t>`.
-pub(crate) fn authenticate<B: Backend>(b: &B, headers: &HeaderMap) -> Result<Principal> {
-    let bad = || ApiError::new(401, "Bad credentials");
-    let credential = match headers.get(header::AUTHORIZATION) {
-        None => None,
-        Some(v) => {
-            let v = v.to_str().map_err(|_| bad())?;
-            let (scheme, token) = v.split_once(' ').ok_or_else(bad)?;
-            if !scheme.eq_ignore_ascii_case("token") && !scheme.eq_ignore_ascii_case("bearer") {
-                return Err(bad());
-            }
-            Some(token.trim().to_owned())
-        }
-    };
-    b.authn()
-        .authenticate(credential.as_deref())
-        .map_err(|e| ApiError::from_auth(&e))
-}
+pub(crate) use crate::shared::request::{allowed, control_access, find_repo, Authed};
 
-/// `find_repo!`: an unknown id is a 404.
-pub(crate) async fn find_repo<B: Backend>(b: &B, id: &str) -> Result<RepoInfo> {
-    let repo_id = id
-        .parse::<u64>()
-        .ok()
-        .and_then(RepoId::new)
-        .ok_or_else(ApiError::not_found)?;
-    b.directory()
-        .get(repo_id)
-        .await
-        .ok_or_else(ApiError::not_found)
-}
-
-pub(crate) fn allowed<B: Backend>(b: &B, p: &Principal, action: Action, repo: RepoId) -> bool {
-    b.authz().decide(p, action, repo) == Decision::Allow
-}
-
-/// `control_access`: a repository the caller cannot read, or a denied
-/// action, is a 404 (fundamental 07, decision 9).
-pub(crate) fn control_access<B: Backend>(
-    b: &B,
-    p: &Principal,
-    repo: &RepoInfo,
-    action: Action,
-) -> Result<()> {
-    if !allowed(b, p, Action::ReadRefs, repo.id) {
-        return Err(ApiError::not_found());
-    }
-    if action != Action::ReadRefs && !allowed(b, p, action, repo.id) {
-        return Err(ApiError::not_found());
-    }
-    Ok(())
+pub(crate) fn authenticate<B: Backend>(b: &B, auth: &Authed, headers: &HeaderMap) -> Result<Principal> {
+    crate::shared::request::principal(auth, b.authn(), headers)
 }
 
 /// `ensure_repo_writable!` (archived, then locked).
@@ -129,62 +81,24 @@ pub(crate) fn repo_path(repo: &RepoInfo) -> String {
 
 /// `GitVault.url`: the API base with a leading `api.` host label removed.
 pub(crate) fn web_base(cfg: &ApiConfig) -> String {
-    let api = &cfg.api_base;
-    match api.split_once("://") {
-        Some((scheme, rest)) => format!("{scheme}://{}", rest.strip_prefix("api.").unwrap_or(rest)),
-        None => api.clone(),
-    }
+    crate::shared::web_base_from_api(&cfg.api_base)
 }
 
-/// `Time#xmlschema` in UTC.
+/// `Time#xmlschema` in UTC. Times before the epoch read as the epoch.
 pub(crate) fn time(secs: i64) -> String {
-    let s = secs.max(0) as u64;
-    let rem = s % 86_400;
-    format!(
-        "{}T{:02}:{:02}:{:02}Z",
-        iso_date(s),
-        rem / 3600,
-        rem % 3600 / 60,
-        rem % 60
-    )
-}
-
-fn msgpack_uint(buf: &mut Vec<u8>, n: u64) {
-    match n {
-        0..=0x7f => buf.push(n as u8),
-        0x80..=0xff => buf.extend_from_slice(&[0xcc, n as u8]),
-        0x100..=0xffff => {
-            buf.push(0xcd);
-            buf.extend_from_slice(&(n as u16).to_be_bytes());
-        }
-        0x1_0000..=0xffff_ffff => {
-            buf.push(0xce);
-            buf.extend_from_slice(&(n as u32).to_be_bytes());
-        }
-        _ => {
-            buf.push(0xcf);
-            buf.extend_from_slice(&n.to_be_bytes());
-        }
-    }
+    xmlschema(secs.max(0))
 }
 
 /// Node id of a commit: template `[0, repo_id, oid]` with prefix `C`
-/// (`app/platform/objects/commit.rb`), encoded as in `encode::ref_node_id`.
+/// (`app/platform/objects/commit.rb`).
 pub(crate) fn commit_node_id(repo: RepoId, oid: &str) -> String {
-    let mut buf = vec![0x93, 0x00];
-    msgpack_uint(&mut buf, repo.get());
-    buf.extend_from_slice(&[0xd9, oid.len() as u8]);
-    buf.extend_from_slice(oid.as_bytes());
-    format!("C_{}", URL_SAFE_NO_PAD.encode(buf))
+    object_node_id("C", repo, oid)
 }
 
 /// Node id of a release: template `[0, repo_id, release_id]` with prefix `RE`
 /// (`app/platform/objects/release.rb:10`).
 pub(crate) fn release_node_id(repo: RepoId, id: u64) -> String {
-    let mut buf = vec![0x93, 0x00];
-    msgpack_uint(&mut buf, repo.get());
-    msgpack_uint(&mut buf, id);
-    format!("RE_{}", URL_SAFE_NO_PAD.encode(buf))
+    repo_scoped_node_id("RE", repo, id)
 }
 
 // ------------------------------------------------------------- request bodies

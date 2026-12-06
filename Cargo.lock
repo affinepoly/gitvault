@@ -520,6 +520,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-server"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "gitvault-api",
+ "gitvault-core",
+ "gitvault-git",
+ "tokio",
+]
+
+[[package]]
 name = "gitvault-store-mysql"
 version = "0.1.0"
 dependencies = [

@@ -41,84 +41,29 @@ impl Urls {
 
 // ------------------------------------------------------------- commits
 
-#[derive(Serialize)]
-pub struct ActorBody {
-    pub name: String,
-    pub email: String,
-    pub date: String,
-}
+pub use crate::shared::commit::{ActorBody, CommitBody, Verification};
+use crate::shared::commit::{commit_body, CommitParts};
 
 fn actor(s: &Signature) -> ActorBody {
     ActorBody { name: s.name.clone(), email: s.email.clone(), date: time(s.time) }
 }
 
-#[derive(Serialize)]
-pub struct ShaUrl {
-    pub sha: String,
-    pub url: String,
-}
-
-/// `verification_hash`. Signatures are not verified yet: a signed commit is
+/// `git_commit_hash`. Signatures are not verified yet: a signed commit is
 /// reported unverified (reason `unknown_key`), and its signature and payload
 /// are not filled in.
-#[derive(Serialize)]
-pub struct Verification {
-    pub verified: bool,
-    pub reason: &'static str,
-    pub signature: Option<String>,
-    pub payload: Option<String>,
-    pub verified_at: Option<String>,
-}
-
-#[derive(Serialize)]
-pub struct InnerCommit {
-    pub author: ActorBody,
-    pub committer: ActorBody,
-    pub message: String,
-    pub tree: ShaUrl,
-    pub url: String,
-    pub comment_count: u64,
-    pub verification: Verification,
-}
-
-#[derive(Serialize)]
-pub struct ParentBody {
-    pub sha: String,
-    pub url: String,
-    pub html_url: String,
-}
-
-/// `git_commit_hash`.
-#[derive(Serialize)]
-pub struct CommitBody {
-    pub sha: String,
-    pub node_id: String,
-    pub commit: InnerCommit,
-    pub url: String,
-    pub html_url: String,
-    pub comments_url: String,
-    /// `user_hash_by_email`: users are not looked up yet, so `null`.
-    pub author: Option<()>,
-    pub committer: Option<()>,
-    pub parents: Vec<ParentBody>,
-}
-
 pub(crate) fn commit(u: &Urls, c: &CommitSummary) -> CommitBody {
     let sha = c.oid.as_str();
-    CommitBody {
-        sha: sha.to_owned(),
-        node_id: commit_node_id(u.repo, sha),
-        commit: InnerCommit {
+    commit_body(
+        &u.api(""),
+        &u.html(""),
+        CommitParts {
+            node_id: commit_node_id(u.repo, sha),
+            sha,
+            tree: c.tree.as_str(),
+            parents: c.parents.iter().map(|p| p.as_str()),
             author: actor(&c.author),
             committer: actor(&c.committer),
             message: c.message.clone(),
-            tree: ShaUrl {
-                sha: c.tree.as_str().to_owned(),
-                url: u.api(&format!("/git/trees/{}", c.tree.as_str())),
-            },
-            url: u.api(&format!("/git/commits/{sha}")),
-            // Commit comments are not modelled.
-            comment_count: 0,
             verification: Verification {
                 verified: false,
                 reason: if c.signed { "unknown_key" } else { "unsigned" },
@@ -127,21 +72,7 @@ pub(crate) fn commit(u: &Urls, c: &CommitSummary) -> CommitBody {
                 verified_at: None,
             },
         },
-        url: u.api(&format!("/commits/{sha}")),
-        html_url: u.html(&format!("/commit/{sha}")),
-        comments_url: u.api(&format!("/commits/{sha}/comments")),
-        author: None,
-        committer: None,
-        parents: c
-            .parents
-            .iter()
-            .map(|p| ParentBody {
-                sha: p.as_str().to_owned(),
-                url: u.api(&format!("/commits/{}", p.as_str())),
-                html_url: u.html(&format!("/commit/{}", p.as_str())),
-            })
-            .collect(),
-    }
+    )
 }
 
 // ------------------------------------------------------------- branches

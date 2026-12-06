@@ -104,31 +104,7 @@ impl Serialize for Obj {
     }
 }
 
-/// Global relay ids: `<prefix>_` + URL-safe base64 of msgpack `[0, id]`
-/// (templates `[[:r, :id]]` app/platform/objects/repository.rb:35,
-/// `[[:u, :id]]` user.rb:33, `[[:o, :id]]` organization.rb:27).
-pub fn node_id(prefix: &str, id: u64) -> String {
-    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    use base64::Engine;
-    let mut buf = vec![0x92, 0x00];
-    match id {
-        0..=0x7f => buf.push(id as u8),
-        0x80..=0xff => buf.extend_from_slice(&[0xcc, id as u8]),
-        0x100..=0xffff => {
-            buf.push(0xcd);
-            buf.extend_from_slice(&(id as u16).to_be_bytes());
-        }
-        0x1_0000..=0xffff_ffff => {
-            buf.push(0xce);
-            buf.extend_from_slice(&(id as u32).to_be_bytes());
-        }
-        _ => {
-            buf.push(0xcf);
-            buf.extend_from_slice(&id.to_be_bytes());
-        }
-    }
-    format!("{prefix}_{}", URL_SAFE_NO_PAD.encode(buf))
-}
+pub use crate::shared::node_id::node_id;
 
 /// The owner as the serializer sees it.
 pub struct OwnerView<'a> {

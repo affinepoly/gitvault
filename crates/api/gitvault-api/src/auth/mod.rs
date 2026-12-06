@@ -36,7 +36,9 @@ use gitvault_auth::scopes;
 use gitvault_auth::{Clock, TokenAuthenticator, TokenInfo, TokenStore};
 use gitvault_core::auth::{Credential, Principal};
 
+use crate::platform;
 use crate::response::ApiError;
+use crate::shared::request::Authed;
 use crate::ApiConfig;
 
 /// What the auth endpoints and middleware need.
@@ -189,13 +191,23 @@ pub fn authenticate_request<B: AuthBackend>(
     headers: &HeaderMap,
     uri: &Uri,
 ) -> Result<AuthOutcome, ApiError> {
+    login(b, headers, uri).map(|(outcome, _)| outcome)
+}
+
+/// [`authenticate_request`], plus the id of the authenticated user (for the
+/// rate-limit key), so callers never need to look inside `Principal`.
+fn login<B: AuthBackend>(
+    b: &B,
+    headers: &HeaderMap,
+    uri: &Uri,
+) -> Result<(AuthOutcome, Option<u64>), ApiError> {
     let creds = parse_credentials(headers, uri);
     let password_supported =
         b.api_password_auth_supported() && creds.login_password_present();
     // Attempt#credentials_present?: a password is ignored entirely when
     // password auth is blocked, so the request is anonymous.
     if !creds.token_present() && !password_supported {
-        return Ok(AuthOutcome::anonymous());
+        return Ok((AuthOutcome::anonymous(), None));
     }
     if creds.via_params {
         let mut e = ApiError::new(
@@ -213,16 +225,15 @@ pub fn authenticate_request<B: AuthBackend>(
             .authenticator()
             .authenticate_token(token)
             .map_err(|e| ApiError::from_auth(&e))?;
-        return Ok(AuthOutcome {
-            principal: Principal::Actor { id: info.actor_id, credential: Credential::Grant(info.grant.clone()) },
-            token: Some(info),
-        });
+        let id = info.actor_id;
+        let principal = Principal::Actor { id, credential: Credential::Grant(info.grant.clone()) };
+        return Ok((AuthOutcome { principal, token: Some(info) }, Some(id)));
     }
     let login = creds.login.as_deref().unwrap_or_default();
     let password = creds.password.as_deref().unwrap_or_default();
     match b.verify_password(login, password) {
         // Password authentication does not narrow (legacy basic auth acts with full access).
-        Some(id) => Ok(AuthOutcome { principal: Principal::actor(id), token: None }),
+        Some(id) => Ok((AuthOutcome { principal: Principal::actor(id), token: None }, Some(id))),
         None => Err(bad_credentials()),
     }
 }
@@ -233,26 +244,7 @@ pub fn authenticate_request<B: AuthBackend>(
 pub struct AcceptedScopes(pub Vec<&'static str>);
 
 /// Ruby `Time#utc.to_s`: `2024-01-02 03:04:05 UTC`.
-pub fn ruby_utc(secs: u64) -> String {
-    let days = (secs / 86_400) as i64;
-    let rem = secs % 86_400;
-    // Howard Hinnant's civil_from_days.
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    format!(
-        "{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02} UTC",
-        rem / 3600,
-        (rem % 3600) / 60,
-        rem % 60
-    )
-}
+pub use crate::shared::time::ruby_utc;
 
 /// The auth headers of `delivery_dependency.rb:84-99`.
 ///
@@ -286,16 +278,27 @@ pub fn auth_headers(
 /// Authenticates every request, stores [`AuthOutcome`] in the request
 /// extensions and adds the auth headers to the response. Rejections use the
 /// legacy bodies. Use with `axum::middleware::from_fn_with_state`.
+///
+/// An authenticated user also gets a [`platform::Actor`] extension with the
+/// legacy rate-limit key `user-<id>` (`RateLimitKey`), so the rate limiter
+/// applies the authenticated limit. Anonymous requests get none and are keyed
+/// by client IP.
 pub async fn middleware<B: AuthBackend>(
     State(b): State<Arc<B>>,
     mut req: Request,
     next: Next,
 ) -> Response {
-    let outcome = match authenticate_request(&*b, req.headers(), req.uri()) {
+    let (outcome, actor_id) = match login(&*b, req.headers(), req.uri()) {
         Ok(o) => o,
         Err(e) => return e.render(b.config()),
     };
     let token = outcome.token.clone();
+    if let Some(id) = actor_id {
+        req.extensions_mut().insert(platform::Actor {
+            rate_limit_key: format!("user-{id}"),
+            authenticated: true,
+        });
+    }
     req.extensions_mut().insert(outcome);
     let mut resp = next.run(req).await;
     let accepted = resp.extensions().get::<AcceptedScopes>().cloned();
@@ -317,12 +320,18 @@ const MAX_CREDENTIALS: usize = 1000;
 
 async fn revoke<B: AuthBackend>(
     State(b): State<Arc<B>>,
+    auth: Authed,
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
 ) -> Response {
     let cfg = b.config();
-    match authenticate_request(&*b, &headers, &uri) {
+    // The middleware's outcome when it ran; otherwise authenticate here.
+    let outcome = match auth.0 {
+        Some(o) => Ok(o),
+        None => authenticate_request(&*b, &headers, &uri),
+    };
+    match outcome {
         Err(e) => return e.render(cfg),
         Ok(o) if o.principal != Principal::Anonymous && !b.enterprise() => {
             let mut e = ApiError::new(403, "This API endpoint can only be accessed anonymously.");

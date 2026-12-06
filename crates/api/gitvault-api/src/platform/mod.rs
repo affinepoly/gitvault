@@ -92,6 +92,13 @@ impl Platform {
 /// Legacy order: `app/api/app.rb:171-174` (rack middleware) then the before
 /// filter at `app/api/app.rb:248-252`, then `deliver` (caching helpers).
 pub fn apply(router: Router, platform: Arc<Platform>) -> Router {
+    apply_after_request_id(router, platform).layer(from_fn(request_id::request_id))
+}
+
+/// Every layer of [`apply`] except the request id, for stacks that put
+/// another layer (authentication, in `crate::app`) between the request id and
+/// the rest.
+pub fn apply_after_request_id(router: Router, platform: Arc<Platform>) -> Router {
     // `.layer` wraps, so the last call is the outermost.
     router
         .layer(from_fn(conditional::etag))
@@ -107,5 +114,4 @@ pub fn apply(router: Router, platform: Arc<Platform>) -> Router {
         .layer(from_fn(conditional::reject_unsafe_conditionals))
         .layer(from_fn(cors::cors))
         .layer(from_fn(media_type::enforce_content_type))
-        .layer(from_fn(request_id::request_id))
 }

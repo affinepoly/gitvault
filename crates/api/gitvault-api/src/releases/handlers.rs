@@ -24,7 +24,7 @@ use super::{Release, ReleaseStore, ReleasesBackend, BODY_CHAR_LIMIT, NAME_MAX_BY
 use crate::branches::common::{
     allowed, authenticate, control_access, ensure_repo_writable, find_repo, internal, invalid_request,
     opt_string, parse_object, release_node_id, repo_path, respond, service, time, validation_failed,
-    web_base, FieldError, Result, ZERO_OID,
+    web_base, Authed, FieldError, Result, ZERO_OID,
 };
 use crate::encode::legacy_encode;
 use crate::platform::clock::Clock;
@@ -160,11 +160,12 @@ pub async fn list<B: ReleasesBackend>(
     Path(id): Path<String>,
     Query(query): Query<HashMap<String, String>>,
     RawQuery(raw): RawQuery,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let principal = authenticate(&*b, &headers)?;
+        let principal = authenticate(&*b, &auth, &headers)?;
         let repo = find_repo(&*b, &id).await?;
         control_access(&*b, &principal, &repo, Action::ReadRefs)?;
         let can_list_drafts = allowed(&*b, &principal, Action::WriteRef, repo.id);
@@ -205,11 +206,12 @@ pub async fn list<B: ReleasesBackend>(
 pub async fn latest<B: ReleasesBackend>(
     State(b): State<Arc<B>>,
     Path(id): Path<String>,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let principal = authenticate(&*b, &headers)?;
+        let principal = authenticate(&*b, &auth, &headers)?;
         let repo = find_repo(&*b, &id).await?;
         control_access(&*b, &principal, &repo, Action::ReadRefs)?;
         let r = latest_release(&*b, &repo).await?.ok_or_else(ApiError::not_found)?;
@@ -233,11 +235,12 @@ fn can_get<B: ReleasesBackend>(b: &B, p: &Principal, repo: &RepoInfo, r: &Releas
 pub async fn by_tag<B: ReleasesBackend>(
     State(b): State<Arc<B>>,
     Path((id, tag)): Path<(String, String)>,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let principal = authenticate(&*b, &headers)?;
+        let principal = authenticate(&*b, &auth, &headers)?;
         let repo = find_repo(&*b, &id).await?;
         let include_drafts = allowed(&*b, &principal, Action::WriteRef, repo.id);
         let r = b
@@ -268,11 +271,12 @@ async fn find_release<B: ReleasesBackend>(b: &B, repo: &RepoInfo, raw: &str) -> 
 pub async fn get_one<B: ReleasesBackend>(
     State(b): State<Arc<B>>,
     Path((id, release_id)): Path<(String, String)>,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let principal = authenticate(&*b, &headers)?;
+        let principal = authenticate(&*b, &auth, &headers)?;
         let repo = find_repo(&*b, &id).await?;
         let r = find_release(&*b, &repo, &release_id).await?;
         can_get(&*b, &principal, &repo, &r)?;
@@ -285,11 +289,12 @@ pub async fn get_one<B: ReleasesBackend>(
 pub async fn delete<B: ReleasesBackend>(
     State(b): State<Arc<B>>,
     Path((id, release_id)): Path<(String, String)>,
+    auth: Authed,
     headers: HeaderMap,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let principal = authenticate(&*b, &headers)?;
+        let principal = authenticate(&*b, &auth, &headers)?;
         // receive_with_schema(..., skip_validation: true): the body is ignored.
         let repo = find_repo(&*b, &id).await?;
         let r = find_release(&*b, &repo, &release_id).await?;
@@ -305,12 +310,13 @@ pub async fn delete<B: ReleasesBackend>(
 pub async fn create<B: ReleasesBackend>(
     State(b): State<Arc<B>>,
     Path(id): Path<String>,
+    auth: Authed,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let principal = authenticate(&*b, &headers)?;
+        let principal = authenticate(&*b, &auth, &headers)?;
         // receive_with_schema("release", "create-legacy").
         let data = parse_object(&body)?;
         if matches!(data.get("tag_name"), None | Some(Value::Null)) {
@@ -360,12 +366,13 @@ pub async fn create<B: ReleasesBackend>(
 pub async fn update<B: ReleasesBackend>(
     State(b): State<Arc<B>>,
     Path((id, release_id)): Path<(String, String)>,
+    auth: Authed,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let principal = authenticate(&*b, &headers)?;
+        let principal = authenticate(&*b, &auth, &headers)?;
         let repo = find_repo(&*b, &id).await?;
         let mut r = find_release(&*b, &repo, &release_id).await?;
         // receive_with_schema("release", "update", skip_validation: true).

@@ -3,7 +3,9 @@
 //! `app/api/serializer/git_data_dependency.rb` and
 //! `app/api/serializer/repositories_dependency.rb`.
 
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use base64::engine::general_purpose::STANDARD;
+#[cfg(test)]
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use serde::Serialize;
 
@@ -38,27 +40,8 @@ impl Urls {
 
 // ------------------------------------------------------------- encodings
 
-/// `Time#xmlschema` in UTC: `2023-11-14T22:13:20Z`.
-pub fn time(secs: i64) -> String {
-    let days = secs.div_euclid(86_400);
-    let rem = secs.rem_euclid(86_400);
-    // Howard Hinnant's civil_from_days.
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    format!(
-        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
-        rem / 3600,
-        rem % 3600 / 60,
-        rem % 60
-    )
-}
+pub use crate::shared::node_id::object_node_id;
+pub use crate::shared::time::xmlschema as time;
 
 /// Ruby `Base64.encode64`: padded, a newline after every 60 characters and
 /// at the end (nothing for empty input).
@@ -70,34 +53,6 @@ pub fn encode64(data: &[u8]) -> String {
         out.push('\n');
     }
     out
-}
-
-/// Node id for an object template `[0, repo_id, oid]` (`app/platform/objects/
-/// commit.rb` "C", `blob.rb` "B", `tag.rb` "TA", `tree.rb` "TREE"), encoded as
-/// in `encode::ref_node_id`.
-pub fn object_node_id(prefix: &str, repo: RepoId, oid: &str) -> String {
-    let mut buf = vec![0x93, 0x00];
-    let n = repo.get();
-    match n {
-        0..=0x7f => buf.push(n as u8),
-        0x80..=0xff => buf.extend_from_slice(&[0xcc, n as u8]),
-        0x100..=0xffff => {
-            buf.push(0xcd);
-            buf.extend_from_slice(&(n as u16).to_be_bytes());
-        }
-        0x1_0000..=0xffff_ffff => {
-            buf.push(0xce);
-            buf.extend_from_slice(&(n as u32).to_be_bytes());
-        }
-        _ => {
-            buf.push(0xcf);
-            buf.extend_from_slice(&n.to_be_bytes());
-        }
-    }
-    // Oids are 40 or 64 ASCII characters: str8.
-    buf.extend_from_slice(&[0xd9, oid.len() as u8]);
-    buf.extend_from_slice(oid.as_bytes());
-    format!("{prefix}_{}", URL_SAFE_NO_PAD.encode(buf))
 }
 
 /// `Api::Serializer#u`: `LegacyEncode` with the safe set
@@ -136,28 +91,13 @@ pub fn escape_path(p: &str) -> String {
 
 // ------------------------------------------------------------- shared parts
 
-#[derive(Serialize)]
-pub struct ActorBody {
-    pub name: String,
-    pub email: String,
-    pub date: String,
-}
+pub use crate::shared::commit::{ActorBody, InnerCommit, ParentBody, ShaUrl, Stats, Verification};
+use crate::shared::commit::{commit_body, CommitBody, CommitParts};
 
 impl ActorBody {
     pub fn from(a: &GitActor) -> Self {
         Self { name: a.name.clone(), email: a.email.clone(), date: time(a.time) }
     }
-}
-
-/// `verification_hash`. Signatures are not checked yet, so a signed object is
-/// reported unverified with the signature and payload filled in.
-#[derive(Serialize)]
-pub struct Verification {
-    pub verified: bool,
-    pub reason: &'static str,
-    pub signature: Option<String>,
-    pub payload: Option<String>,
-    pub verified_at: Option<String>,
 }
 
 /// Reason given for signed objects until signature verification is ported.
@@ -171,19 +111,6 @@ pub fn verification(signature: &Option<String>, payload: &Option<String>) -> Ver
         payload: payload.clone(),
         verified_at: None,
     }
-}
-
-#[derive(Serialize)]
-pub struct ShaUrl {
-    pub sha: String,
-    pub url: String,
-}
-
-#[derive(Serialize)]
-pub struct ParentBody {
-    pub sha: String,
-    pub url: String,
-    pub html_url: String,
 }
 
 /// `Commit#message` is `rstrip`ped on load.
@@ -239,24 +166,6 @@ pub fn git_commit(u: &Urls, c: &Commit) -> GitCommitBody {
 // ------------------------------------------------------------- repos commits
 
 #[derive(Serialize)]
-pub struct InnerCommit {
-    pub author: ActorBody,
-    pub committer: ActorBody,
-    pub message: String,
-    pub tree: ShaUrl,
-    pub url: String,
-    pub comment_count: u64,
-    pub verification: Verification,
-}
-
-#[derive(Serialize)]
-pub struct Stats {
-    pub total: u64,
-    pub additions: u64,
-    pub deletions: u64,
-}
-
-#[derive(Serialize)]
 pub struct FileBody {
     pub sha: Option<String>,
     pub filename: String,
@@ -274,59 +183,25 @@ pub struct FileBody {
 }
 
 /// `git_commit_hash` (repos/list-commits, repos/get-commit).
-#[derive(Serialize)]
-pub struct RepoCommitBody {
-    pub sha: String,
-    pub node_id: String,
-    pub commit: InnerCommit,
-    pub url: String,
-    pub html_url: String,
-    pub comments_url: String,
-    /// `user_hash_by_email`: users are not looked up yet, so `null`.
-    pub author: Option<()>,
-    pub committer: Option<()>,
-    pub parents: Vec<ParentBody>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub stats: Option<Stats>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub files: Option<Vec<FileBody>>,
-}
+pub type RepoCommitBody = CommitBody<FileBody>;
 
 pub fn repo_commit(u: &Urls, c: &Commit) -> RepoCommitBody {
     let p = &u.repo_path;
     let sha = c.oid.as_str();
-    RepoCommitBody {
-        sha: sha.to_owned(),
-        node_id: object_node_id("C", u.repo_id, sha),
-        commit: InnerCommit {
+    commit_body(
+        &u.url(&format!("/repos/{p}")),
+        &u.html(&format!("/{p}")),
+        CommitParts {
+            node_id: object_node_id("C", u.repo_id, sha),
+            sha,
+            tree: c.tree.as_str(),
+            parents: c.parents.iter().map(|x| x.as_str()),
             author: ActorBody::from(&c.author),
             committer: ActorBody::from(&c.committer),
             message: commit_message(c),
-            tree: ShaUrl {
-                sha: c.tree.as_str().to_owned(),
-                url: u.url(&format!("/repos/{p}/git/trees/{}", c.tree.as_str())),
-            },
-            url: u.url(&format!("/repos/{p}/git/commits/{sha}")),
-            comment_count: 0,
             verification: verification(&c.signature, &c.payload),
         },
-        url: u.url(&format!("/repos/{p}/commits/{sha}")),
-        html_url: u.html(&format!("/{p}/commit/{sha}")),
-        comments_url: u.url(&format!("/repos/{p}/commits/{sha}/comments")),
-        author: None,
-        committer: None,
-        parents: c
-            .parents
-            .iter()
-            .map(|x| ParentBody {
-                sha: x.as_str().to_owned(),
-                url: u.url(&format!("/repos/{p}/commits/{}", x.as_str())),
-                html_url: u.html(&format!("/{p}/commit/{}", x.as_str())),
-            })
-            .collect(),
-        stats: None,
-        files: None,
-    }
+    )
 }
 
 /// `condensed_diff_entry_hash`. The sha in the blob/raw/contents URLs is the
