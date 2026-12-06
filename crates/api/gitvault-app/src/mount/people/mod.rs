@@ -4,13 +4,21 @@
 //! Users are one set of rows: [`users::CoreUsers`] puts the users domain's
 //! `UserStore` over the core accounts (which the URL rewrite and the
 //! repository endpoints read), and every crate's user port goes through it.
-//! Organizations and teams are the core `MemOrgStore`, tokens the core
-//! token store.
+//! Organizations and teams are the core `MemOrgStore`, grants and
+//! repositories the core ability and repository stores, tokens the core
+//! token store. Within the group: one audit log (audit reads, sso and scim
+//! record), one set of SSO identity stores (sso and scim), one block store
+//! (moderation and gists).
 //!
-//! Mounted: accounts, apps, audit, billing, gists, keys, meta (without
-//! `POST /markdown[/raw]`), moderation, oauth, scim, sso.
+//! Mounted: accounts, apps, audit, billing, gists, keys, meta, moderation,
+//! oauth, scim, sso.
 //!
-//! Held back: see each submodule.
+//! Held back: meta's `POST /markdown` and `POST /markdown/raw` (see
+//! [`meta`]). Each submodule documents its wiring and what fails closed.
+//!
+//! The endpoint crates re-export the domain crates their backend traits
+//! name (`gitvault_users`, `gitvault_apps`, ...), which this crate does not
+//! depend on directly.
 
 pub mod accounts;
 pub mod apps;
