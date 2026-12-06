@@ -5,8 +5,11 @@
 //! repository route of the group passes first.
 
 pub mod access;
+mod discussions;
 mod issues;
 pub mod pulls;
+mod review_comments;
+pub mod timeline;
 
 use std::future::Future;
 use std::pin::pin;
@@ -25,7 +28,10 @@ use gitvault_api::app::RepoAbilities;
 use gitvault_api::auth::AuthOutcome;
 use gitvault_api::response::ApiError;
 use gitvault_api::shared::request::Authed;
+use gitvault_api_discussions::gitvault_discussions::{DiscussionService, IssueSequence, MemDiscussionStore};
+use gitvault_api_discussions::DiscussionsConfig;
 use gitvault_api_issues::gitvault_issues::MemIssueStore;
+use gitvault_api_review_comments::gitvault_review_comments::memory::MemComments as ReviewComments;
 use gitvault_authz::RepoRole;
 use gitvault_core::ids::RepoId;
 use gitvault_repos::model::Repository;
@@ -35,9 +41,6 @@ use crate::state::{Core, Full};
 use access::Perm;
 
 // Crates of this group not mounted yet (remove each line when mounting).
-use gitvault_api_discussions as _;
-use gitvault_api_timeline as _;
-use gitvault_api_review_comments as _;
 use gitvault_api_commit_comments as _;
 use gitvault_api_notify as _;
 use gitvault_api_activity as _;
@@ -54,6 +57,13 @@ pub struct Stores {
     pub pulls: pulls::Pulls,
     pub merger: pulls::Merger,
     pub accounts: pulls::Accounts,
+    /// Discussions, numbered from the issue store's sequence.
+    pub discussions: DiscussionService<MemDiscussionStore, IssueSequence<MemIssueStore>>,
+    pub discussions_config: DiscussionsConfig,
+    /// Issue comments, reactions and events.
+    pub timeline: timeline::Stores,
+    /// Pull request review comments (pull requests are `pulls`).
+    pub review_comments: ReviewComments,
 }
 
 impl Stores {
@@ -64,6 +74,10 @@ impl Stores {
             pulls: pulls::Pulls::new(issues.clone()),
             merger: pulls::Merger::default(),
             accounts: pulls::Accounts(core.clone()),
+            discussions: DiscussionService::new(MemDiscussionStore::new(), IssueSequence(issues.clone())),
+            discussions_config: discussions::config(core),
+            timeline: timeline::Stores::default(),
+            review_comments: review_comments::store(),
             issues,
         }
     }
@@ -77,12 +91,16 @@ const REPO_SEGMENTS: &[(&str, Perm)] = &[
     ("milestones", Perm::Issues),
     ("assignees", Perm::Issues),
     ("pulls", Perm::PullRequests),
+    ("discussions", Perm::Discussions),
 ];
 
 /// The routes. Repository routes go through [`dispatch`], which applies
 /// the credential layer (it needs the state, which `routes()` does not
 /// get) and then routes into [`repo_router`].
 pub fn routes() -> Router<Arc<Full>> {
+    // Built here so a route conflict among the crates panics when the
+    // application is built, not on the first request.
+    let _ = repo_router();
     let mut r = Router::new();
     for (seg, _) in REPO_SEGMENTS {
         r = r
@@ -100,6 +118,9 @@ fn repo_router() -> Router<Arc<Full>> {
             Router::new()
                 .merge(gitvault_api_issues::routes::<Full>())
                 .merge(gitvault_api_pulls::routes::<Full>())
+                .merge(gitvault_api_discussions::routes::<Full>())
+                .merge(gitvault_api_timeline::routes::<Full>())
+                .merge(gitvault_api_review_comments::routes::<Full>())
                 .fallback(|State(full): State<Arc<Full>>| async move { ApiError::not_found().render(full.api_config()) })
         })
         .clone()

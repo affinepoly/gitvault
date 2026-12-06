@@ -144,3 +144,96 @@ async fn merges_follow_the_protection_review_policy() {
     let r = w.send("GET", "/repos/octo/hello/pulls/1/merge", None).await;
     assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.raw);
 }
+
+/// Issues, pull requests and discussions take their numbers from one
+/// per-repository sequence.
+#[tokio::test]
+async fn issues_pulls_and_discussions_share_numbers() {
+    use gitvault_api_discussions::gitvault_discussions::ids::UserId;
+    use gitvault_api_discussions::gitvault_discussions::{Access, NewDiscussion};
+
+    let (w, _) = collab_world();
+    let r = w.send("POST", "/repos/octo/hello/issues", Some(json!({"title": "Bug"}))).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    assert_eq!(r.body["number"], 1);
+    let r = w
+        .send("POST", "/repos/octo/hello/pulls", Some(json!({"title": "Feature", "head": "feature", "base": "main"})))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    assert_eq!(r.body["number"], 2);
+
+    // The REST API has no discussion writes: create one through the domain
+    // service the backend serves from.
+    let repo = RepoId::new(REPO).unwrap();
+    let svc = &w.full.collab.discussions;
+    let r = w.send("GET", "/repos/octo/hello/discussions", None).await;
+    assert_eq!(r.status, StatusCode::GONE, "discussions are off until enabled: {}", r.raw);
+    let categories = svc.enable(repo, 1_700_000_000).await.unwrap();
+    let access = Access::new(UserId(OCTO), Some(RepoRole::Admin));
+    let new = NewDiscussion {
+        repo,
+        category: categories[0].id,
+        author: UserId(OCTO),
+        title: "Ideas".into(),
+        body: "Let's talk".into(),
+    };
+    let (d, _) = svc.create_discussion(&access, new, None, 1_700_000_000).await.unwrap();
+    assert_eq!(d.number.0, 3);
+
+    let r = w.send("GET", "/repos/octo/hello/discussions/3", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body["number"], 3);
+    assert_eq!(r.body["title"], "Ideas");
+    let r = w.send("GET", "/repos/octo/hello/discussions/3/comments", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    // A fourth issue continues the sequence.
+    let r = w.send("POST", "/repos/octo/hello/issues", Some(json!({"title": "Next"}))).await;
+    assert_eq!(r.body["number"], 4, "{}", r.raw);
+}
+
+/// Issue comments, reactions and events (gitvault-api-timeline).
+#[tokio::test]
+async fn issue_comments_are_served() {
+    let (w, _) = collab_world();
+    let r = w.send("POST", "/repos/octo/hello/issues", Some(json!({"title": "Bug"}))).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    let r = w.send("POST", "/repos/octo/hello/issues/1/comments", Some(json!({"body": "Me too"}))).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    let id = r.body["id"].as_u64().unwrap();
+    let r = w.send("GET", "/repos/octo/hello/issues/1/comments", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body.as_array().map(Vec::len), Some(1));
+    let r = w.send("GET", &format!("/repos/octo/hello/issues/comments/{id}"), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body["body"], "Me too");
+    let r = w.send("POST", &format!("/repos/octo/hello/issues/comments/{id}/reactions"), Some(json!({"content": "heart"}))).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    let r = w.send("GET", "/repos/octo/hello/issues/1/events", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    // An anonymous caller may read but not comment.
+    let r = w.send_as("POST", "/repos/octo/hello/issues/1/comments", None, Some(json!({"body": "x"}))).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.raw);
+}
+
+/// Pull request review comments (gitvault-api-review-comments).
+#[tokio::test]
+async fn review_comments_are_served() {
+    let (w, _) = collab_world();
+    let r = w
+        .send("POST", "/repos/octo/hello/pulls", Some(json!({"title": "Feature", "head": "feature", "base": "main"})))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    let r = w
+        .send(
+            "POST",
+            "/repos/octo/hello/pulls/1/comments",
+            Some(json!({"body": "Nice", "commit_id": w.feature_sha, "path": "feature.txt", "line": 1, "side": "RIGHT"})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    let r = w.send("GET", "/repos/octo/hello/pulls/1/comments", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body.as_array().map(Vec::len), Some(1));
+    let r = w.send("GET", "/repos/octo/hello/pulls/comments", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+}
