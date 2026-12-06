@@ -8,6 +8,8 @@
  * - `lastAccessDescription`: application_helper.rb `last_access_description` ("Never used",
  *   "Last used within the last ...").
  */
+import { sha256Digest } from './sha256';
+
 export const KEY_TYPES = [
   'ssh-rsa',
   'ecdsa-sha2-nistp256',
@@ -26,18 +28,18 @@ export function keyBlob(key: string): string | null {
   return blob;
 }
 
+/** `SHA256:…` of the key, or null when the key cannot be read. Never throws (works on plain http). */
 export async function fingerprint(key: string): Promise<string | null> {
   const blob = keyBlob(key);
   if (!blob) return null;
-  let bytes: Uint8Array;
   try {
-    bytes = Uint8Array.from(atob(blob), (c) => c.charCodeAt(0));
+    const bytes = Uint8Array.from(atob(blob), (c) => c.charCodeAt(0));
+    const digest = await sha256Digest(bytes);
+    const b64 = btoa(String.fromCharCode(...digest)).replace(/=+$/, '');
+    return `SHA256:${b64}`;
   } catch {
     return null;
   }
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>));
-  const b64 = btoa(String.fromCharCode(...digest)).replace(/=+$/, '');
-  return `SHA256:${b64}`;
 }
 
 export interface DeployKeyErrors {
