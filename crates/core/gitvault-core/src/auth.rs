@@ -18,6 +18,9 @@ use std::sync::Arc;
 
 use crate::ids::RepoId;
 
+pub mod account;
+pub use account::{AccountLevel, AccountScope};
+
 /// Who is making the request. Produced only by an `Authenticator`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Principal {
@@ -58,6 +61,43 @@ impl Principal {
             Principal::Actor { id, credential: Credential::Full } => Some(*id),
             _ => None,
         }
+    }
+
+    /// The signed-in person behind the principal, whatever the credential:
+    /// `None` for anonymous callers and installations. Account-level checks
+    /// pair it with [`Principal::account_credential`].
+    pub fn person_id(&self) -> Option<u64> {
+        match self {
+            Principal::Actor { id, .. } => Some(*id),
+            _ => None,
+        }
+    }
+
+    /// The credential layer of an account-level check (legacy roles with a
+    /// `scope:` and a granular branch): `Ok` for anonymous callers and
+    /// non-narrowing credentials (the endpoint decides the user layer),
+    /// and for grants that carry `scope` on `account`. `Err(Some(message))`
+    /// is a 403 with the credential's message (the grant can see the
+    /// account), `Err(None)` the endpoint's own denial.
+    pub fn account_credential(&self, scope: &AccountScope, account: &AccountFacts) -> Result<(), Option<&'static str>> {
+        let Some(grant) = self.grant() else { return Ok(()) };
+        if matches!(self, Principal::Installation { .. }) && !scope.installations {
+            return Err(Some(CredentialKind::App.forbidden_message()));
+        }
+        if grant.permits_account(scope, account) {
+            return Ok(());
+        }
+        if grant.discloses_account(account) {
+            Err(Some(grant.kind().forbidden_message()))
+        } else {
+            Err(None)
+        }
+    }
+
+    /// Whether the credential passes `scope` on `account`
+    /// ([`Principal::account_credential`] is `Ok`).
+    pub fn has_account_scope(&self, scope: &AccountScope, account: &AccountFacts) -> bool {
+        self.account_credential(scope, account).is_ok()
     }
 
     /// The narrowing grant, if any.
@@ -192,8 +232,16 @@ pub trait CredentialGrant: fmt::Debug + Send + Sync {
         false
     }
 
-    /// Whether the credential permits `action` on the account. Fails closed.
-    fn permits_on_account(&self, _action: AccountAction, _account: &AccountFacts) -> bool {
+    /// Whether the credential permits `action` on the account: the
+    /// action's [`AccountScope`].
+    fn permits_on_account(&self, action: AccountAction, account: &AccountFacts) -> bool {
+        self.permits_account(&action.scope(), account)
+    }
+
+    /// Whether the credential carries the account scope on `account`
+    /// (classic scopes, or the granular permission on the account; see
+    /// [`account`]). Fails closed.
+    fn permits_account(&self, _scope: &AccountScope, _account: &AccountFacts) -> bool {
         false
     }
 
@@ -229,6 +277,30 @@ pub enum AccountAction {
     /// `private_repo_creator` / `org_private_repo_creator`, classic scope
     /// `repo` (`roles.rb:120-128,952-955`).
     CreatePrivateRepo,
+}
+
+impl AccountAction {
+    /// The account scope the action needs from a credential.
+    pub const fn scope(self) -> AccountScope {
+        match self {
+            AccountAction::CreatePublicRepo => AccountScope {
+                verb: "create_repo",
+                scopes: &["public_repo"],
+                also: &[],
+                permission: Some(("administration", AccountLevel::Write)),
+                installations: true,
+                oauth_apps: true,
+            },
+            AccountAction::CreatePrivateRepo => AccountScope {
+                verb: "create_private_repo",
+                scopes: &["repo"],
+                also: &[],
+                permission: Some(("administration", AccountLevel::Write)),
+                installations: true,
+                oauth_apps: true,
+            },
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -514,5 +586,36 @@ mod tests {
         let g = Grant::new(Only(Action::ReadRefs));
         assert_eq!(g, g.clone());
         assert_ne!(g, Grant::new(Only(Action::ReadRefs)));
+    }
+
+    #[derive(Debug)]
+    struct Scoped(&'static str);
+    impl CredentialGrant for Scoped {
+        fn kind(&self) -> CredentialKind {
+            CredentialKind::PersonalAccessToken
+        }
+        fn permits(&self, _: Action, _: &RepoFacts) -> bool {
+            false
+        }
+        fn permits_account(&self, scope: &AccountScope, _: &AccountFacts) -> bool {
+            scope.scopes.contains(&self.0)
+        }
+    }
+
+    #[test]
+    fn account_credential_layer() {
+        let me = AccountFacts { id: 1, is_org: false };
+        // No grant: the endpoint decides.
+        assert_eq!(Principal::Anonymous.account_credential(&account::BLOCK, &me), Ok(()));
+        assert_eq!(Principal::actor(1).account_credential(&account::BLOCK, &me), Ok(()));
+        let p = Principal::with_grant(1, Arc::new(Scoped("user")));
+        assert!(p.has_account_scope(&account::BLOCK, &me));
+        // Classic grants never disclose: the endpoint's own denial.
+        assert_eq!(p.account_credential(&account::WRITE_GISTS, &me), Err(None));
+        assert_eq!(p.person_id(), Some(1));
+        assert_eq!(Principal::Anonymous.person_id(), None);
+        // Fails closed by default.
+        assert!(!Only(Action::ReadRefs).permits_account(&account::READ_BLOCKS, &me));
+        assert!(!Only(Action::ReadRefs).permits_on_account(AccountAction::CreatePublicRepo, &me));
     }
 }
