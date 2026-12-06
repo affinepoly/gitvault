@@ -50,11 +50,25 @@ body {
 
 
 /* Gap utilities used by ported legacy markup; @primer/css 22 no longer ships them.
-   Values follow the Primer spacing scale (legacy utilities/flexbox gap-*). */
+   Values follow the Primer spacing scale (legacy utilities/flexbox gap-*): 0, 4, 8, 16, 24,
+   32, 40px. `gap-md-*` applies from the md breakpoint (768px) up. */
+.gap-0 { gap: 0; }
 .gap-1 { gap: var(--base-size-4); }
 .gap-2 { gap: var(--base-size-8); }
 .gap-3 { gap: var(--base-size-16); }
 .gap-4 { gap: var(--base-size-24); }
+.gap-5 { gap: var(--base-size-32); }
+.gap-6 { gap: var(--base-size-40); }
+
+@media (min-width: 768px) {
+  .gap-md-0 { gap: 0; }
+  .gap-md-1 { gap: var(--base-size-4); }
+  .gap-md-2 { gap: var(--base-size-8); }
+  .gap-md-3 { gap: var(--base-size-16); }
+  .gap-md-4 { gap: var(--base-size-24); }
+  .gap-md-5 { gap: var(--base-size-32); }
+  .gap-md-6 { gap: var(--base-size-40); }
+}
 
 /* Dialog footers keep the divider legacy dialogs show (`Primer::Alpha::Dialog::Footer`
    `show_divider: true`; the legacy Primer React Dialog footer had a top border too). Primer
