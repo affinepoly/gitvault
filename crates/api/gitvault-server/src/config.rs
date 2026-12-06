@@ -12,8 +12,13 @@
 //! | `GITVAULT_GIT_ROOT` | yes | (an existing directory of `<repo_id>.git` bare repositories) |
 //! | `GITVAULT_HOOKS_DIR` | no | none: no pre-receive hooks run |
 //! | `GITVAULT_HOOK_TIMEOUT_SECS` | no | `30` |
-//! | `GITVAULT_ALLOW_EPHEMERAL_WRITES` | no | `false`: every mutating request (anything but GET, HEAD and OPTIONS) is refused with 503, because every store but git is in memory and would lose the write on restart. `true` (or `1`) accepts them; for development only. A repository created through the API gets its bare git directory under `GITVAULT_GIT_ROOT`. |
-//! | `GITVAULT_DEV_SEED_TOKEN_FILE` | no | none: no development seed. When set, a development user, a sample repository (with issues, a label, a comment, a second branch, an open pull request and a release) and an organization with a team are created (see `dev_seed.rs`), and a new random token is written to this path (which must not exist yet). Development only. |
+//! | `GITVAULT_MYSQL_URL_FILE` | no | path to a file holding the MySQL URL (`mysql://...`, a secret). Preferred over `GITVAULT_MYSQL_URL`. When set, every domain that has a MySQL adapter persists in that database (`gitvault_app::persistence`); the others stay in memory and are listed at startup |
+//! | `GITVAULT_MYSQL_URL` | no | the MySQL URL itself; not with `_FILE` |
+//! | `GITVAULT_ENV` | no | `development`, `test`, `staging` or `production`. Only needed for `GITVAULT_MIGRATE_ON_START` |
+//! | `GITVAULT_MIGRATE_ON_START` | no | `false`. `true` applies pending `schemas/` migrations before serving; needs a MySQL URL and `GITVAULT_ENV=development` or `test` (deployments run `gitvault-admin migrate` instead, fundamental 11 decision 11) |
+//! | `GITVAULT_SCHEMAS_DIR` | no | `schemas` (for `GITVAULT_MIGRATE_ON_START`) |
+//! | `GITVAULT_ALLOW_EPHEMERAL_WRITES` | no | `false`. It protects in-memory data only. When a domain of the core write path (see `gitvault_app::persistence::WRITE_PATH`) is in memory, which is always the case without a MySQL URL, every mutating request (anything but GET, HEAD and OPTIONS) is refused with 503 unless this is `true` (or `1`); for development only. With a MySQL URL the core write path persists and writes are accepted without it; writes to the domains that are still in memory are accepted too and are lost on restart (startup lists those domains as EPHEMERAL). A repository created through the API gets its bare git directory under `GITVAULT_GIT_ROOT`. |
+//! | `GITVAULT_DEV_SEED_TOKEN_FILE` | no | none: no development seed. When set, a development user, a sample repository (with issues, a label, a comment, a second branch, an open pull request and a release) and an organization with a team are created (see `dev_seed.rs`), and a new random token is written to this path. Development only. In memory the path must not exist yet. On MySQL the seed runs only on an empty database (no users) and then needs a path that does not exist; on a database that already has users it is skipped. The file is never overwritten. |
 //! | `GITVAULT_GIT_MAX_PACK_BYTES` | no | `2147483648` (2 GiB): the largest pack a push may send (HTTP and SSH) |
 //! | `GITVAULT_GIT_TIMEOUT_SECS` | no | `600`: the longest a fetch or push may take |
 //! | `GITVAULT_GIT_MAX_CONCURRENT` | no | `32`: fetches and pushes served at once (HTTP and SSH); more are refused (HTTP 503) instead of queued |
@@ -25,15 +30,40 @@
 //! | `GITVAULT_LFS_TOKEN_SECRET_FILE` | no | a random key per process (LFS links and SSH LFS grants then stop working on restart and do not work across replicas). A file of at least 32 bytes, mode 0600, read at startup; its content is never printed |
 //! | `GITVAULT_LFS_MAX_OBJECT_BYTES` | no | `5368709120` (5 GiB): the largest LFS object accepted |
 //!
-//! No setting here is a secret (`GITVAULT_LFS_TOKEN_SECRET_FILE` names a
-//! file that holds one). `GITVAULT_MYSQL_URL` would hold one (a
-//! password in the URL); MySQL is not wired into the server yet, so the
-//! variable is refused, and its value is never echoed.
+//! The MySQL URL holds a password: it is read from the file or variable,
+//! kept in a [`Secret`] (redacted in `Debug`), and never echoed in errors or logs.
+//! `GITVAULT_LFS_TOKEN_SECRET_FILE` names a file that holds a secret; its
+//! content is never printed.
 
 use std::fmt;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
+
+/// A secret string. `Debug` redacts it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(String);
+
+impl Secret {
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Secret([REDACTED])")
+    }
+}
+
+/// `GITVAULT_ENV`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Environment {
+    Development,
+    Test,
+    Staging,
+    Production,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
@@ -48,6 +78,12 @@ pub struct Config {
     pub dev_seed_token_file: Option<PathBuf>,
     /// `GITVAULT_ALLOW_EPHEMERAL_WRITES`.
     pub allow_ephemeral_writes: bool,
+    /// `GITVAULT_MYSQL_URL_FILE` or `GITVAULT_MYSQL_URL`.
+    pub mysql_url: Option<Secret>,
+    pub environment: Option<Environment>,
+    /// `GITVAULT_MIGRATE_ON_START`.
+    pub migrate_on_start: bool,
+    pub schemas_dir: PathBuf,
     /// The git transports and LFS.
     pub git: GitHostConfig,
 }
@@ -90,6 +126,26 @@ impl std::error::Error for ConfigError {}
 
 fn err(variable: &'static str, problem: impl Into<String>) -> ConfigError {
     ConfigError { variable, problem: problem.into() }
+}
+
+/// `true`/`1` or `false`/`0`; unset is false.
+fn flag(value: Option<String>, variable: &'static str) -> Result<bool, ConfigError> {
+    match value.as_deref() {
+        None | Some("false" | "0") => Ok(false),
+        Some("true" | "1") => Ok(true),
+        Some(_) => Err(err(variable, "must be true, false, 1 or 0")),
+    }
+}
+
+/// Reads a secret file; trailing newlines are dropped. The path may be
+/// echoed in errors, the content never is.
+fn read_secret_file(variable: &'static str, path: &str) -> Result<Secret, ConfigError> {
+    let text = std::fs::read_to_string(path).map_err(|e| err(variable, format!("cannot read {path}: {}", e.kind())))?;
+    let value = text.trim_end_matches(['\n', '\r']).to_owned();
+    if value.is_empty() {
+        return Err(err(variable, format!("{path} is empty")));
+    }
+    Ok(Secret(value))
 }
 
 /// An `http(s)://host[/path]` base without a trailing slash.
@@ -145,12 +201,40 @@ impl Config {
     /// Reads settings through `get`. Empty values count as unset.
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let get = |k: &str| get(k).filter(|v| !v.is_empty());
-        if get("GITVAULT_MYSQL_URL").is_some() {
-            return Err(err(
-                "GITVAULT_MYSQL_URL",
-                "MySQL is not wired into the server yet; unset it to run with in-memory stores",
-            ));
+        let mysql_url = match (get("GITVAULT_MYSQL_URL"), get("GITVAULT_MYSQL_URL_FILE")) {
+            (Some(_), Some(_)) => {
+                return Err(err("GITVAULT_MYSQL_URL", "set either GITVAULT_MYSQL_URL or GITVAULT_MYSQL_URL_FILE, not both"))
+            }
+            (Some(v), None) => Some(Secret(v)),
+            (None, Some(path)) => Some(read_secret_file("GITVAULT_MYSQL_URL_FILE", &path)?),
+            (None, None) => None,
+        };
+        if let Some(url) = &mysql_url {
+            if !url.expose().starts_with("mysql://") {
+                return Err(err("GITVAULT_MYSQL_URL", "must start with mysql://"));
+            }
         }
+        let environment = match get("GITVAULT_ENV").as_deref() {
+            None => None,
+            Some("development") => Some(Environment::Development),
+            Some("test") => Some(Environment::Test),
+            Some("staging") => Some(Environment::Staging),
+            Some("production") => Some(Environment::Production),
+            Some(_) => return Err(err("GITVAULT_ENV", "must be development, test, staging or production")),
+        };
+        let migrate_on_start = flag(get("GITVAULT_MIGRATE_ON_START"), "GITVAULT_MIGRATE_ON_START")?;
+        if migrate_on_start {
+            if mysql_url.is_none() {
+                return Err(err("GITVAULT_MIGRATE_ON_START", "needs GITVAULT_MYSQL_URL_FILE or GITVAULT_MYSQL_URL"));
+            }
+            if !matches!(environment, Some(Environment::Development | Environment::Test)) {
+                return Err(err(
+                    "GITVAULT_MIGRATE_ON_START",
+                    "is for development only: needs GITVAULT_ENV=development or test (deployments run gitvault-admin migrate)",
+                ));
+            }
+        }
+        let schemas_dir = PathBuf::from(get("GITVAULT_SCHEMAS_DIR").unwrap_or_else(|| "schemas".into()));
         let bind = match get("GITVAULT_BIND") {
             None => SocketAddr::from(([127, 0, 0, 1], 8080)),
             Some(v) => v.parse().map_err(|_| err("GITVAULT_BIND", "must be an address such as 0.0.0.0:8080"))?,
@@ -190,15 +274,13 @@ impl Config {
         };
         let dev_seed_token_file = get("GITVAULT_DEV_SEED_TOKEN_FILE").map(PathBuf::from);
         if let Some(f) = &dev_seed_token_file {
-            if f.exists() {
+            // On MySQL an existing file means "already seeded": the seed is
+            // skipped at startup and the file is left alone.
+            if f.exists() && mysql_url.is_none() {
                 return Err(err("GITVAULT_DEV_SEED_TOKEN_FILE", "already exists; remove it or pick a new path"));
             }
         }
-        let allow_ephemeral_writes = match get("GITVAULT_ALLOW_EPHEMERAL_WRITES").as_deref() {
-            None | Some("false" | "0") => false,
-            Some("true" | "1") => true,
-            Some(_) => return Err(err("GITVAULT_ALLOW_EPHEMERAL_WRITES", "must be true, false, 1 or 0")),
-        };
+        let allow_ephemeral_writes = flag(get("GITVAULT_ALLOW_EPHEMERAL_WRITES"), "GITVAULT_ALLOW_EPHEMERAL_WRITES")?;
         let git = GitHostConfig::from_lookup(&get, &web_base)?;
         Ok(Self {
             bind,
@@ -212,6 +294,10 @@ impl Config {
             dev_seed_token_file,
             allow_ephemeral_writes,
             git,
+            mysql_url,
+            environment,
+            migrate_on_start,
+            schemas_dir,
         })
     }
 }
@@ -436,16 +522,49 @@ mod tests {
         assert_eq!(with(&[("GITVAULT_LFS_ROOT", &root)]).unwrap().git.lfs_root, Some(PathBuf::from(&root)));
     }
 
-    #[test]
-    fn mysql_url_is_refused_without_echoing_it() {
+    fn with(extra: &[(&str, &str)]) -> Result<Config, ConfigError> {
         let root = tmp();
-        let e = load(&[
-            ("GITVAULT_API_BASE", "https://x.test"),
-            ("GITVAULT_GIT_ROOT", &root),
-            ("GITVAULT_MYSQL_URL", "mysql://u:hunter2@db/gv"),
-        ])
-        .unwrap_err();
-        assert!(!e.to_string().contains("hunter2"));
-        assert!(!format!("{e:?}").contains("hunter2"));
+        let mut pairs = vec![("GITVAULT_API_BASE", "https://x.test"), ("GITVAULT_GIT_ROOT", root.as_str())];
+        pairs.extend_from_slice(extra);
+        load(&pairs)
+    }
+
+    #[test]
+    fn mysql_url_is_read_from_a_file_and_never_echoed() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("url");
+        std::fs::write(&file, "mysql://u:hunter2@db/gv\n").unwrap();
+        let file_s = file.to_string_lossy().into_owned();
+        let c = with(&[("GITVAULT_MYSQL_URL_FILE", &file_s)]).unwrap();
+        assert_eq!(c.mysql_url.as_ref().unwrap().expose(), "mysql://u:hunter2@db/gv");
+        assert!(!format!("{c:?}").contains("hunter2"));
+        let e = with(&[("GITVAULT_MYSQL_URL", "postgres://u:hunter2@db/gv")]).unwrap_err();
+        assert!(!e.to_string().contains("hunter2") && !format!("{e:?}").contains("hunter2"));
+        let e = with(&[("GITVAULT_MYSQL_URL", "mysql://a"), ("GITVAULT_MYSQL_URL_FILE", &file_s)]).unwrap_err();
+        assert_eq!(e.variable, "GITVAULT_MYSQL_URL");
+        assert!(with(&[("GITVAULT_MYSQL_URL_FILE", "/definitely/not/here")]).is_err());
+    }
+
+    #[test]
+    fn migrate_on_start_is_for_development_with_mysql_only() {
+        let url = ("GITVAULT_MYSQL_URL", "mysql://u:p@db/gv");
+        let on = ("GITVAULT_MIGRATE_ON_START", "true");
+        assert_eq!(with(&[on]).unwrap_err().variable, "GITVAULT_MIGRATE_ON_START");
+        assert_eq!(with(&[on, url]).unwrap_err().variable, "GITVAULT_MIGRATE_ON_START");
+        assert_eq!(with(&[on, url, ("GITVAULT_ENV", "production")]).unwrap_err().variable, "GITVAULT_MIGRATE_ON_START");
+        let c = with(&[on, url, ("GITVAULT_ENV", "development")]).unwrap();
+        assert!(c.migrate_on_start);
+        assert_eq!(c.schemas_dir, PathBuf::from("schemas"));
+    }
+
+    #[test]
+    fn an_existing_seed_token_file_is_refused_only_in_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let token = dir.path().join("token");
+        std::fs::write(&token, "x").unwrap();
+        let token = token.to_string_lossy().into_owned();
+        let seed = ("GITVAULT_DEV_SEED_TOKEN_FILE", token.as_str());
+        assert_eq!(with(&[seed]).unwrap_err().variable, "GITVAULT_DEV_SEED_TOKEN_FILE");
+        assert!(with(&[seed, ("GITVAULT_MYSQL_URL", "mysql://u:p@db/gv")]).is_ok());
     }
 }

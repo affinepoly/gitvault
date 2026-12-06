@@ -9,6 +9,7 @@
 //! gpgverify only knows the keys put into it, so creating a GPG key answers
 //! 422 ("no PGP packets found") until a real gpgverify adapter exists.
 
+use gitvault_api::stores::AnyTokens;
 use std::sync::Arc;
 
 use axum::Router;
@@ -22,7 +23,7 @@ use gitvault_keys::ports::{Account, UserDirectory, UserEmail};
 use gitvault_keys::service::KeyPorts;
 use gitvault_keys::validate::KeyRules;
 use gitvault_api_keys::{KeysBackend, KeysConfig, TokenPolicy};
-use gitvault_auth::{MemTokenStore, TokenAuthenticator};
+use gitvault_auth::TokenAuthenticator;
 use gitvault_core::StorageError;
 
 use super::users::CoreUsers;
@@ -157,7 +158,7 @@ impl UserDirectory for KeyUsers {
 }
 
 impl KeysBackend for Full {
-    type Authn = TokenAuthenticator<MemTokenStore>;
+    type Authn = TokenAuthenticator<AnyTokens>;
     type Ports = Ports;
     type Policy = TokenPolicy;
 

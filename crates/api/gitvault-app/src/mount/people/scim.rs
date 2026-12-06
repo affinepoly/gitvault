@@ -3,10 +3,11 @@
 //!
 //! The identity stores, plan facts, user directory and account grant
 //! policy are sso's ([`super::sso::Stores`]), so an identity provisioned
-//! here is the one sso lists; organizations are the core `MemOrgStore`,
+//! here is the one sso lists; organizations are the core `AnyOrgs`,
 //! and audit events go to the group's one audit log. Organization
 //! invitations are in memory here (`gitvault-orgs` does not model them).
 
+use gitvault_api::stores::AnyOrgs;
 use std::sync::Arc;
 
 use axum::Router;
@@ -14,7 +15,6 @@ use axum::Router;
 use gitvault_audit::MemAuditLog;
 use gitvault_api_scim::ScimBackend;
 use gitvault_sso::memory::{MemFacts, MemInvitations, MemSso};
-use gitvault_orgs::MemOrgStore;
 
 use super::sso::{ScopeGrants, UserNames};
 use crate::state::Full;
@@ -26,7 +26,7 @@ pub struct Stores {
 
 impl ScimBackend for Full {
     type Api = Full;
-    type Orgs = MemOrgStore;
+    type Orgs = AnyOrgs;
     type Sso = MemSso;
     type Facts = MemFacts;
     type Directory = UserNames;
@@ -37,7 +37,7 @@ impl ScimBackend for Full {
     fn api(&self) -> &Full {
         self
     }
-    fn orgs(&self) -> &MemOrgStore {
+    fn orgs(&self) -> &AnyOrgs {
         &self.core.orgs
     }
     fn sso(&self) -> &MemSso {

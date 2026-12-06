@@ -1,7 +1,7 @@
 //! `gitvault-api-sso`: SAML credential authorizations and enterprise self
 //! removal. Its identity stores are shared with scim.
 //!
-//! Wiring: organizations are the core `MemOrgStore`; users ([`UserNames`])
+//! Wiring: organizations are the core `AnyOrgs`; users ([`UserNames`])
 //! are the core accounts with accounts' profile names; credential facts
 //! ([`TokenFacts`]) are the core token store; audit events go to the
 //! group's one audit log. The SAML providers, identities and authorizations
@@ -16,6 +16,7 @@
 //! `repo`, `members`). Enterprise permissions are refused (enterprise
 //! accounts and scopes are not modelled).
 
+use gitvault_api::stores::AnyOrgs;
 use std::future::{ready, Future};
 use std::sync::Arc;
 
@@ -33,7 +34,7 @@ use gitvault_auth::format::TokenKind;
 use gitvault_auth::token::TokenAccess;
 use gitvault_core::auth::{account, AccountFacts, Principal};
 use gitvault_core::StorageError;
-use gitvault_orgs::{MemOrgStore, UserId};
+use gitvault_orgs::UserId;
 
 use super::accounts::Details;
 use super::users::CoreUsers;
@@ -134,7 +135,7 @@ impl AccountGrantPolicy for ScopeGrants {
 
 impl SsoBackend for Full {
     type Api = Full;
-    type Orgs = MemOrgStore;
+    type Orgs = AnyOrgs;
     type Sso = MemSso;
     type Facts = MemFacts;
     type Directory = UserNames;
@@ -146,7 +147,7 @@ impl SsoBackend for Full {
     fn api(&self) -> &Full {
         self
     }
-    fn orgs(&self) -> &MemOrgStore {
+    fn orgs(&self) -> &AnyOrgs {
         &self.core.orgs
     }
     fn sso(&self) -> &MemSso {

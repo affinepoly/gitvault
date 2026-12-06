@@ -26,6 +26,8 @@
 //!   transfer request the recipient accepts by mail, which does not exist
 //!   here: it is refused with 422 and nothing moves. The answer is legacy's
 //!   202 with the repository as it was when the request was made.
+
+use gitvault_api::stores::{AnyAccounts, AnyRepos};
 use std::future::{ready, Future};
 use std::sync::Arc;
 
@@ -46,7 +48,7 @@ use gitvault_authz::{AbilityStore, OrgRole, RepoRole, RoleRef};
 use gitvault_core::auth::{AccountAction, AccountFacts, Credential, CredentialKind, Principal};
 use gitvault_core::error::StorageError;
 use gitvault_core::RepoId;
-use gitvault_repos::{Account, AccountKind, MemAccounts, MemRepoStore, RepoStore, Repository, StoreError};
+use gitvault_repos::{Account, AccountKind, RepoStore, Repository, StoreError};
 
 use crate::state::{Core, Full};
 
@@ -159,12 +161,10 @@ impl Collaborators for CoreCollaborators {
         ready(self.permission_now(repo, user))
     }
     fn add(&self, repo: RepoId, user: u64, p: InvitePermission) -> impl Future<Output = Result<(), StorageError>> + Send + '_ {
-        self.0.abilities.grant_user(user, repo, RoleRef::Preset(to_role(p)));
-        ready(Ok(()))
+        ready(self.0.abilities.try_grant_user(user, repo, RoleRef::Preset(to_role(p))))
     }
     fn update(&self, repo: RepoId, user: u64, p: InvitePermission) -> impl Future<Output = Result<(), StorageError>> + Send + '_ {
-        self.0.abilities.grant_user(user, repo, RoleRef::Preset(to_role(p)));
-        ready(Ok(()))
+        ready(self.0.abilities.try_grant_user(user, repo, RoleRef::Preset(to_role(p))))
     }
     fn is_org_member(&self, org: u64, user: u64) -> impl Future<Output = Result<bool, StorageError>> + Send + '_ {
         ready(self.0.abilities.org_role(user, org).map(|r| r.is_some()).map_err(authz_err))
@@ -462,8 +462,8 @@ impl AdminLookups for Full {
 
 impl RepoAdminBackend for Full {
     type Api = Full;
-    type Repos = MemRepoStore;
-    type Accounts = MemAccounts;
+    type Repos = AnyRepos;
+    type Accounts = AnyAccounts;
     type Network = MemNetwork;
     type Keys = MemDeployKeys;
     type KeyScreen = MemKeyScreen;
@@ -481,10 +481,10 @@ impl RepoAdminBackend for Full {
     fn api(&self) -> &Full {
         self
     }
-    fn repos(&self) -> &MemRepoStore {
+    fn repos(&self) -> &AnyRepos {
         &self.core.repos
     }
-    fn accounts(&self) -> &MemAccounts {
+    fn accounts(&self) -> &AnyAccounts {
         &self.core.accounts
     }
     fn network(&self) -> &MemNetwork {

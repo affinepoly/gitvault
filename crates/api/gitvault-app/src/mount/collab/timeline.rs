@@ -18,14 +18,14 @@
 use std::sync::Arc;
 
 use gitvault_api::shared::request::allowed;
-use gitvault_issues::{IssueStore, MemIssueStore};
+use gitvault_issues::IssueStore;
+
+use crate::stores::{AnyComments, AnyEvents, AnyIssues, AnyReactions};
 use gitvault_timeline::comment::{CommentEdit, IssueComment, Minimized, NewComment};
 use gitvault_timeline::error::TimelineError;
 use gitvault_timeline::ids::{CommentId, IssueId, Timestamp, UserId};
-use gitvault_timeline::memory::{MemEvents, MemReactions};
 use gitvault_timeline::ports::{CommentStore, ReactionStore};
 use gitvault_timeline::reaction::{Emotion, ReactStatus, Reaction, ReactionSubject};
-use gitvault_api_timeline::memory::MemCommentStore;
 use gitvault_api::shared::time::xmlschema;
 use gitvault_api_timeline::{CommentDeletion, ExtraItem, IssueAccess, RepoSettings, TimelineBackend, UserKind, UserView};
 use gitvault_issues::IssueKind;
@@ -54,7 +54,7 @@ pub struct Stores {
     pub comments: OutboxComments,
     pub reactions: OutboxReactions,
     /// Shared with the recorder, which appends them.
-    pub events: Arc<MemEvents>,
+    pub events: Arc<AnyEvents>,
 }
 
 impl Stores {
@@ -65,11 +65,19 @@ impl Stores {
     /// - `outbox`: the application outbox comment writes record into.
     /// - `recorder`: records cross references from comment bodies; its
     ///   event store is the one the timeline reads.
-    pub fn new(issues: &Arc<MemIssueStore>, outbox: &Arc<Outbox>, recorder: &Recorder) -> Self {
+    /// - `comments`: the comment store (in memory or MySQL).
+    /// - `reactions`: the reaction store (in memory or MySQL).
+    pub fn new(
+        issues: &Arc<AnyIssues>,
+        outbox: &Arc<Outbox>,
+        recorder: &Recorder,
+        comments: AnyComments,
+        reactions: AnyReactions,
+    ) -> Self {
         let writer = Writer { issues: issues.clone(), outbox: outbox.clone(), recorder: recorder.clone() };
         Stores {
-            comments: OutboxComments { inner: MemCommentStore::default(), writer: writer.clone() },
-            reactions: OutboxReactions { inner: MemReactions::default(), writer },
+            comments: OutboxComments { inner: comments, writer: writer.clone() },
+            reactions: OutboxReactions { inner: reactions, writer },
             events: recorder.events.clone(),
         }
     }
@@ -78,7 +86,7 @@ impl Stores {
 /// What the wrappers need to record an event for an issue.
 #[derive(Clone)]
 struct Writer {
-    issues: Arc<MemIssueStore>,
+    issues: Arc<AnyIssues>,
     outbox: Arc<Outbox>,
     recorder: Recorder,
 }
@@ -99,7 +107,7 @@ impl Writer {
 /// The comment store, recording `comment.created` and `issue.changed`
 /// (comments) with each write.
 pub struct OutboxComments {
-    pub inner: MemCommentStore,
+    pub inner: AnyComments,
     writer: Writer,
 }
 
@@ -165,7 +173,7 @@ impl CommentDeletion for OutboxComments {
 /// on an issue. Reactions on comments are not recorded (the index keeps
 /// them only per comment).
 pub struct OutboxReactions {
-    pub inner: MemReactions,
+    pub inner: AnyReactions,
     writer: Writer,
 }
 
@@ -195,15 +203,15 @@ impl ReactionStore for OutboxReactions {
 
 impl TimelineBackend for Full {
     type Api = Full;
-    type Issues = MemIssueStore;
+    type Issues = AnyIssues;
     type Comments = OutboxComments;
     type Reactions = OutboxReactions;
-    type Events = MemEvents;
+    type Events = AnyEvents;
 
     fn api(&self) -> &Full {
         self
     }
-    fn issues(&self) -> &MemIssueStore {
+    fn issues(&self) -> &AnyIssues {
         &self.collab.issues
     }
     fn comments(&self) -> &OutboxComments {
@@ -212,7 +220,7 @@ impl TimelineBackend for Full {
     fn reactions(&self) -> &OutboxReactions {
         &self.collab.timeline.reactions
     }
-    fn events(&self) -> &MemEvents {
+    fn events(&self) -> &AnyEvents {
         &self.collab.timeline.events
     }
     fn now(&self) -> Timestamp {

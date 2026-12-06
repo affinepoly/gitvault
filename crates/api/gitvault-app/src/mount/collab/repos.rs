@@ -5,18 +5,18 @@
 //! name, owner, deletion). The search index copies `public` and `archived`
 //! into every issue and pull request document.
 
+use gitvault_api::stores::AnyRepos;
 use std::sync::Arc;
 
 use gitvault_core::ids::RepoId;
 use gitvault_core::outbox::OutboxPayload;
 use gitvault_repos::model::{NetworkId, Repository};
 use gitvault_repos::store::{RepoStore, StoreError};
-use gitvault_repos::MemRepoStore;
 
 use super::outbox::Outbox;
 
 pub struct OutboxRepos {
-    pub inner: Arc<MemRepoStore>,
+    pub inner: Arc<AnyRepos>,
     pub outbox: Arc<Outbox>,
 }
 

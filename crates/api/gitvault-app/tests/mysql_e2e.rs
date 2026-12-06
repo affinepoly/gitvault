@@ -1,0 +1,281 @@
+//! End to end over MySQL: data written through the HTTP API survives a
+//! rebuild of the application from a fresh state (roadmap item 1).
+//!
+//! Ignored by default. Run with:
+//! `GITVAULT_TEST_MYSQL_URL=mysql://user:pass@127.0.0.1:3306/gitvault_test \
+//!  cargo test -p gitvault-app --test mysql_e2e -- --ignored --test-threads=1`
+//! The database must be disposable: every table of `schemas/` is (re)created
+//! in it.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+use gitvault_api::app::{AppConfig, AppState};
+use gitvault_app::persistence::Persistence;
+use gitvault_app::{AnyHooks, Full};
+use gitvault_auth::format::{generate_oauth, TokenKind};
+use gitvault_auth::token::{StoredToken, TokenAccess};
+use gitvault_auth::TokenStore;
+use gitvault_git::{FlatLocator, GitCli};
+use gitvault_repos::model::{NetworkId, Repository, Visibility};
+use gitvault_repos::store::RepoStore;
+use gitvault_users::{AccountType, NewUser, UserStore};
+
+#[path = "../../../adapters/gitvault-store-mysql/tests/common/mod.rs"]
+mod common;
+
+/// One application over the test database and a git root.
+struct Instance {
+    app: axum::Router,
+    full: Arc<Full>,
+}
+
+impl Instance {
+    /// A fresh application state (new pool, new in-memory caches) over the
+    /// database and `git_root`.
+    ///
+    /// # Parameters:
+    /// - `git_root`: the bare repositories' directory.
+    ///
+    /// # Returns
+    /// The instance.
+    async fn build(git_root: &Path) -> Self {
+        let persistence = Persistence::with_pool(common::connect().await);
+        let core = AppState::with_stores(
+            GitCli::new(FlatLocator::new(git_root)),
+            AnyHooks::default(),
+            AppConfig {
+                api_base: "https://api.gitvault.test".into(),
+                docs_base: "https://docs.gitvault.test".into(),
+                web_base: "https://gitvault.test".into(),
+                avatars_base: "https://avatars.gitvault.test".into(),
+            },
+            persistence.core_stores(git_root),
+        )
+        .with_ephemeral_writes(persistence.ephemeral_write_path().is_empty());
+        let full = Arc::new(Full::with_persistence(core, &persistence));
+        Self { app: gitvault_app::app(full.clone()), full }
+    }
+
+    /// Sends one request.
+    ///
+    /// # Parameters:
+    /// - `method`: the HTTP method.
+    /// - `uri`: the path.
+    /// - `token`: the bearer token, if any.
+    /// - `body`: the JSON body, if any.
+    ///
+    /// # Returns
+    /// The status and the JSON body (`Null` when empty).
+    async fn send(&self, method: &str, uri: &str, token: Option<&str>, body: Option<Value>) -> (StatusCode, Value) {
+        let mut req = Request::builder().method(method).uri(uri).header("x-client-ip", "10.0.0.1");
+        if let Some(t) = token {
+            req = req.header("authorization", format!("token {t}"));
+        }
+        let req = match body {
+            Some(b) => req.header("content-type", "application/json").body(Body::from(b.to_string())),
+            None => req.body(Body::empty()),
+        }
+        .unwrap();
+        let res = self.app.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    /// A classic token with every repository scope, stored in the token
+    /// store.
+    ///
+    /// # Parameters:
+    /// - `id`: the token row id.
+    /// - `actor`: the owning user.
+    ///
+    /// # Returns
+    /// The raw token.
+    fn token(&self, id: u64, actor: u64) -> String {
+        let t = generate_oauth(TokenKind::ClassicPat);
+        self.full
+            .core
+            .tokens
+            .store()
+            .insert(StoredToken {
+                id,
+                actor_id: actor,
+                kind: TokenKind::ClassicPat,
+                hashed_token: t.hashed.clone(),
+                token_last_eight: t.last_eight.clone(),
+                access: TokenAccess::Scopes(["repo", "user"].iter().map(|s| s.to_string()).collect()),
+                expires_at: None,
+                accessed_at: None,
+                created_at: 1_600_000_000,
+                app_token_expiration_enabled: false,
+            })
+            .unwrap();
+        t.raw
+    }
+}
+
+/// Every schema file, by domain and then by number.
+fn schema_files() -> Vec<String> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../schemas");
+    let mut dirs: Vec<_> = std::fs::read_dir(&root).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_dir()).collect();
+    dirs.sort();
+    let mut out = Vec::new();
+    for d in dirs {
+        let mut files: Vec<_> = std::fs::read_dir(&d)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "sql"))
+            .collect();
+        files.sort();
+        out.extend(files.iter().map(|f| std::fs::read_to_string(f).unwrap()));
+    }
+    out
+}
+
+/// A bare repository with one commit on `main`.
+fn bare_repo(dir: &Path) {
+    let git = |args: &[&str], stdin: &str| -> String {
+        let mut child = Command::new("git")
+            .arg("--git-dir")
+            .arg(dir)
+            .args(args)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_AUTHOR_NAME", "Octo")
+            .env("GIT_AUTHOR_EMAIL", "octo@example.invalid")
+            .env("GIT_COMMITTER_NAME", "Octo")
+            .env("GIT_COMMITTER_EMAIL", "octo@example.invalid")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "git {args:?}");
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    assert!(Command::new("git").args(["init", "--bare", "-q", "--initial-branch=main"]).arg(dir).status().unwrap().success());
+    let blob = git(&["hash-object", "-w", "--stdin"], "hello\n");
+    let tree = git(&["mktree"], &format!("100644 blob {blob}\tREADME\n"));
+    let c0 = git(&["commit-tree", &tree, "-m", "c0"], "");
+    git(&["update-ref", "refs/heads/main", &c0], "");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
+async fn api_writes_survive_a_rebuild() {
+    {
+        let pool = common::connect().await;
+        let files = schema_files();
+        let refs: Vec<&str> = files.iter().map(String::as_str).collect();
+        common::reset(&pool, &refs).await;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+
+    // ---- first instance: accounts and repository through the stores, the
+    // rest through the API.
+    let (token, revoked) = {
+        let a = Instance::build(root).await;
+        let users = a.full.core.users.as_ref().expect("users on MySQL");
+        let octo = users
+            .create_user(&NewUser { login: "octo".into(), account_type: AccountType::User, enterprise_managed: false })
+            .await
+            .unwrap();
+        let repo_id = a.full.core.repos.allocate_id().await.unwrap();
+        bare_repo(&FlatLocator::new(root).path_for(repo_id));
+        a.full.core.repos.put(Repository {
+            id: repo_id,
+            owner_id: octo.id.0,
+            owner_login: "octo".into(),
+            owner_kind: gitvault_repos::model::AccountKind::User,
+            name: "hello".into(),
+            description: None,
+            homepage: None,
+            visibility: Visibility::Public,
+            archived: false,
+            locked: false,
+            default_branch: "main".into(),
+            parent_id: None,
+            network_id: NetworkId(repo_id.get()),
+            active: true,
+            is_template: false,
+            has_issues: true,
+            has_projects: true,
+            has_wiki: true,
+            created_at: 1_600_000_000,
+            updated_at: 1_600_000_000,
+            pushed_at: None,
+        });
+        assert!(a.full.core.repos.get(repo_id).await.unwrap().is_some(), "repository row stored");
+        let token = a.token(1, octo.id.0);
+        let revoked = a.token(2, octo.id.0);
+        let t = Some(token.as_str());
+
+        let (s, b) = a
+            .send("POST", "/repos/octo/hello/labels", t, Some(json!({"name": "bug", "color": "d73a4a"})))
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+        let (s, b) = a
+            .send("POST", "/repos/octo/hello/issues", t, Some(json!({"title": "Persist me", "body": "b", "labels": ["bug"]})))
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+        assert_eq!(b["number"], 1);
+        let (s, b) = a
+            .send("POST", "/repos/octo/hello/issues/1/comments", t, Some(json!({"body": "first comment"})))
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+        let (s, b) = a
+            .send(
+                "PUT",
+                "/repos/octo/hello/branches/main/protection",
+                t,
+                Some(json!({
+                    "required_status_checks": {"strict": true, "contexts": ["ci"]},
+                    "enforce_admins": true,
+                    "required_pull_request_reviews": {"required_approving_review_count": 2},
+                    "restrictions": null
+                })),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        let (s, b) = a.send("POST", "/credentials/revoke", t, Some(json!({"credentials": [revoked.clone()]}))).await;
+        assert!(s.is_success(), "{s} {b}");
+        (token, revoked)
+    };
+
+    // ---- second instance: a fresh state over the same database.
+    let b = Instance::build(root).await;
+    let t = Some(token.as_str());
+    let (s, user) = b.send("GET", "/user", t, None).await;
+    assert_eq!(s, StatusCode::OK, "the token authenticates after the rebuild: {user}");
+    assert_eq!(user["login"], "octo");
+    let (s, _) = b.send("GET", "/user", Some(&revoked), None).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED, "the revoked token stays revoked");
+
+    let (s, issue) = b.send("GET", "/repos/octo/hello/issues/1", t, None).await;
+    assert_eq!(s, StatusCode::OK, "{issue}");
+    assert_eq!(issue["title"], "Persist me");
+    assert_eq!(issue["comments"], 1);
+    assert_eq!(issue["labels"][0]["name"], "bug");
+    let (s, comments) = b.send("GET", "/repos/octo/hello/issues/1/comments", t, None).await;
+    assert_eq!(s, StatusCode::OK, "{comments}");
+    assert_eq!(comments[0]["body"], "first comment");
+    let (s, labels) = b.send("GET", "/repos/octo/hello/labels", t, None).await;
+    assert_eq!(s, StatusCode::OK, "{labels}");
+    assert!(labels.as_array().unwrap().iter().any(|l| l["name"] == "bug"), "{labels}");
+    let (s, prot) = b.send("GET", "/repos/octo/hello/branches/main/protection", t, None).await;
+    assert_eq!(s, StatusCode::OK, "{prot}");
+    assert_eq!(prot["required_pull_request_reviews"]["required_approving_review_count"], 2);
+    assert_eq!(prot["required_status_checks"]["contexts"][0], "ci");
+    assert_eq!(prot["enforce_admins"]["enabled"], true);
+}

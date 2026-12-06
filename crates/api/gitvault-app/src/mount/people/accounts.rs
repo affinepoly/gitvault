@@ -2,11 +2,12 @@
 //! teams and repository collaborators.
 //!
 //! Users are [`CoreUsers`] (the core accounts), organizations and teams the
-//! core `MemOrgStore`, grants the core ability store (with repository facts from the core
+//! core `AnyOrgs`, grants the core ability store (with repository facts from the core
 //! repositories), decisions the core
 //! authorizer and authentication the core token authenticator: what this
 //! API writes (memberships, teams) is what repository authorization reads.
 
+use gitvault_api::stores::{AnyOrgs, AnyRepos, AnyTokens};
 use std::sync::Arc;
 
 use axum::Router;
@@ -15,9 +16,7 @@ use gitvault_api::repos::ReposBackend;
 use gitvault_users::{EmailPolicy, LoginPolicy, UsersService};
 use gitvault_api_accounts::{AccountDetails, AccountsBackend, AccountsConfig, MemDetails, Profile, TeamDetails};
 use gitvault_api::app::{AppAuthz, RepoAbilities};
-use gitvault_auth::{MemTokenStore, TokenAuthenticator};
-use gitvault_orgs::MemOrgStore;
-use gitvault_repos::MemRepoStore;
+use gitvault_auth::TokenAuthenticator;
 
 use super::users::CoreUsers;
 use crate::state::{Core, Full};
@@ -49,7 +48,7 @@ impl AccountDetails for Details {
 pub struct Stores {
     /// The core grants, with repository facts from the core repositories
     /// (as the core authorizer reads them).
-    pub abilities: RepoAbilities<MemRepoStore>,
+    pub abilities: RepoAbilities<AnyRepos>,
     pub users: UsersService<CoreUsers>,
     pub details: Details,
     pub config: AccountsConfig,
@@ -80,19 +79,19 @@ impl Stores {
 
 impl AccountsBackend for Full {
     type Users = CoreUsers;
-    type Orgs = MemOrgStore;
-    type Abilities = RepoAbilities<MemRepoStore>;
+    type Orgs = AnyOrgs;
+    type Abilities = RepoAbilities<AnyRepos>;
     type Authz = AppAuthz;
-    type Authn = TokenAuthenticator<MemTokenStore>;
+    type Authn = TokenAuthenticator<AnyTokens>;
     type Details = Details;
 
     fn users(&self) -> &UsersService<CoreUsers> {
         &self.people.accounts.users
     }
-    fn orgs(&self) -> &MemOrgStore {
+    fn orgs(&self) -> &AnyOrgs {
         &self.core.orgs
     }
-    fn abilities(&self) -> &RepoAbilities<MemRepoStore> {
+    fn abilities(&self) -> &RepoAbilities<AnyRepos> {
         &self.people.accounts.abilities
     }
     fn authz(&self) -> &AppAuthz {

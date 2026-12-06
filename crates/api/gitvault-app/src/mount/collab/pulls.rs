@@ -21,7 +21,7 @@ use gitvault_api::platform::SystemClock;
 use gitvault_api::repos::body::{repository_hash, HashOptions};
 use gitvault_api::repos::ReposBackend;
 use gitvault_issues::ids::{IssueId, IssueNumber, PullRequestId, UserId};
-use gitvault_issues::{IssueKind, IssueState, IssueStore, MemIssueStore, NewIssue, ASSIGNEE_LIMIT};
+use gitvault_issues::{IssueKind, IssueState, IssueStore, NewIssue, ASSIGNEE_LIMIT};
 use gitvault_api_protection::ruleset::{Enforcement, RulesetSource};
 use gitvault_pulls::model::{Merged, PullRequest};
 use gitvault_pulls::ports::{
@@ -54,6 +54,7 @@ use super::issue_writes::{issue_changed, issue_event};
 use super::outbox::Outbox;
 use super::recorder::Recorder;
 use super::{association, is_spammy, now_or_never, repo_row};
+use crate::stores::AnyIssues;
 use crate::identity::Identities;
 use crate::state::Full;
 
@@ -77,7 +78,7 @@ fn full_message(attribute: &str, message: &str) -> String {
 /// issue's creation records no event (the pull request's insert does);
 /// the close of a merge records `issue.event` closed.
 pub struct IssueBacked {
-    pub issues: Arc<MemIssueStore>,
+    pub issues: Arc<AnyIssues>,
     pub outbox: Arc<Outbox>,
     pub recorder: Recorder,
 }
@@ -119,7 +120,7 @@ impl IssueBacking for IssueBacked {
 /// in step and the outbox events of each write.
 pub struct Pulls {
     pub inner: MemPulls,
-    issues: Arc<MemIssueStore>,
+    issues: Arc<AnyIssues>,
     outbox: Arc<Outbox>,
     recorder: Recorder,
 }
@@ -132,7 +133,7 @@ impl Pulls {
     /// - `outbox`: the application outbox.
     /// - `recorder`: records merges, review requests, edits and the issues
     ///   a merge closes.
-    pub fn new(issues: Arc<MemIssueStore>, outbox: Arc<Outbox>, recorder: Recorder) -> Self {
+    pub fn new(issues: Arc<AnyIssues>, outbox: Arc<Outbox>, recorder: Recorder) -> Self {
         Self { inner: MemPulls::default(), issues, outbox, recorder }
     }
 
@@ -512,7 +513,7 @@ pub fn review_policy(full: &Full, repo: RepoId, base_ref: &str) -> ReviewPolicyL
     let qualified = format!("refs/heads/{base_ref}");
     let mut policies = Vec::new();
 
-    let records: Vec<_> = full.protection.protections.all().into_iter().filter(|r| r.repo == repo).collect();
+    let Ok(records) = full.protection.protections.records_now(repo) else { return ReviewPolicyLookup::Unknown };
     let cores: Vec<_> = records.iter().map(|r| r.to_core()).collect();
     if let Some(p) = select(&cores, &qualified) {
         let rec = records.iter().find(|r| r.id == p.id).expect("selected from these records");

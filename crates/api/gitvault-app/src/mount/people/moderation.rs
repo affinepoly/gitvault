@@ -2,7 +2,7 @@
 //! limits.
 //!
 //! Accounts are the core accounts (with accounts' profile names),
-//! organization relations the core `MemOrgStore`, repositories the core
+//! organization relations the core `AnyOrgs`, repositories the core
 //! repository store; blocks and limits are in memory here.
 //!
 //! `control_access` ([`People::allows`]):

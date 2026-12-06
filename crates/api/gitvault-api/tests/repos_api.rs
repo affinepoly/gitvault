@@ -13,7 +13,8 @@ use tower::ServiceExt;
 
 use gitvault_api::app::RepoAbilities;
 use gitvault_api::repos::{routes, ReposBackend, ReposConfig};
-use gitvault_authz::{AbilityAuthorizer, MemAbilityStore, OrgRole, RepoRole, RoleRef};
+use gitvault_api::stores::AnyAbilities;
+use gitvault_authz::{AbilityAuthorizer, OrgRole, RepoRole, RoleRef};
 use gitvault_core::auth::CredentialAuthorizer;
 use gitvault_core::memory::MemTokens;
 use gitvault_core::RepoId;
@@ -44,7 +45,7 @@ struct TestBackend {
     repos: Arc<MemRepoStore>,
     tokens: MemTokens,
     authz: Authz,
-    abilities: Arc<MemAbilityStore>,
+    abilities: Arc<AnyAbilities>,
     accounts: MemAccounts,
     git: Git,
     cfg: ReposConfig,
@@ -54,7 +55,7 @@ impl ReposBackend for TestBackend {
     type Store = MemRepoStore;
     type Authn = MemTokens;
     type Authz = Authz;
-    type Abilities = MemAbilityStore;
+    type Abilities = AnyAbilities;
     type Accounts = MemAccounts;
     fn repos(&self) -> &MemRepoStore {
         &self.repos
@@ -65,7 +66,7 @@ impl ReposBackend for TestBackend {
     fn authz(&self) -> &Authz {
         &self.authz
     }
-    fn abilities(&self) -> &MemAbilityStore {
+    fn abilities(&self) -> &AnyAbilities {
         &self.abilities
     }
     fn accounts(&self) -> &MemAccounts {
@@ -135,7 +136,7 @@ fn world() -> World {
     acme.members_can_create_repositories = false;
     acme.members_can_delete_repositories = false;
     let repos = Arc::new(MemRepoStore::new());
-    let abilities = Arc::new(MemAbilityStore::new());
+    let abilities = Arc::new(AnyAbilities::default());
     let layer = || AbilityAuthorizer::new(RepoAbilities { repos: repos.clone(), abilities: abilities.clone() });
     let b = TestBackend {
         authz: CredentialAuthorizer::new(layer(), layer()),

@@ -9,7 +9,7 @@
 
 use gitvault_api_webhooks::memory::{MemDeliveries, MemHookStore, RecordingDispatcher};
 use gitvault_api_webhooks::{WebhookSettings, WebhooksBackend};
-use gitvault_orgs::MemOrgStore;
+use gitvault_api::stores::AnyOrgs;
 
 use crate::state::Full;
 
@@ -23,7 +23,7 @@ pub struct Stores {
 
 impl WebhooksBackend for Full {
     type Api = Full;
-    type Orgs = MemOrgStore;
+    type Orgs = AnyOrgs;
     type Hooks = MemHookStore;
     type Deliveries = MemDeliveries;
     type Dispatcher = RecordingDispatcher;
@@ -31,7 +31,7 @@ impl WebhooksBackend for Full {
     fn api(&self) -> &Full {
         self
     }
-    fn orgs(&self) -> &MemOrgStore {
+    fn orgs(&self) -> &AnyOrgs {
         &self.core.orgs
     }
     fn hooks(&self) -> &MemHookStore {

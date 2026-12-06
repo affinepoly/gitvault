@@ -8,12 +8,13 @@
 //! legacy does for `discussions_on?` false. The credential layer is
 //! `access` (`Perm::Discussions`).
 
+use gitvault_api::stores::AnyTokens;
 use gitvault_api::app::AppAuthz;
 use gitvault_discussions::ids::UserId;
 use gitvault_discussions::{DiscussionId, MemDiscussionStore};
 use gitvault_api_discussions::{DiscussionRepo, DiscussionsBackend, DiscussionsConfig, ReactionTarget, UserView};
 use gitvault_timeline::reaction::ReactionCounts;
-use gitvault_auth::{MemTokenStore, TokenAuthenticator};
+use gitvault_auth::TokenAuthenticator;
 use gitvault_core::auth::Principal;
 use gitvault_core::ids::RepoId;
 use gitvault_repos::store::AccountLookup;
@@ -41,7 +42,7 @@ pub fn author_association(full: &Full, repo: RepoId, author: u64) -> &'static st
 
 impl DiscussionsBackend for Full {
     type Store = MemDiscussionStore;
-    type Authn = TokenAuthenticator<MemTokenStore>;
+    type Authn = TokenAuthenticator<AnyTokens>;
     type Authz = AppAuthz;
 
     fn store(&self) -> &MemDiscussionStore {

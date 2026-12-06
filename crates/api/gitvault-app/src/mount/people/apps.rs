@@ -4,7 +4,7 @@
 //! repositories for users and installations).
 //!
 //! Wiring: accounts are the core accounts (bodies: accounts' `user_hash` /
-//! `simple_user_hash`), organization membership the core `MemOrgStore`,
+//! `simple_user_hash`), organization membership the core `AnyOrgs`,
 //! repositories the core repository store (bodies: `gitvault_api`'s
 //! `repository_hash`, permissions from the core grants), authentication the
 //! core token authenticator. Apps, installations and installation tokens
@@ -23,6 +23,7 @@
 //!   repository access);
 //! - enterprises are not modelled: an installation on one has no account.
 
+use gitvault_api::stores::{AnyRepos, AnyTokens};
 use std::collections::{BTreeSet, HashMap};
 use std::future::{ready, Future};
 use std::sync::{Arc, Mutex};
@@ -41,14 +42,13 @@ use gitvault_apps::{
     IntegrationVersion, RepositorySelection,
 };
 use gitvault_api_apps::{AppDetails, AppsBackend, AppsConfig, AppsDirectory};
-use gitvault_auth::{MemTokenStore, TokenAuthenticator, TokenInfo};
+use gitvault_auth::{TokenAuthenticator, TokenInfo};
 use gitvault_authz::effective_permission;
 use gitvault_core::auth::{Action, Authorizer, Decision, Principal};
 use gitvault_core::{RepoId, StorageError};
 use gitvault_orgs::{MemberRole, OrgId, OrgStore, UserId};
 use gitvault_repos::model::{AccountKind as CoreKind, Repository, Visibility};
 use gitvault_repos::store::{AccountLookup, RepoStore};
-use gitvault_repos::MemRepoStore;
 
 use super::accounts::Details;
 use super::users::{now_ready, CoreUsers};
@@ -205,7 +205,7 @@ pub struct AppsPeople {
     core: Arc<Core>,
     users: CoreUsers,
     details: Details,
-    abilities: RepoAbilities<MemRepoStore>,
+    abilities: RepoAbilities<AnyRepos>,
     urls: ReposConfig,
     registry: AppRegistry,
 }
@@ -367,7 +367,7 @@ impl AppsBackend for Full {
     type Repos = CoreRepos;
     type Tokens = MemInstallationTokens;
     type Directory = AppsPeople;
-    type Authn = TokenAuthenticator<MemTokenStore>;
+    type Authn = TokenAuthenticator<AnyTokens>;
 
     fn service(&self) -> &Service {
         &self.people.apps.service

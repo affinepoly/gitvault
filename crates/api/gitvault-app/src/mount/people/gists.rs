@@ -12,6 +12,7 @@
 //! `gists: write` user permission (fine-grained), as legacy's gist roles
 //! (`roles.rb:2446-2567`); installations never write gists.
 
+use gitvault_api::stores::AnyTokens;
 use std::sync::Arc;
 
 use axum::Router;
@@ -25,7 +26,7 @@ use gitvault_api_gists::{GistsBackend, GistsConfig, Service};
 use gitvault_moderation::memory::MemBlocks;
 use gitvault_moderation::ports::BlockStore;
 use gitvault_moderation::{AccountId, Timestamp};
-use gitvault_auth::{MemTokenStore, TokenAuthenticator};
+use gitvault_auth::TokenAuthenticator;
 use gitvault_core::auth::{account, AccountFacts, Principal};
 use gitvault_repos::store::AccountLookup;
 
@@ -142,7 +143,7 @@ impl GistsBackend for Full {
     type Users = GistPeople;
     type Creds = GistCreds;
     type Clock = SystemClock;
-    type Authn = TokenAuthenticator<MemTokenStore>;
+    type Authn = TokenAuthenticator<AnyTokens>;
 
     fn gists(&self) -> &Service<Self> {
         &self.people.gists.service

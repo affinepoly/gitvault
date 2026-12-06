@@ -21,9 +21,7 @@
 //! created through `POST /user/repos` is visible to every endpoint.
 
 use std::future::Future;
-use std::pin::pin;
 use std::sync::Arc;
-use std::task::{Context, Poll, Waker};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::extract::{Request, State};
@@ -32,19 +30,17 @@ use axum::middleware::{from_fn, from_fn_with_state, Next};
 use axum::response::Response;
 use axum::Router;
 
-use gitvault_auth::{MemTokenStore, TokenAuthenticator};
-use gitvault_authz::{AbilityAuthorizer, AbilityStore, CustomRole, MemAbilityStore, OrgRole, RepoFacts, RepoRole, RoleRef, StoreError};
+use gitvault_auth::TokenAuthenticator;
+use gitvault_authz::{AbilityAuthorizer, AbilityStore, CustomRole, OrgRole, RepoFacts, RepoRole, RoleRef, StoreError};
 use gitvault_core::auth::{Authorizer, CredentialAuthorizer};
 use gitvault_core::ids::RepoId;
-use gitvault_core::memory::{MemDb, MemHooks, MemProtections, MemReconcile, MemRulesets};
+use gitvault_core::memory::{MemHooks, MemProtections, MemRulesets};
 use gitvault_core::ports::{PreReceiveHooks, RefReader, RefStore, RepoDirectory, RepoInfo};
 use gitvault_git::compare::CompareReader;
 use gitvault_git::objects::ObjectReader;
-use gitvault_orgs::memory::MemOrgStore;
 use gitvault_orgs::store::OrgStore;
 use gitvault_repos::model::AccountKind;
 use gitvault_repos::store::{AccountLookup, RepoStore};
-use gitvault_repos::{MemAccounts, MemRepoStore};
 
 use crate::auth::{self, AuthBackend};
 use crate::branches::{self, BranchesBackend};
@@ -54,6 +50,7 @@ use crate::releases::{self, MemReleases, ReleasesBackend};
 use crate::repos::{self, ReposBackend, ReposConfig};
 use crate::response::ApiError;
 use crate::rewrite::{self, KeyAccount, KeyTeam, NaturalKeys, RewriteInfo};
+use crate::stores::{wait_now, AnyAbilities, AnyAccounts, AnyOrgs, AnyReconcile, AnyRepos, AnyTokens, AnyTx};
 use crate::{ApiConfig, Backend};
 
 /// Deployment settings for the whole application.
@@ -77,14 +74,6 @@ impl AppConfig {
 
 /// Polls a future once. The in-memory stores answer without waiting; a store
 /// that would wait gives `None`.
-fn ready_now<F: Future>(f: F) -> Option<F::Output> {
-    let mut f = pin!(f);
-    match f.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(v) => Some(v),
-        Poll::Pending => None,
-    }
-}
-
 /// `RepoDirectory` over the repository store: active rows only.
 pub struct StoreDirectory<S>(pub Arc<S>);
 
@@ -105,16 +94,16 @@ impl<S: RepoStore> RepoDirectory for StoreDirectory<S> {
 /// store that would wait reads as unavailable, which denies (fundamental 07).
 pub struct RepoAbilities<S> {
     pub repos: Arc<S>,
-    pub abilities: Arc<MemAbilityStore>,
+    pub abilities: Arc<AnyAbilities>,
 }
 
 impl<S: RepoStore> AbilityStore for RepoAbilities<S> {
     fn repo(&self, repo: RepoId) -> Result<Option<RepoFacts>, StoreError> {
-        match ready_now(self.repos.get(repo)) {
+        match wait_now(self.repos.get(repo)) {
             Some(Ok(Some(r))) if r.active => Ok(Some(r.authz_facts())),
             Some(Ok(_)) => Ok(None),
             Some(Err(e)) => Err(StoreError(format!("{e:?}"))),
-            None => Err(StoreError("repository store did not answer synchronously".into())),
+            None => Err(StoreError("repository store did not answer (no multi-threaded runtime)".into())),
         }
     }
     fn user_grant(&self, user: u64, repo: RepoId) -> Result<Option<RoleRef>, StoreError> {
@@ -156,24 +145,24 @@ impl<S: RepoStore> AbilityStore for RepoAbilities<S> {
 /// bare `AbilityAuthorizer` only answers for the user layer and denies every
 /// token principal anything but public reads.
 pub type AppAuthz = CredentialAuthorizer<
-    AbilityAuthorizer<RepoAbilities<MemRepoStore>>,
-    AbilityAuthorizer<RepoAbilities<MemRepoStore>>,
+    AbilityAuthorizer<RepoAbilities<AnyRepos>>,
+    AbilityAuthorizer<RepoAbilities<AnyRepos>>,
 >;
 
-/// The ref update transaction of the in-memory application: `MemDb`'s ref
-/// history and outbox, and in the same call the repository's `pushed_at`
+/// The ref update transaction: the selected store's ref history and outbox
+/// (`AnyTx`), and in the same call the repository's `pushed_at`
 /// (legacy sets it for every ref update of a push,
 /// `HydroRepositoriesOnPushJob#update_repo_timestamps` and
 /// `Repository#update_pushed_at`, never moving it back). Derefs to the
-/// `MemDb`.
+/// `AnyTx`.
 pub struct PushDb {
-    pub db: MemDb,
-    repos: Arc<MemRepoStore>,
+    pub db: AnyTx,
+    repos: Arc<AnyRepos>,
 }
 
 impl std::ops::Deref for PushDb {
-    type Target = MemDb;
-    fn deref(&self) -> &MemDb {
+    type Target = AnyTx;
+    fn deref(&self) -> &AnyTx {
         &self.db
     }
 }
@@ -195,26 +184,44 @@ impl gitvault_core::ports::Transactional for PushDb {
 
 /// Every backend trait over one set of adapters. `G` is the git adapter
 /// (refs, objects, compare); `H` runs pre-receive hooks.
+/// The selectable stores of [`AppState`]. `Default` is every store in memory.
+#[derive(Default)]
+pub struct Stores {
+    pub tx: AnyTx,
+    pub reconcile: AnyReconcile,
+    pub repos: AnyRepos,
+    pub abilities: AnyAbilities,
+    pub accounts: AnyAccounts,
+    pub orgs: AnyOrgs,
+    pub tokens: AnyTokens,
+    /// The MySQL users store (`users`, `user_emails`, `email_roles`,
+    /// `reserved_logins`). `None` in memory, where the application keeps
+    /// users over `accounts` (`gitvault_app`'s `CoreUsers`).
+    pub users: Option<Arc<gitvault_store_mysql::accounts::MysqlUserStore>>,
+}
+
 pub struct AppState<G, H = MemHooks> {
     pub git: G,
     pub hooks: H,
     pub tx: PushDb,
     /// Discussions and merge settings (configuration entries in legacy).
     pub repo_settings: gitvault_repos::MemRepoSettings,
-    pub reconcile: MemReconcile,
+    pub reconcile: AnyReconcile,
     pub protections: MemProtections,
     pub rulesets: MemRulesets,
     pub releases: MemReleases,
-    pub repos: Arc<MemRepoStore>,
+    pub repos: Arc<AnyRepos>,
     /// Grants, teams and org roles (repository facts come from `repos`).
-    pub abilities: Arc<MemAbilityStore>,
-    pub accounts: MemAccounts,
+    pub abilities: Arc<AnyAbilities>,
+    pub accounts: AnyAccounts,
     /// Organizations' teams (organization rows themselves are `accounts`).
-    pub orgs: Arc<MemOrgStore>,
+    pub orgs: Arc<AnyOrgs>,
+    /// See [`Stores::users`].
+    pub users: Option<Arc<gitvault_store_mysql::accounts::MysqlUserStore>>,
     /// User abilities intersected with the credential's grant.
     pub authz: AppAuthz,
-    pub directory: StoreDirectory<MemRepoStore>,
-    pub tokens: TokenAuthenticator<MemTokenStore>,
+    pub directory: StoreDirectory<AnyRepos>,
+    pub tokens: TokenAuthenticator<AnyTokens>,
     pub clock: platform::SystemClock,
     pub config: AppConfig,
     api: ApiConfig,
@@ -231,8 +238,14 @@ impl<G, H> AppState<G, H> {
     /// Empty in-memory stores around `git` and `hooks`, with the legacy
     /// platform defaults (API versions, 60/5000 per hour in one process).
     pub fn new(git: G, hooks: H, config: AppConfig) -> Self {
-        let repos = Arc::new(MemRepoStore::new());
-        let abilities = Arc::new(MemAbilityStore::new());
+        Self::with_stores(git, hooks, config, Stores::default())
+    }
+
+    /// Like [`AppState::new`], over the given stores (in memory or MySQL,
+    /// see [`crate::stores`]).
+    pub fn with_stores(git: G, hooks: H, config: AppConfig, stores: Stores) -> Self {
+        let repos = Arc::new(stores.repos);
+        let abilities = Arc::new(stores.abilities);
         let api = config.api();
         crate::shared::WebBase::register(&config.api_base, &config.web_base);
         let platform = Arc::new(Platform::new(
@@ -243,9 +256,9 @@ impl<G, H> AppState<G, H> {
         Self {
             git,
             hooks,
-            tx: PushDb { db: MemDb::default(), repos: repos.clone() },
+            tx: PushDb { db: stores.tx, repos: repos.clone() },
             repo_settings: Default::default(),
-            reconcile: MemReconcile::default(),
+            reconcile: stores.reconcile,
             protections: MemProtections::default(),
             rulesets: MemRulesets::default(),
             releases: MemReleases::default(),
@@ -256,9 +269,10 @@ impl<G, H> AppState<G, H> {
             directory: StoreDirectory(repos.clone()),
             repos,
             abilities,
-            accounts: MemAccounts::default(),
-            orgs: Arc::new(MemOrgStore::default()),
-            tokens: TokenAuthenticator::new(MemTokenStore::new()),
+            accounts: stores.accounts,
+            orgs: Arc::new(stores.orgs),
+            users: stores.users,
+            tokens: TokenAuthenticator::new(stores.tokens),
             clock: platform::SystemClock,
             repos_config: ReposConfig {
                 api_base: config.api_base.clone(),
@@ -325,10 +339,10 @@ impl<T: RefStore + RefReader + ObjectReader + CompareReader + RepoInit + Send + 
 impl<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static> Backend for AppState<G, H> {
     type Refs = G;
     type Tx = PushDb;
-    type Reconcile = MemReconcile;
+    type Reconcile = AnyReconcile;
     type Authz = AppAuthz;
-    type Authn = TokenAuthenticator<MemTokenStore>;
-    type Dir = StoreDirectory<MemRepoStore>;
+    type Authn = TokenAuthenticator<AnyTokens>;
+    type Dir = StoreDirectory<AnyRepos>;
     type Protections = MemProtections;
     type Hooks = H;
     type Rulesets = MemRulesets;
@@ -339,7 +353,7 @@ impl<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static> Backend for AppS
     fn tx(&self) -> &PushDb {
         &self.tx
     }
-    fn reconcile(&self) -> &MemReconcile {
+    fn reconcile(&self) -> &AnyReconcile {
         &self.reconcile
     }
     fn authz(&self) -> &Self::Authz {
@@ -394,13 +408,13 @@ impl<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static> ReleasesBackend 
 }
 
 impl<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static> ReposBackend for AppState<G, H> {
-    type Store = MemRepoStore;
-    type Authn = TokenAuthenticator<MemTokenStore>;
+    type Store = AnyRepos;
+    type Authn = TokenAuthenticator<AnyTokens>;
     type Authz = AppAuthz;
-    type Abilities = MemAbilityStore;
-    type Accounts = MemAccounts;
+    type Abilities = AnyAbilities;
+    type Accounts = AnyAccounts;
 
-    fn repos(&self) -> &MemRepoStore {
+    fn repos(&self) -> &AnyRepos {
         &self.repos
     }
     fn authz(&self) -> &AppAuthz {
@@ -409,10 +423,10 @@ impl<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static> ReposBackend for
     fn authn(&self) -> &Self::Authn {
         &self.tokens
     }
-    fn abilities(&self) -> &MemAbilityStore {
+    fn abilities(&self) -> &AnyAbilities {
         &self.abilities
     }
-    fn accounts(&self) -> &MemAccounts {
+    fn accounts(&self) -> &AnyAccounts {
         &self.accounts
     }
     fn repos_config(&self) -> &ReposConfig {
@@ -449,9 +463,9 @@ impl<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static> ReposBackend for
 }
 
 impl<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static> AuthBackend for AppState<G, H> {
-    type Tokens = MemTokenStore;
+    type Tokens = AnyTokens;
     type Clock = gitvault_auth::SystemClock;
-    fn authenticator(&self) -> &TokenAuthenticator<MemTokenStore> {
+    fn authenticator(&self) -> &TokenAuthenticator<AnyTokens> {
         &self.tokens
     }
     fn config(&self) -> &ApiConfig {

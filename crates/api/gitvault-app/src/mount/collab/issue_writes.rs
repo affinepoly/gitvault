@@ -1,5 +1,5 @@
 //! The issue store as the issue endpoints write it ([`OutboxIssues`]): the
-//! shared [`MemIssueStore`] plus, in the call that writes a row, its outbox
+//! shared [`AnyIssues`] plus, in the call that writes a row, its outbox
 //! event (`issue.event` for opened / edited / closed / reopened,
 //! `issue.changed` for labels, assignees, milestone, lock, sub-issues and
 //! deletion). Timestamps and the comment counter are the store's own. Pull request writes
@@ -13,12 +13,13 @@ use gitvault_core::ids::RepoId;
 use gitvault_core::outbox::{IssueAction, IssueChange, OutboxPayload};
 use gitvault_issues::ids::{IssueId, IssueNumber, LabelId, MilestoneId, UserId};
 use gitvault_issues::{
-    Issue, IssueError, IssueState, IssueStore, Label, LabelSpec, MemIssueStore, Milestone, MilestoneSpec, NewIssue,
+    Issue, IssueError, IssueState, IssueStore, Label, LabelSpec, Milestone, MilestoneSpec, NewIssue,
     SubIssueGraph,
 };
 
 use super::outbox::Outbox;
 use super::recorder::Recorder;
+use crate::stores::AnyIssues;
 
 /// `issue.event` for `issue`.
 pub fn issue_event(outbox: &Outbox, issue: &Issue, action: IssueAction, actor: Option<u64>, previous_body: Option<String>) {
@@ -40,7 +41,7 @@ pub fn issue_changed(outbox: &Outbox, issue: &Issue, change: IssueChange) {
 
 /// See the module docs.
 pub struct OutboxIssues {
-    pub inner: Arc<MemIssueStore>,
+    pub inner: Arc<AnyIssues>,
     pub outbox: Arc<Outbox>,
     /// The repository of each label and milestone seen, so a deletion (by
     /// id only) can name the issues it changes. Every endpoint looks a
@@ -51,7 +52,7 @@ pub struct OutboxIssues {
 }
 
 impl OutboxIssues {
-    pub fn new(inner: Arc<MemIssueStore>, outbox: Arc<Outbox>, recorder: Recorder) -> Self {
+    pub fn new(inner: Arc<AnyIssues>, outbox: Arc<Outbox>, recorder: Recorder) -> Self {
         Self { inner, outbox, owners: Mutex::default(), recorder }
     }
 

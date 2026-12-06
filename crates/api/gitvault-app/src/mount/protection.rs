@@ -6,13 +6,14 @@
 //! suffixes are dispatched from `crate::routes::branch_splat` with
 //! `dispatch_branch_suffix`.
 
+use gitvault_api::stores::AnyOrgs;
 use std::future::Future;
 use std::sync::Arc;
 
 use axum::Router;
 
 use gitvault_api_protection::memory::{
-    MemActors, MemPolicy, MemProtectionStore, MemRuleSuites, MemRulesetStore,
+    MemActors, MemPolicy, MemRuleSuites, MemRulesetStore,
 };
 use gitvault_api_protection::ruleset::{RulesetRecord, RulesetSource};
 use gitvault_api_protection::{ProtectionBackend, ProtectionSettings, RulesetWriter};
@@ -20,14 +21,14 @@ use gitvault_core::ids::RepoId;
 use gitvault_core::ports::RulesetStore;
 use gitvault_core::rulesets::RepositoryRulesets;
 use gitvault_core::StorageError;
-use gitvault_orgs::memory::MemOrgStore;
 use gitvault_repos::model::AccountKind;
 use gitvault_repos::store::RepoStore;
 
 use crate::state::{Core, Full};
+use crate::stores::AnyProtections;
 
 pub struct Stores {
-    pub protections: MemProtectionStore,
+    pub protections: AnyProtections,
     pub rulesets: LinkedRulesets,
     pub actors: MemActors,
     pub policy: MemPolicy,
@@ -38,7 +39,7 @@ pub struct Stores {
 impl Stores {
     pub fn new(core: &Arc<Core>) -> Self {
         Self {
-            protections: MemProtectionStore::default(),
+            protections: AnyProtections::default(),
             rulesets: LinkedRulesets {
                 inner: MemRulesetStore::default(),
                 core: core.clone(),
@@ -103,8 +104,8 @@ impl RulesetStore for LinkedRulesets {
 
 impl ProtectionBackend for Full {
     type Api = Full;
-    type Orgs = MemOrgStore;
-    type Protections = MemProtectionStore;
+    type Orgs = AnyOrgs;
+    type Protections = AnyProtections;
     type Rulesets = LinkedRulesets;
     type Actors = MemActors;
     type Policy = MemPolicy;
@@ -113,10 +114,10 @@ impl ProtectionBackend for Full {
     fn api(&self) -> &Full {
         self
     }
-    fn orgs(&self) -> &MemOrgStore {
+    fn orgs(&self) -> &AnyOrgs {
         &self.core.orgs
     }
-    fn protections(&self) -> &MemProtectionStore {
+    fn protections(&self) -> &AnyProtections {
         &self.protection.protections
     }
     fn rulesets(&self) -> &LinkedRulesets {

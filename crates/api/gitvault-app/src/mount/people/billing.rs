@@ -2,7 +2,7 @@
 //! reports and organization budgets.
 //!
 //! Accounts are the core accounts, organization membership and ownership
-//! the core `MemOrgStore`, repositories the core repository store; usage
+//! the core `AnyOrgs`, repositories the core repository store; usage
 //! and budgets are in memory here. Billing customers, cost centers and
 //! enabled products are not modelled: accounts have no customer, and
 //! enterprises are not found (their billing needs a customer id).
@@ -15,6 +15,7 @@
 //! organization abilities). Installations are refused (their user layer,
 //! the bot, owns nothing).
 
+use gitvault_api::stores::AnyTokens;
 use std::future::{ready, Future};
 use std::sync::Arc;
 
@@ -27,7 +28,7 @@ use gitvault_api_billing::{
     BillingAccounts, BillingAction, BillingAuthorizer, BillingBackend, BillingResource, EnterpriseAccount, OrgAccount,
     UserAccount,
 };
-use gitvault_auth::{MemTokenStore, TokenAuthenticator};
+use gitvault_auth::TokenAuthenticator;
 use gitvault_core::auth::{account, AccountFacts, AccountScope, Decision, Principal};
 use gitvault_orgs::{MemberRole, OrgId, OrgStore, Organization, UserId};
 use gitvault_repos::model::{AccountKind, Repository};
@@ -152,7 +153,7 @@ impl BillingAccounts for BillingPeople {
 }
 
 impl BillingBackend for Full {
-    type Authn = TokenAuthenticator<MemTokenStore>;
+    type Authn = TokenAuthenticator<AnyTokens>;
     type Authz = BillingAuthz;
     type Accounts = BillingPeople;
     type Usage = MemUsage;

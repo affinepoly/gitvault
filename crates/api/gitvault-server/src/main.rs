@@ -4,13 +4,16 @@
 //! Repositories are read and written through the git CLI under
 //! `GITVAULT_GIT_ROOT` (`<root>/<repo_id>.git`), and served to git clients
 //! over smart HTTP on the same listener (`/{owner}/{repo}.git/...`) and,
-//! with `GITVAULT_SSH_BIND`, over SSH. Every other store is the
-//! in-memory adapter, so accounts, repository rows, tokens, grants,
-//! protections and releases start empty and are lost on exit. See
+//! with `GITVAULT_SSH_BIND`, over SSH. With
+//! `GITVAULT_MYSQL_URL_FILE` (or `GITVAULT_MYSQL_URL`) every domain with a
+//! MySQL adapter persists there (`gitvault_app::persistence`) and the rest
+//! stays in memory; without it every store is the in-memory adapter and
+//! starts empty. The server says at startup which domains are which. See
 //! `config.rs` for the settings.
 
 mod config;
 mod dev_seed;
+mod startup;
 
 use std::sync::Arc;
 
@@ -24,8 +27,10 @@ use gitvault_git::hooks::ScriptHooks;
 use gitvault_git::{FlatLocator, GitCli};
 
 use config::Config;
+use startup::{SeedPlan, Startup};
 
-#[tokio::main]
+// Multi-threaded: the synchronous MySQL ports block in place on it.
+#[tokio::main(flavor = "multi_thread")]
 async fn main() {
     let cfg = match Config::from_env() {
         Ok(c) => c,
@@ -41,8 +46,23 @@ async fn main() {
         Some(dir) => AnyHooks::Scripts(ScriptHooks::new(dir, locator.clone(), cfg.hook_timeout)),
         None => AnyHooks::default(),
     };
-    let core = AppState::new(git, hooks, app_cfg)
-        .with_ephemeral_writes(cfg.allow_ephemeral_writes)
+    let startup = Startup::new(&cfg);
+    let persistence = match startup.persistence().await {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("gitvault-server: {e}");
+            std::process::exit(2);
+        }
+    };
+    if let Err(e) = startup.migrate(&persistence).await {
+        eprintln!("gitvault-server: {e}");
+        std::process::exit(2);
+    }
+    startup.log_backends(&persistence);
+    let writes = startup.writes_allowed(&persistence);
+    let stores = persistence.core_stores(&cfg.git_root);
+    let core = AppState::with_stores(git, hooks, app_cfg, stores)
+        .with_ephemeral_writes(writes)
         .with_ssh_base(cfg.git.ssh.as_ref().map(|s| s.url_base.clone()));
     let git_config = match GitHost::config(&cfg) {
         Ok(c) => c,
@@ -51,8 +71,18 @@ async fn main() {
             std::process::exit(2);
         }
     };
-    let full = Arc::new(Full::new(core).with_git(git_config));
-    seed_if_configured(&cfg, &full, &locator).await;
+    let full = Arc::new(Full::with_persistence(core, &persistence).with_git(git_config));
+    match startup.seed_plan(&persistence).await {
+        Ok(SeedPlan::Off) => {}
+        Ok(SeedPlan::Seed) => seed_if_configured(&cfg, &full, &locator).await,
+        Ok(SeedPlan::AlreadySeeded) => {
+            eprintln!("gitvault-server: development seed skipped: the MySQL database already has accounts")
+        }
+        Err(e) => {
+            eprintln!("gitvault-server: development seed refused: {e}");
+            std::process::exit(2);
+        }
+    }
     let ssh = match GitHost::start_ssh(&cfg, full.clone()).await {
         Ok(task) => task,
         Err(e) => {
@@ -60,7 +90,7 @@ async fn main() {
             std::process::exit(2);
         }
     };
-    let result = serve(&cfg, full).await;
+    let result = serve(&cfg, full, writes).await;
     if let Some(task) = ssh {
         task.abort();
     }
@@ -184,7 +214,7 @@ async fn seed_if_configured(cfg: &Config, full: &Arc<Full>, locator: &FlatLocato
     );
 }
 
-async fn serve(cfg: &Config, state: Arc<Full>) -> std::io::Result<()> {
+async fn serve(cfg: &Config, state: Arc<Full>, writes: bool) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;
     // Config holds no secrets, so the summary is safe to print.
     eprintln!(
@@ -193,7 +223,11 @@ async fn serve(cfg: &Config, state: Arc<Full>) -> std::io::Result<()> {
         cfg.api_base,
         cfg.git_root.display(),
         cfg.hooks_dir.as_ref().map_or("none".into(), |d| d.display().to_string()),
-        if cfg.allow_ephemeral_writes { "ENABLED (in memory, lost on exit)" } else { "refused (503)" },
+        match (writes, cfg.mysql_url.is_some()) {
+            (false, _) => "refused (503)",
+            (true, false) => "ENABLED (in memory, lost on exit)",
+            (true, true) => "enabled",
+        },
     );
     let router = gitvault_app::app(state);
     axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>())

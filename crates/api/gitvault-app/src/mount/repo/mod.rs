@@ -95,15 +95,10 @@ pub fn routes() -> Router<Arc<Full>> {
         .merge(gitvault_api_webhooks::routes::<Full>())
 }
 
-/// Polls a future once. The in-memory stores answer without waiting; a
-/// store that would wait gives `None`.
+/// A store call from synchronous code (`gitvault_api::stores::wait_now`):
+/// in-memory stores answer at once, MySQL stores are waited for.
 fn ready_now<F: std::future::Future>(f: F) -> Option<F::Output> {
-    use std::task::{Context, Poll, Waker};
-    let mut f = std::pin::pin!(f);
-    match f.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(v) => Some(v),
-        Poll::Pending => None,
-    }
+    gitvault_api::stores::wait_now(f)
 }
 
 /// The active repository row, when the store answers at once.

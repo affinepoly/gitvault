@@ -4,7 +4,7 @@
 //! Users are one set of rows: [`users::CoreUsers`] puts the users domain's
 //! `UserStore` over the core accounts (which the URL rewrite and the
 //! repository endpoints read), and every crate's user port goes through it.
-//! Organizations and teams are the core `MemOrgStore`, grants and
+//! Organizations and teams are the core `AnyOrgs`, grants and
 //! repositories the core ability and repository stores, tokens the core
 //! token store. Within the group: one audit log (audit reads, sso and scim
 //! record), one set of SSO identity stores (sso and scim), one block store

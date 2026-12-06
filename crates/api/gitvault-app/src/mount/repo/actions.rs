@@ -44,9 +44,9 @@ use gitvault_actions::Timestamp;
 use gitvault_api::app::{AppAuthz, StoreDirectory};
 use gitvault_api::ApiConfig;
 use gitvault_api_actions::{ActionsBackend, MemActionsStore, WorkflowDispatcher};
-use gitvault_auth::{MemTokenStore, TokenAuthenticator};
+use gitvault_auth::TokenAuthenticator;
+use gitvault_api::stores::{AnyRepos, AnyTokens};
 use gitvault_core::ids::RepoId;
-use gitvault_repos::MemRepoStore;
 
 use crate::state::Full;
 
@@ -148,9 +148,9 @@ impl WorkflowDispatcher for NoServices {
 }
 
 impl ActionsBackend for Full {
-    type Authn = TokenAuthenticator<MemTokenStore>;
+    type Authn = TokenAuthenticator<AnyTokens>;
     type Authz = AppAuthz;
-    type Dir = StoreDirectory<MemRepoStore>;
+    type Dir = StoreDirectory<AnyRepos>;
     type Store = MemActionsStore;
     type Runs = MemRuns;
     type RunSvc = NoServices;

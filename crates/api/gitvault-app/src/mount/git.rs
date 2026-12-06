@@ -240,7 +240,7 @@ impl GitHttpBackend for Full {
     type Locator = FlatLocator;
     type Refs = Git;
     type Tx = gitvault_api::app::PushDb;
-    type Reconcile = gitvault_core::memory::MemReconcile;
+    type Reconcile = <Full as gitvault_api::Backend>::Reconcile;
     type Authz = gitvault_api::app::AppAuthz;
     type Authn = <Full as gitvault_api::Backend>::Authn;
     type Protections = <Full as gitvault_api::Backend>::Protections;

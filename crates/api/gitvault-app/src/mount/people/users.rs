@@ -1,7 +1,7 @@
 //! [`CoreUsers`]: the users domain's `UserStore` over the core accounts.
 //!
 //! Account rows (id, login, user or organization) are the core
-//! `MemAccounts` that the URL rewrite, the repository endpoints and every
+//! `AnyAccounts` that the URL rewrite, the repository endpoints and every
 //! other group read, so a user is the same everywhere. What the core row
 //! does not carry (suspension and spam flags, staff bits) is kept here per
 //! id; emails and reserved logins are a `MemUserStore`, with an index of
@@ -13,7 +13,7 @@
 //! `UTC_TIMESTAMP()` does) when it creates or updates an account.
 
 use std::collections::{BTreeMap, HashMap};
-use std::future::{ready, Future};
+use std::future::Future;
 use std::sync::{Arc, Mutex};
 
 use gitvault_users::{
@@ -22,13 +22,19 @@ use gitvault_users::{
 use gitvault_core::StorageError;
 use gitvault_repos::model::{Account, AccountKind};
 use gitvault_repos::store::AccountLookup;
+use gitvault_store_mysql::accounts::MysqlUserStore;
 
 use crate::state::Core;
 
 /// Clones share the same rows.
+///
+/// On MySQL (`core.users` is set) every call goes to the MySQL users store,
+/// whose `users` rows are also what the core accounts read; the in-memory
+/// fields below are then unused.
 #[derive(Clone)]
 pub struct CoreUsers {
     core: Arc<Core>,
+    mysql: Option<Arc<MysqlUserStore>>,
     /// The users-domain fields of accounts whose flags were changed.
     flags: Arc<Mutex<HashMap<u64, User>>>,
     /// Emails and reserved logins.
@@ -46,7 +52,8 @@ fn account_type(kind: AccountKind) -> AccountType {
 
 impl CoreUsers {
     pub fn new(core: Arc<Core>) -> Self {
-        Self { core, flags: Arc::default(), extra: Arc::new(MemUserStore::new()), email_owners: Arc::default() }
+        let mysql = core.users.clone();
+        Self { core, mysql, flags: Arc::default(), extra: Arc::new(MemUserStore::new()), email_owners: Arc::default() }
     }
 
     fn user_of(&self, a: Account) -> User {
@@ -68,16 +75,25 @@ impl CoreUsers {
 
     /// The user (or organization) with this id, synchronously.
     pub fn user_now(&self, id: u64) -> Option<User> {
+        if let Some(m) = &self.mysql {
+            return now_ready(m.get(UserId(id))).and_then(Result::ok).flatten();
+        }
         self.core.accounts.by_id(id).map(|a| self.user_of(a))
     }
 
     /// Case-insensitive login lookup, synchronously.
     pub fn by_login_now(&self, login: &str) -> Option<User> {
+        if let Some(m) = &self.mysql {
+            return now_ready(m.find_by_login(login)).and_then(Result::ok).flatten();
+        }
         self.core.accounts.by_login(login).map(|a| self.user_of(a))
     }
 
     /// The user's emails, synchronously.
     pub fn emails_now(&self, user: u64) -> Vec<UserEmail> {
+        if let Some(m) = &self.mysql {
+            return now_ready(m.emails(UserId(user))).and_then(Result::ok).unwrap_or_default();
+        }
         now_ready(self.extra.emails(UserId(user))).and_then(Result::ok).unwrap_or_default()
     }
 
@@ -131,65 +147,88 @@ impl CoreUsers {
 }
 
 impl UserStore for CoreUsers {
-    fn get(&self, id: UserId) -> impl Future<Output = Result<Option<User>, StorageError>> + Send + '_ {
-        ready(Ok(self.user_now(id.0)))
+    async fn get(&self, id: UserId) -> Result<Option<User>, StorageError> {
+        match &self.mysql {
+            Some(m) => m.get(id).await,
+            None => Ok(self.user_now(id.0)),
+        }
     }
 
-    fn find_by_login<'a>(&'a self, login: &'a str) -> impl Future<Output = Result<Option<User>, StorageError>> + Send + 'a {
-        ready(Ok(self.by_login_now(login)))
+    async fn find_by_login<'a>(&'a self, login: &'a str) -> Result<Option<User>, StorageError> {
+        match &self.mysql {
+            Some(m) => m.find_by_login(login).await,
+            None => Ok(self.by_login_now(login)),
+        }
     }
 
-    fn create_user<'a>(&'a self, new: &'a NewUser) -> impl Future<Output = Result<User, StorageError>> + Send + 'a {
-        ready(self.create_now(new))
+    async fn create_user<'a>(&'a self, new: &'a NewUser) -> Result<User, StorageError> {
+        match &self.mysql {
+            Some(m) => m.create_user(new).await,
+            None => self.create_now(new),
+        }
     }
 
-    fn update_user<'a>(&'a self, user: &'a User) -> impl Future<Output = Result<(), StorageError>> + Send + 'a {
-        ready(self.update_now(user))
+    async fn update_user<'a>(&'a self, user: &'a User) -> Result<(), StorageError> {
+        match &self.mysql {
+            Some(m) => m.update_user(user).await,
+            None => self.update_now(user),
+        }
     }
 
-    fn reserved_login<'a>(
-        &'a self,
-        login: &'a str,
-    ) -> impl Future<Output = Result<Option<ReservedLogin>, StorageError>> + Send + 'a {
-        self.extra.reserved_login(login)
+    async fn reserved_login<'a>(&'a self, login: &'a str) -> Result<Option<ReservedLogin>, StorageError> {
+        match &self.mysql {
+            Some(m) => m.reserved_login(login).await,
+            None => self.extra.reserved_login(login).await,
+        }
     }
 
-    fn emails(&self, user: UserId) -> impl Future<Output = Result<Vec<UserEmail>, StorageError>> + Send + '_ {
-        self.extra.emails(user)
+    async fn emails(&self, user: UserId) -> Result<Vec<UserEmail>, StorageError> {
+        match &self.mysql {
+            Some(m) => m.emails(user).await,
+            None => self.extra.emails(user).await,
+        }
     }
 
-    fn email_exists<'a>(&'a self, email: &'a str) -> impl Future<Output = Result<bool, StorageError>> + Send + 'a {
-        self.extra.email_exists(email)
+    async fn email_exists<'a>(&'a self, email: &'a str) -> Result<bool, StorageError> {
+        match &self.mysql {
+            Some(m) => m.email_exists(email).await,
+            None => self.extra.email_exists(email).await,
+        }
     }
 
-    fn add_email<'a>(&'a self, email: &'a UserEmail) -> impl Future<Output = Result<UserEmail, StorageError>> + Send + 'a {
+    async fn add_email<'a>(&'a self, email: &'a UserEmail) -> Result<UserEmail, StorageError> {
+        if let Some(m) = &self.mysql {
+            return m.add_email(email).await;
+        }
         let r = ready_or_unavailable(self.extra.add_email(email));
         if let Ok(stored) = &r {
             self.email_owners.lock().unwrap().insert(stored.id, stored.user_id);
         }
-        ready(r)
+        r
     }
 
-    fn replace_emails<'a>(
-        &'a self,
-        user: UserId,
-        emails: &'a [UserEmail],
-    ) -> impl Future<Output = Result<(), StorageError>> + Send + 'a {
+    async fn replace_emails<'a>(&'a self, user: UserId, emails: &'a [UserEmail]) -> Result<(), StorageError> {
+        if let Some(m) = &self.mysql {
+            return m.replace_emails(user, emails).await;
+        }
         let r = ready_or_unavailable(self.extra.replace_emails(user, emails));
         if r.is_ok() {
             let mut owners = self.email_owners.lock().unwrap();
             owners.retain(|_, u| *u != user);
             owners.extend(emails.iter().map(|e| (e.id, user)));
         }
-        ready(r)
+        r
     }
 
-    fn remove_email(&self, user: UserId, id: EmailId) -> impl Future<Output = Result<(), StorageError>> + Send + '_ {
+    async fn remove_email(&self, user: UserId, id: EmailId) -> Result<(), StorageError> {
+        if let Some(m) = &self.mysql {
+            return m.remove_email(user, id).await;
+        }
         let r = ready_or_unavailable(self.extra.remove_email(user, id));
         if r.is_ok() {
             self.email_owners.lock().unwrap().remove(&id);
         }
-        ready(r)
+        r
     }
 }
 
@@ -203,13 +242,9 @@ fn ready_or_unavailable<T, F: Future<Output = Result<T, StorageError>>>(f: F) ->
     now_ready(f).unwrap_or_else(|| Err(StorageError::Other("user store did not answer synchronously".into())))
 }
 
-/// Polls an in-memory (always ready) future: the in-memory stores' async
-/// ports, called from synchronous ones. A store that would wait reads as
-/// `None`.
+/// A store call from synchronous code (`gitvault_api::stores::wait_now`):
+/// in-memory stores answer at once, MySQL stores are waited for. `None`
+/// when it cannot be waited for (no multi-threaded runtime).
 pub fn now_ready<F: Future>(f: F) -> Option<F::Output> {
-    use std::task::{Context, Poll, Waker};
-    match std::pin::pin!(f).as_mut().poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(v) => Some(v),
-        Poll::Pending => None,
-    }
+    gitvault_api::stores::wait_now(f)
 }

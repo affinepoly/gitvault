@@ -17,6 +17,9 @@ gitvault-git = { path = "../../adapters/gitvault-git" }
 sha2 = "0.11"
 tower = { version = "0.5", default-features = false }
 gitvault-orgs = { path = "../../domain/gitvault-orgs" }
+# The MySQL variants of the selectable stores (src/stores.rs).
+gitvault-store-mysql = { path = "../../adapters/gitvault-store-mysql", default-features = false, features = ["accounts", "credentials", "jobs", "repos"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread"] }
 
 [dev-dependencies]
 gitvault-git = { path = "../../adapters/gitvault-git" }

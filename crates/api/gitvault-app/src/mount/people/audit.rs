@@ -1,6 +1,6 @@
 //! `gitvault-api-audit`: organization and enterprise audit logs.
 //!
-//! Organizations are the core `MemOrgStore`; the log is one
+//! Organizations are the core `AnyOrgs`; the log is one
 //! `MemAuditLog` that sso and scim record into ([`super::Stores::audit_log`]).
 //!
 //! A token reads an organization's log with the `read_org_audit_log_via_api`
@@ -10,6 +10,7 @@
 //! Enterprise logs stay closed to tokens (enterprise scopes are not
 //! modelled).
 
+use gitvault_api::stores::AnyOrgs;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
@@ -20,7 +21,7 @@ use gitvault_audit::time::Millis;
 use gitvault_audit::MemAuditLog;
 use gitvault_api_audit::{AuditBackend, AuditSettings};
 use gitvault_core::auth::{account, AccountFacts, Principal};
-use gitvault_orgs::{BusinessId, MemOrgStore, Organization};
+use gitvault_orgs::{BusinessId, Organization};
 
 use crate::state::Full;
 
@@ -37,13 +38,13 @@ pub struct Stores {
 
 impl AuditBackend for Full {
     type Api = Full;
-    type Orgs = MemOrgStore;
+    type Orgs = AnyOrgs;
     type Log = MemAuditLog;
 
     fn api(&self) -> &Full {
         self
     }
-    fn orgs(&self) -> &MemOrgStore {
+    fn orgs(&self) -> &AnyOrgs {
         &self.core.orgs
     }
     fn log(&self) -> &MemAuditLog {

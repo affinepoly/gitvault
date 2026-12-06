@@ -30,8 +30,10 @@ pub mod headers;
 pub mod hooks;
 pub mod identity;
 pub mod mount;
+pub mod persistence;
 pub mod routes;
 pub mod state;
+pub mod stores;
 
 pub use hooks::AnyHooks;
 pub use routes::{app, seeding_app};

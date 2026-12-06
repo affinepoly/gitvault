@@ -14,6 +14,7 @@
 //! the protection API's (`mount::protection`): what the API configures is
 //! what pushes, contents writes and merges enforce.
 
+use gitvault_api::stores::{AnyAbilities, AnyAccounts, AnyReconcile, AnyRepos, AnyTokens};
 use std::sync::Arc;
 
 use gitvault_api::app::{AppAuthz, AppState, StoreDirectory};
@@ -23,14 +24,11 @@ use gitvault_api::git_objects::ObjectsBackend;
 use gitvault_api::releases::{MemReleases, Release, ReleasesBackend};
 use gitvault_api::repos::{ReposBackend, ReposConfig};
 use gitvault_api::{ApiConfig, Backend};
-use gitvault_auth::{MemTokenStore, TokenAuthenticator};
-use gitvault_authz::MemAbilityStore;
+use gitvault_auth::TokenAuthenticator;
 use gitvault_core::ids::RepoId;
 use gitvault_core::ports::RepoInfo;
 use gitvault_api::app::PushDb;
-use gitvault_core::memory::MemReconcile;
 use gitvault_git::{FlatLocator, GitCli};
-use gitvault_repos::{MemAccounts, MemRepoStore};
 
 use crate::hooks::AnyHooks;
 use crate::mount;
@@ -54,11 +52,31 @@ pub struct Full {
 impl Full {
     /// Empty in-memory stores for every crate around `core`.
     pub fn new(core: Core) -> Self {
+        Self::with_persistence(core, &crate::persistence::Persistence::memory())
+    }
+
+    /// The mounted crates' stores around `core`, on MySQL where an adapter
+    /// is wired and the selection has a pool, in memory otherwise.
+    ///
+    /// # Parameters:
+    /// - `core`: the core state (build it with
+    ///   `Persistence::core_stores` for the core domains).
+    /// - `persistence`: the store selection.
+    ///
+    /// # Returns
+    /// The application state.
+    pub fn with_persistence(core: Core, persistence: &crate::persistence::Persistence) -> Self {
         let core = Arc::new(core);
         let people = mount::people::Stores::new(&core);
+        let mut protection = mount::protection::Stores::new(&core);
+        if let Some(pool) = persistence.pool() {
+            protection.protections = crate::stores::AnyProtections::Mysql(
+                gitvault_store_mysql::protection_rows::MysqlProtectionRows::new(pool.clone()),
+            );
+        }
         Self {
-            protection: mount::protection::Stores::new(&core),
-            collab: mount::collab::Stores::new(&core, &people),
+            protection,
+            collab: mount::collab::Stores::with_mysql(&core, &people, persistence.collab().as_ref()),
             repo: mount::repo::Stores::new(&core),
             git: mount::git::Stores::new(&core, mount::git::GitConfig::default()),
             people,
@@ -92,11 +110,11 @@ impl Full {
 impl Backend for Full {
     type Refs = Git;
     type Tx = PushDb;
-    type Reconcile = MemReconcile;
+    type Reconcile = AnyReconcile;
     type Authz = AppAuthz;
-    type Authn = TokenAuthenticator<MemTokenStore>;
-    type Dir = StoreDirectory<MemRepoStore>;
-    type Protections = gitvault_api_protection::memory::MemProtectionStore;
+    type Authn = TokenAuthenticator<AnyTokens>;
+    type Dir = StoreDirectory<AnyRepos>;
+    type Protections = crate::stores::AnyProtections;
     type Hooks = AnyHooks;
     type Rulesets = mount::protection::LinkedRulesets;
 
@@ -106,7 +124,7 @@ impl Backend for Full {
     fn tx(&self) -> &PushDb {
         &self.core.tx
     }
-    fn reconcile(&self) -> &MemReconcile {
+    fn reconcile(&self) -> &AnyReconcile {
         &self.core.reconcile
     }
     fn authz(&self) -> &AppAuthz {
@@ -177,10 +195,10 @@ impl ReleasesBackend for Full {
 impl ReposBackend for Full {
     /// Core's store, recording `repository.changed` with updates.
     type Store = mount::collab::repos::OutboxRepos;
-    type Authn = TokenAuthenticator<MemTokenStore>;
+    type Authn = TokenAuthenticator<AnyTokens>;
     type Authz = AppAuthz;
-    type Abilities = MemAbilityStore;
-    type Accounts = MemAccounts;
+    type Abilities = AnyAbilities;
+    type Accounts = AnyAccounts;
 
     fn repos(&self) -> &Self::Store {
         &self.collab.repo_writes
@@ -191,10 +209,10 @@ impl ReposBackend for Full {
     fn authz(&self) -> &AppAuthz {
         &self.core.authz
     }
-    fn abilities(&self) -> &MemAbilityStore {
+    fn abilities(&self) -> &AnyAbilities {
         &self.core.abilities
     }
-    fn accounts(&self) -> &MemAccounts {
+    fn accounts(&self) -> &AnyAccounts {
         &self.core.accounts
     }
     fn repos_config(&self) -> &ReposConfig {
@@ -236,9 +254,9 @@ impl ReposBackend for Full {
 }
 
 impl AuthBackend for Full {
-    type Tokens = MemTokenStore;
+    type Tokens = AnyTokens;
     type Clock = gitvault_auth::SystemClock;
-    fn authenticator(&self) -> &TokenAuthenticator<MemTokenStore> {
+    fn authenticator(&self) -> &TokenAuthenticator<AnyTokens> {
         &self.core.tokens
     }
     fn config(&self) -> &ApiConfig {

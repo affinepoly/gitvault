@@ -297,6 +297,55 @@ impl MysqlAbilityStore {
         self.set_direct_ability(at::USER, user, at::REPOSITORY, repo.get(), None).await
     }
 
+    /// A team's grant on a repository (`Repository#add_team`): the direct
+    /// `abilities` row Team -> `Repository`.
+    ///
+    /// # Parameters:
+    /// - `team`: the team.
+    /// - `repo`: the repository.
+    /// - `role`: read, write or admin.
+    ///
+    /// # Returns
+    /// Ok() when the row is written, Err() otherwise.
+    ///
+    /// # Errors
+    /// For triage, maintain and custom roles (they need `user_roles`, not
+    /// written yet), and on a database error.
+    pub async fn grant_team_async(&self, team: u64, repo: RepoId, role: RoleRef) -> Result<(), StorageError> {
+        let action = match role {
+            RoleRef::Preset(RepoRole::Read) => legacy::action::READ,
+            RoleRef::Preset(RepoRole::Write) => legacy::action::WRITE,
+            RoleRef::Preset(RepoRole::Admin) => legacy::action::ADMIN,
+            other => return Err(StorageError::Other(format!("role {other:?} needs user_roles, not written yet"))),
+        };
+        self.set_direct_ability(at::TEAM, team, at::REPOSITORY, repo.get(), Some(action)).await
+    }
+
+    /// Removes every team's direct grant on a repository (a transfer drops
+    /// them).
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository.
+    ///
+    /// # Returns
+    /// Ok() when done, Err() otherwise.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn revoke_teams_async(&self, repo: RepoId) -> Result<(), StorageError> {
+        sqlx::query(
+            "DELETE FROM abilities WHERE actor_type = ? AND subject_type = ? AND subject_id = ? AND priority = ?",
+        )
+        .bind(at::TEAM)
+        .bind(at::REPOSITORY)
+        .bind(repo.get())
+        .bind(priority::DIRECT)
+        .execute(&self.pools.abilities)
+        .await
+        .map_err(|e| map_error(&e, "abilities"))?;
+        Ok(())
+    }
+
     /// Team membership: the direct `abilities` row User -> `Team`, `read`
     /// for a member (`Team#add_member`).
     pub async fn add_team_member_async(&self, team: u64, user: u64) -> Result<(), StorageError> {

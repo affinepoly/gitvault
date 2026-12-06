@@ -56,9 +56,7 @@ mod search;
 pub mod timeline;
 
 use std::future::Future;
-use std::pin::pin;
 use std::sync::{Arc, OnceLock};
-use std::task::{Context, Poll, Waker};
 
 use axum::body::Bytes;
 use axum::extract::{Request, State};
@@ -77,7 +75,7 @@ use gitvault_commit_comments::memory::MemCommitComments;
 use gitvault_api_commit_comments::CommitCommentSettings;
 use gitvault_discussions::{DiscussionService, IssueSequence, MemDiscussionStore};
 use gitvault_api_discussions::DiscussionsConfig;
-use gitvault_issues::MemIssueStore;
+use crate::stores::{AnyComments, AnyEvents, AnyIssues, AnyReactions};
 use gitvault_projects::MemProjects;
 use gitvault_api_projects::ProjectsConfig;
 use gitvault_review_comments::memory::MemComments as ReviewComments;
@@ -94,7 +92,7 @@ use access::Perm;
 pub struct Stores {
     /// Issues, and the per-repository number sequence issues, pull requests
     /// and discussions share. Reads; writes go through `issue_writes`.
-    pub issues: Arc<MemIssueStore>,
+    pub issues: Arc<AnyIssues>,
     /// The issue store as the issue endpoints write it (outbox events).
     pub issue_writes: issue_writes::OutboxIssues,
     /// The outbox of every write of the application, relayed in process.
@@ -108,7 +106,7 @@ pub struct Stores {
     pub merger: pulls::Merger,
     pub accounts: pulls::Accounts,
     /// Discussions, numbered from the issue store's sequence.
-    pub discussions: DiscussionService<MemDiscussionStore, IssueSequence<MemIssueStore>>,
+    pub discussions: DiscussionService<MemDiscussionStore, IssueSequence<AnyIssues>>,
     pub discussions_config: DiscussionsConfig,
     /// Issue comments, reactions and events.
     pub timeline: timeline::Stores,
@@ -130,15 +128,50 @@ pub struct Stores {
 
 impl Stores {
     pub fn new(core: &Arc<Core>, people: &crate::mount::people::Stores) -> Self {
-        let issues = Arc::new(MemIssueStore::new());
+        Self::with_mysql(core, people, None)
+    }
+
+    /// The stores, with issues and the timeline on MySQL when a pool is
+    /// given.
+    ///
+    /// # Parameters:
+    /// - `core`: the core state.
+    /// - `people`: the accounts stores (pull request identities).
+    /// - `mysql`: the MySQL pool, or `None` for every store in memory.
+    ///
+    /// # Note
+    /// The other stores stay in memory (`crate::persistence::Domain::ALL`).
+    ///
+    /// # Returns
+    /// The stores.
+    pub fn with_mysql(
+        core: &Arc<Core>,
+        people: &crate::mount::people::Stores,
+        mysql: Option<&crate::persistence::MysqlCollab>,
+    ) -> Self {
+        let issues = Arc::new(match mysql {
+            Some(m) => AnyIssues::Mysql(gitvault_store_mysql::issues::MysqlIssueStore::new(m.pool.clone())),
+            None => AnyIssues::default(),
+        });
         let outbox = Arc::new(outbox::Outbox::default());
         let merger = pulls::Merger::default();
         merger.set_locator(core.git.locator().clone());
+        let (comments, reactions, events) = match mysql {
+            Some(m) => {
+                let t = Arc::new(gitvault_store_mysql::issues::MysqlTimelineStore::new(m.pool.clone()));
+                (AnyComments::Mysql(t.clone()), AnyReactions::Mysql(t.clone()), AnyEvents::Mysql(t))
+            }
+            None => (
+                AnyComments::Memory(Default::default()),
+                AnyReactions::Memory(Default::default()),
+                AnyEvents::Memory(Default::default()),
+            ),
+        };
         let recorder = recorder::Recorder {
             core: core.clone(),
             issues: issues.clone(),
             outbox: outbox.clone(),
-            events: Arc::default(),
+            events: Arc::new(events),
             xrefs: Arc::default(),
         };
         Stores {
@@ -154,7 +187,7 @@ impl Stores {
             )),
             discussions: DiscussionService::new(MemDiscussionStore::new(), IssueSequence(issues.clone())),
             discussions_config: discussions::config(core),
-            timeline: timeline::Stores::new(&issues, &outbox, &recorder),
+            timeline: timeline::Stores::new(&issues, &outbox, &recorder, comments, reactions),
             review_comments: review_comments::store(),
             commit_comments: MemCommitComments::default(),
             commit_comment_settings: commit_comments::settings(core),
@@ -327,15 +360,11 @@ pub async fn commit_comments_create(
 
 // ------------------------------------------------------------- helpers
 
-/// The output of a future that is already complete. The in-memory stores
-/// do their work when called and return ready futures; this reads them
-/// from the synchronous backend hooks. `None` if it is not ready.
+/// A store call from the synchronous backend hooks
+/// (`gitvault_api::stores::wait_now`): in-memory stores answer at once,
+/// MySQL stores are waited for. `None` when it cannot be waited for.
 fn now_or_never<F: Future>(f: F) -> Option<F::Output> {
-    let mut f = pin!(f);
-    match f.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(v) => Some(v),
-        Poll::Pending => None,
-    }
+    gitvault_api::stores::wait_now(f)
 }
 
 /// The repository row, `None` when unknown or unreadable.

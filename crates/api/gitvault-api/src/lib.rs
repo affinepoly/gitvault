@@ -19,6 +19,7 @@ mod refs;
 pub mod response;
 pub mod rewrite;
 pub mod shared;
+pub mod stores;
 
 use std::sync::Arc;
 

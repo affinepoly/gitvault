@@ -29,11 +29,11 @@ use gitvault_core::refs::Oid;
 use gitvault_git::compare::CompareReader;
 use gitvault_issues::ids::{IssueNumber, LabelId, MilestoneId, UserId};
 use gitvault_issues::references::IssueReference;
-use gitvault_issues::{Issue, IssueState, IssueStore, MemIssueStore};
+use gitvault_issues::{Issue, IssueState, IssueStore};
 use gitvault_repos::store::{AccountLookup, RepoStore};
 use gitvault_timeline::event::{EventPayload, EventType, NewEvent};
 use gitvault_timeline::ids::Timestamp;
-use gitvault_timeline::memory::MemEvents;
+use crate::stores::{AnyEvents, AnyIssues};
 use gitvault_timeline::ports::EventStore;
 use gitvault_timeline::record::{CrossReferenceStore, IssueSave, LabelSnapshot, MemCrossReferences, NewCrossReference};
 
@@ -51,11 +51,11 @@ pub struct Recorder {
     /// Repositories, accounts and git.
     pub core: Arc<Core>,
     /// The shared issue store.
-    pub issues: Arc<MemIssueStore>,
+    pub issues: Arc<AnyIssues>,
     /// The application outbox (closes record `issue.event`).
     pub outbox: Arc<Outbox>,
     /// The issue events the timeline reads.
-    pub events: Arc<MemEvents>,
+    pub events: Arc<AnyEvents>,
     /// The cross references the timeline reads.
     pub xrefs: Arc<MemCrossReferences>,
 }

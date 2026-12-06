@@ -10,14 +10,14 @@
 //! from those crates, which are not exposed: [`ContentDirectory`] finds no
 //! content, so only draft items can be added.
 
+use gitvault_api::stores::{AnyAbilities, AnyTokens};
 use std::future::{ready, Future};
 
 use serde_json::value::RawValue;
 
 use gitvault_projects::{ContentType, DataType, DenyNarrowedCredentials, MemProjects, OwnerKind};
 use gitvault_api_projects::{Account, AccountDirectory, ContentDirectory, ContentInfo, ProjectsBackend, ProjectsConfig};
-use gitvault_auth::{MemTokenStore, TokenAuthenticator};
-use gitvault_authz::MemAbilityStore;
+use gitvault_auth::TokenAuthenticator;
 use gitvault_core::auth::Principal;
 use gitvault_repos::model::AccountKind;
 use gitvault_repos::store::AccountLookup;
@@ -71,16 +71,16 @@ impl ContentDirectory for Full {
 
 impl ProjectsBackend for Full {
     type Store = MemProjects;
-    type Members = MemAbilityStore;
+    type Members = AnyAbilities;
     type Policy = DenyNarrowedCredentials;
     type Accounts = Full;
     type Content = Full;
-    type Authn = TokenAuthenticator<MemTokenStore>;
+    type Authn = TokenAuthenticator<AnyTokens>;
 
     fn store(&self) -> &MemProjects {
         &self.collab.projects
     }
-    fn membership(&self) -> &MemAbilityStore {
+    fn membership(&self) -> &AnyAbilities {
         &self.core.abilities
     }
     fn policy(&self) -> &DenyNarrowedCredentials {

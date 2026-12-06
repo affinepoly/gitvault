@@ -16,6 +16,15 @@
 //! yet. Only its hash is kept in the token store. Nothing here runs unless
 //! that setting is present.
 //!
+//! On MySQL (`GITVAULT_MYSQL_URL_FILE`) the seed runs only on an empty
+//! database (no `users` row; the server checks before calling [`seed`]),
+//! so a restart neither duplicates the data nor rewrites the token file.
+//! The ids above are then the first ones the tables hand out: the user is
+//! created through the users store and the repository id is allocated,
+//! and either differing is an error. The pull request and the release are
+//! left out there, because those domains are still in memory and would
+//! not survive the restart that the issues do.
+//!
 //! Accounts, the repository row, the token and the organization and team
 //! go straight into the domain stores: no endpoint creates them. Everything
 //! else goes through the endpoints, in process, as `dev` with that token
@@ -55,6 +64,8 @@ use gitvault_core::ids::RepoId;
 use gitvault_git::FlatLocator;
 use gitvault_orgs::{OrgId, OrgStore, Organization, Team, TeamId, UserId};
 use gitvault_repos::model::{Account, NetworkId, Repository, Visibility};
+use gitvault_repos::store::RepoStore;
+use gitvault_users::{AccountType, NewUser, UserStore};
 
 pub const DEV_USER_ID: u64 = 1;
 pub const DEV_USER_LOGIN: &str = "dev";
@@ -66,10 +77,38 @@ pub const DEV_TEAM_ID: u64 = 1;
 pub const DEV_TEAM_NAME: &str = "Core";
 
 /// Seeds the stores and writes the token to `token_file`.
+///
+/// # Parameters:
+/// - `full`: the application state.
+/// - `locator`: where the bare repositories live.
+/// - `token_file`: the file the token is written to; it must not exist.
+/// - `now`: Unix seconds, the accounts' creation time.
+///
+/// # Note
+/// On MySQL, call it only on an empty database (see the module docs).
+///
+/// # Returns
+/// Ok() when everything was created, Err() and a message otherwise.
+///
+/// # Errors
+/// When a store or an endpoint refuses a step, the ids differ from the
+/// expected ones on MySQL, or the token file cannot be created.
 pub async fn seed(full: &Arc<Full>, locator: &FlatLocator, token_file: &Path, now: u64) -> Result<(), String> {
     let core = &full.core;
+    let mysql = core.users.is_some();
     let repo_id = RepoId::new(DEV_REPO_ID).ok_or("invalid repository id")?;
     let user = Account::user(DEV_USER_ID, DEV_USER_LOGIN).created(now as i64);
+    if let Some(users) = &core.users {
+        let new = NewUser { login: DEV_USER_LOGIN.into(), account_type: AccountType::User, enterprise_managed: false };
+        let created = users.create_user(&new).await.map_err(|e| format!("cannot create {DEV_USER_LOGIN}: {e:?}"))?;
+        if created.id.0 != DEV_USER_ID {
+            return Err(format!("{DEV_USER_LOGIN} got id {}, not {DEV_USER_ID}: the database is not empty", created.id.0));
+        }
+        let allocated = core.repos.allocate_id().await.map_err(|e| format!("cannot allocate a repository id: {e:?}"))?;
+        if allocated != repo_id {
+            return Err(format!("the repository got id {allocated:?}, not {DEV_REPO_ID}: the database is not empty"));
+        }
+    }
     core.accounts.insert(user.clone());
     let author = Identities::of(full).git_author(DEV_USER_ID).ok_or("no development user")?;
     ensure_bare_repo(&locator.path_for(repo_id), &author)?;
@@ -116,7 +155,7 @@ pub async fn seed(full: &Arc<Full>, locator: &FlatLocator, token_file: &Path, no
     write_token(token_file, &token.raw)?;
 
     seed_org(full, now).await?;
-    seed_repository(full, &token.raw).await
+    seed_repository(full, &token.raw, mysql).await
 }
 
 /// `create_new` with mode 0600: an existing file is an error, never
@@ -149,7 +188,7 @@ async fn seed_org(full: &Full, now: u64) -> Result<(), String> {
 
 /// Labels, issues, a comment, a branch, a pull request and a release in
 /// `dev/hello`, through the endpoints.
-async fn seed_repository(full: &Arc<Full>, token: &str) -> Result<(), String> {
+async fn seed_repository(full: &Arc<Full>, token: &str, mysql: bool) -> Result<(), String> {
     let api = Api { app: gitvault_app::seeding_app(full.clone()), token };
     let repo = format!("/repos/{DEV_USER_LOGIN}/{DEV_REPO_NAME}");
 
@@ -200,6 +239,10 @@ async fn seed_repository(full: &Arc<Full>, token: &str) -> Result<(), String> {
             }),
         )
         .await?;
+    }
+    if mysql {
+        // Pull requests and releases are in memory (see the module docs).
+        return Ok(());
     }
     api.call(
         "POST",
