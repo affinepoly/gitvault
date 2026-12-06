@@ -664,3 +664,9 @@ impl DeadLetters for MemDeadLetters {
         std::future::ready(Ok(()))
     }
 }
+
+impl<T: DeadLetters + Sync> DeadLetters for &T {
+    fn dead_letter<'a>(&'a self, id: EventId, reason: &'a str) -> impl Future<Output = Result<(), StorageError>> + Send + 'a {
+        (**self).dead_letter(id, reason)
+    }
+}
