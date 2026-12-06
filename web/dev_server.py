@@ -115,6 +115,20 @@ def spa_fallback(path, accept, is_file):
     return "." not in last or "text/html" in (accept or "")
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Hands 3xx answers to the browser instead of following them, as a real reverse proxy does.
+
+    The API answers a renamed repository's old name with 301 to the repository's new location;
+    following it here would turn that into a 200 for the old name.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
+
+
 def _gzipped(path, st):
     key = (path, st.st_mtime_ns, st.st_size)
     with _gz_lock:
@@ -221,7 +235,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if self.headers.get(h):
                 req.add_header(h, self.headers[h])
         try:
-            resp = urllib.request.urlopen(req, timeout=30)
+            resp = _opener.open(req, timeout=30)
         except urllib.error.HTTPError as e:
             resp = e
         except (urllib.error.URLError, OSError) as e:

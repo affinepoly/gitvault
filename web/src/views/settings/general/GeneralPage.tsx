@@ -144,7 +144,17 @@ function RenameForm({ repo, onRenamed }: { repo: RepoSettings; onRenamed: (name:
     let live = true;
     const t = setTimeout(() => {
       api.get(repoBase(repo.owner.login, trimmed)).then(
-        () => live && setCheck({ name: trimmed, ok: false, message: `The repository ${trimmed} already exists on this account.` }),
+        (found: unknown) => {
+          if (!live) return;
+          // A renamed repository's old name redirects (301) to the repository it became, and the
+          // browser follows it: the name is taken only when the answer is a different repository
+          // that really has this name.
+          const r = found as { id?: number; name?: string } | null;
+          const taken = r?.id !== repo.id && r?.name?.toLowerCase() === trimmed.toLowerCase();
+          setCheck(taken
+            ? { name: trimmed, ok: false, message: `The repository ${trimmed} already exists on this account.` }
+            : { name: trimmed, ok: true, message: `${trimmed} is available.` });
+        },
         (e: unknown) => live && setCheck(e instanceof ApiError && e.status === 404 ? { name: trimmed, ok: true, message: `${trimmed} is available.` } : null),
       );
     }, 300);
