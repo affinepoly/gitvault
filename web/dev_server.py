@@ -8,7 +8,9 @@ Serves `web/dist` when it exists (the Vite build output), otherwise `web/`
 `--root DIR` overrides the directory.
 
 `/api/repositories/1` is forwarded as `/repositories/1` (GET, HEAD, POST, PUT,
-PATCH and DELETE, with the request body). Standard library only.
+PATCH and DELETE, with the request body). `/avatars/*` (GET, HEAD) is forwarded
+unchanged: on an IP or localhost base the API renders avatar URLs as
+`{web base}/avatars/u/{id}`. Standard library only.
 
 Static files are gzip-compressed when the client accepts it (compressed once
 and kept in memory), hashed files under /assets/ are cached for a year,
@@ -27,6 +29,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DIST = os.path.join(HERE, "dist")
 ROOT = DIST if os.path.isfile(os.path.join(DIST, "index.html")) else HERE
 FORWARD_REQ = ("Authorization", "Accept", "If-None-Match", "Content-Type", "X-GitVault-Api-Version")
+PROXIED = ("/api/", "/avatars/")
 DROP_RESP = {"transfer-encoding", "connection", "content-encoding", "content-length"}
 MAX_BODY = 64 * 1024 * 1024  # request bodies forwarded to the API
 COMPRESSIBLE = {".js", ".css", ".html", ".svg", ".json", ".map", ".txt", ".webmanifest"}
@@ -55,7 +58,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().__init__(*a, directory=self.root, **kw)
 
     def do_GET(self):
-        if self.path.startswith("/api/"):
+        if self.path.startswith(PROXIED):
             return self.proxy()
         if self.serve_static():
             return
@@ -63,7 +66,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def end_headers(self):
         # Caching for responses produced by SimpleHTTPRequestHandler itself.
-        if not self.path.startswith("/api/") and not getattr(self, "_cache_sent", False):
+        if not self.path.startswith(PROXIED) and not getattr(self, "_cache_sent", False):
             self.send_header("Cache-Control", self.cache_policy())
         super().end_headers()
 
@@ -103,7 +106,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return True
 
     def do_HEAD(self):
-        if self.path.startswith("/api/"):
+        if self.path.startswith(PROXIED):
             return self.proxy()
         return super().do_HEAD()
 
@@ -115,7 +118,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     do_POST = do_PUT = do_PATCH = do_DELETE = _write
 
     def proxy(self):
-        url = self.upstream + self.path[len("/api"):]
+        path = self.path[len("/api"):] if self.path.startswith("/api/") else self.path
+        url = self.upstream + path
         length = int(self.headers.get("Content-Length") or 0)
         if length > MAX_BODY:
             self.send_error(413)
@@ -159,7 +163,7 @@ def main():
     Handler.root = os.path.abspath(a.root)
     Handler.upstream = a.upstream.rstrip("/")
     srv = http.server.ThreadingHTTPServer((a.host, a.port), Handler)
-    print(f"GitVault web on http://{a.host}:{a.port}  serving {Handler.root}  (proxy /api -> {Handler.upstream})")
+    print(f"GitVault web on http://{a.host}:{a.port}  serving {Handler.root}  (proxy /api, /avatars -> {Handler.upstream})")
     if Handler.root != DIST:
         print("note: dist/ not built; run `npm run build` (or use `npm run dev`)")
     srv.serve_forever()
