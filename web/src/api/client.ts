@@ -245,6 +245,12 @@ export class Client {
   releases(r: RepoRef, page = 1): Promise<Release[]> {
     return this.get(`${repoBase(r)}/releases?per_page=30&page=${page}`);
   }
+  releaseByTag(r: RepoRef, tag: string): Promise<Release> {
+    return this.get(`${repoBase(r)}/releases/tags/${encPath(tag)}`);
+  }
+  latestRelease(r: RepoRef): Promise<Release> {
+    return this.get(`${repoBase(r)}/releases/latest`);
+  }
 }
 
 const MAX_CACHE = 500;

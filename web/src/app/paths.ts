@@ -31,6 +31,8 @@ export const blobPath = (r: RepoLoc, ref: string, path: string): string => `${re
 export const branchesPath = (r: RepoLoc, view?: string): string => `${repoPath(r)}/branches${view ? `/${seg(view)}` : ''}`;
 export const refsPath = (r: RepoLoc): string => `${repoPath(r)}/refs`;
 export const releasesPath = (r: RepoLoc): string => `${repoPath(r)}/releases`;
+/** One release (legacy `/releases/tag/{tag}`). */
+export const releaseTagPath = (r: RepoLoc, tag: string): string => `${repoPath(r)}/releases/tag/${segs(tag)}`;
 export const commitsPath = (r: RepoLoc, ref: string, path = ''): string =>
   `${repoPath(r)}/commits/${segs(ref)}${path ? `/${segs(path)}` : ''}`;
 export const commitPath = (r: RepoLoc, sha: string): string => `${repoPath(r)}/commit/${seg(sha)}`;

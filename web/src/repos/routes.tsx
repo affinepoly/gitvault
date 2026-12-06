@@ -4,6 +4,10 @@ import { CodeView } from '../code-view/CodeView';
 import { CompareView } from '../views/CompareView';
 import { RefsView } from '../views/RefsView';
 import { ReleasesView } from '../views/ReleasesView';
+import { ReleaseView } from '../views/ReleaseView';
+import { RepoActivityView } from '../views/RepoActivityView';
+import { CommitsView } from '../views/commits/CommitsView';
+import { CommitView } from '../views/commits/CommitView';
 import { RepoLayout } from './RepoLayout';
 import { RepoPlaceholder } from './RepoPlaceholder';
 import { repoTabRoutes } from '../views/repo-tabs/routes';
@@ -35,6 +39,10 @@ export const repoChildRoutes: RouteObject[] = [
   { path: 'refs', element: <RefsView /> },
   { path: 'compare/*', element: <CompareView /> },
   { path: 'releases', element: <ReleasesView /> },
+  { path: 'releases/tag/*', element: <ReleaseView /> },
+  { path: 'commits/*', element: <CommitsView /> },
+  { path: 'commit/:sha', element: <CommitView /> },
+  { path: 'activity', element: <RepoActivityView /> },
   { path: 'issues', element: <IssuesListView /> },
   { path: 'issues/new', element: <NewIssueView /> },
   { path: 'issues/:number', element: <IssueView /> },

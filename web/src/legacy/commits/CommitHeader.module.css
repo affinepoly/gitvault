@@ -1,0 +1,67 @@
+/* packages/commits/components/Commit/header/CommitHeader.module.css, rules unchanged (the custom-media header dropped: unused). */
+
+.commitMessageContainer {
+  position: relative;
+  display: flex;
+  min-height: 44px;
+  padding: var(--base-size-8) var(--base-size-12);
+  flex-direction: column;
+  border-bottom: solid var(--borderWidth-thin) var(--borderColor-default);
+  justify-content: center;
+}
+
+.commitBranchContainer {
+  padding: var(--base-size-8) var(--base-size-12);
+  display: flex;
+  gap: var(--base-size-8);
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-direction: column;
+  row-gap: var(--base-size-4);
+
+  &[data-files-changed-active='true'] {
+    border-bottom: solid var(--borderWidth-thin) var(--borderColor-default);
+  }
+
+  @media screen and (min-width: 768px) {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+.commitFilesChangedContainer {
+  padding: var(--base-size-8) var(--base-size-12);
+  display: flex;
+  gap: var(--base-size-8);
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-direction: row;
+  row-gap: var(--base-size-4);
+
+  @media screen and (min-width: 768px) {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+.commit-header-actions {
+  /* override the default PH_Actions behavior since it adds too much line height to our container */
+  height: auto !important;
+}
+
+.PageHeader_TitleArea {
+  min-width: 0;
+  align-items: center;
+}
+
+.PageHeader_Title {
+  min-width: 0;
+}
+
+.browseFilesTooltip {
+  display: flex;
+}
+
+.browseFilesButton {
+  color: var(--fgColor-default);
+}

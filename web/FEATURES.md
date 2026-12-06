@@ -39,10 +39,11 @@ Status: **done**, **next** (backend exists, UI not built), **needs backend**,
 | Refs | Ref list with Releases/Tags subnav | done | new (legacy look) | `git/matching-refs/` |
 | Refs | Filter refs by prefix | next | - | `git/matching-refs/{prefix}` |
 | Compare | Range editor, merge status, summary, commits by day, diff file tree, file headers, unified diffs | done | legacy-import (diffs, diff-lines, diff-file-header, diff-file-tree) | `/compare/{base}...{head}`; split view, context expansion next |
-| Commits | Commit history | next | - | `/commits` |
-| Commits | Commit detail with files and stats | next | - | `/commits/{ref}` |
+| Commits | Commit history: ref selector, History for a path, user filter, groups by day, Previous / Next | done | legacy-import (packages/commits Layout, ListHeader, Pagination, CommitGroup) | `/commits?sha=&path=&author=&page=` |
+| Commits | Commit detail: header (Browse files, attribution, message, parents, DiffStats), file tree and diffs | done | legacy-import (packages/commits CommitHeader + CSS) | `/commits/{ref}`; branch/tag containment and comments need backend |
 | Releases | Release list (labels, Markdown body, Releases/Tags subnav, Draft stub) | done | new (legacy look) | `/releases` |
-| Releases | Latest release, release by tag, release detail | next | - | `/releases/latest`, `/releases/tags/{tag}`, `/releases/{id}` |
+| Releases | Release page by tag (`/releases/tag/{tag}`), Latest label, title links to it | done | new (legacy look) | `/releases/tags/{tag}`, `/releases/latest` |
+| Repo | Activity page (`/{o}/{r}/activity`) | done | new (legacy look, feed items) | `/repos/{o}/{r}/events` |
 | Releases | Create / edit release, assets | needs backend | - | writes unsafe; asset storage missing |
 | Collaboration | Issues, pull requests, reviews, timeline | needs backend | - | domain crates without API |
 | Collaboration | Pull request reviews: review menu (Comment / Approve / Request changes, summary, pending comments, discard), inline threads on Files changed (hover add-comment, drag for multi-line ranges, replies, edit/delete, resolve/unresolve, Pending labels), review threads with diff preview and Outdated / Resolved labels in the Conversation timeline | done | legacy-import (pull-requests review-menu, toolbar ReviewMenuButton, comments ThreadPreview / PendingCommentPreview; diff-lines conversations) | `/pulls/{n}/comments[/{id}/replies]`, `/pulls/comments/{id}`, `/pulls/{n}/reviews[/{id}[/comments,/events]]` (not mounted yet, mocked); proposed: `pull_request_review_id` on comment create, `/pulls/comments/{id}/resolution` |

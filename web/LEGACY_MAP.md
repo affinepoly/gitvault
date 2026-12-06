@@ -60,7 +60,7 @@ round), **needs backend**, **out of scope**.
 | branch protection | `packages/branch-protections-read-only`, `packages/repos-branches/components/BranchProtectionShield.tsx` | Protection summary | later (`/branches/{name}`) |
 | `/:owner/:repo/compare/...` | Server-rendered in legacy (no React route). Diff pieces: `packages/diff-file-header`, `packages/diff-lines`, `packages/diffs`, `packages/diff-file-tree` | Compare view: summary, commits, files with diff header | import now (diff file header look, line colours). Split view, file tree, expand context: later. |
 | `/:owner/:repo/releases` | Server-rendered in legacy (`app/assets/stylesheets/bundles/releases`, a stub). Sidebar widget: `packages/code-view-sidebar/components/SidebarReleases.tsx` | Release list with tag, latest/pre-release/draft labels | import now (look of the sidebar entry, expanded to cards) |
-| `/:owner/:repo/commits`, `/commit/:oid` | `packages/commits` | Commit history and detail | later (`/commits`, `/commits/{ref}`) |
+| `/:owner/:repo/commits`, `/commit/:oid` | `packages/commits` | Commit history and detail | ported (`src/views/commits`, `src/legacy/commits`) |
 | `/:owner/:repo/blame/:branch/*` | `packages/code-view` blame entrypoint | Blame | needs backend |
 | `/edit`, `/new`, `/delete` file routes | `packages/code-view` edit/new/delete entrypoints, `packages/web-commit-dialog` | Web editing | needs backend |
 | `/:owner/:repo/issues*`, `/pulls*`, `/pull/:n/*` | `packages/issue-viewer`, `packages/pull-requests`, `packages/timeline-items`, `packages/list-view-items-issues-prs` | Issues, pull requests | needs backend |
