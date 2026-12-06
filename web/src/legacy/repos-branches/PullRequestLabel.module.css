@@ -1,0 +1,12 @@
+/*
+ * Re-written: the legacy packages/repos-branches/components/PullRequestLabel.module.css dump only
+ * kept the class-name map. The link wraps the status label without an underline.
+ */
+.PullRequestLink {
+  display: inline-flex;
+  align-items: center;
+
+  &:hover {
+    text-decoration: none;
+  }
+}
