@@ -26,39 +26,21 @@ use gitvault_store_mysql::webhooks::MysqlDeadLetters;
 use sqlx::mysql::MySqlPoolOptions;
 use sqlx::MySqlPool;
 
+mod common;
+
 const JOBS: &str = include_str!("../../../../schemas/jobs/0001_baseline.sql");
 const PUSHES_1: &str = include_str!("../../../../schemas/repositories_pushes/0001_ref_history_and_outbox.sql");
 const PUSHES_2: &str = include_str!("../../../../schemas/repositories_pushes/0002_outbox_envelope.sql");
-const TABLES: [&str; 6] = ["job_leases", "job_attempts", "reconcile_queue", "ref_history", "outbox", "outbox_dead_letters"];
-const DEAD_LETTERS: &str = "CREATE TABLE `outbox_dead_letters` (
-  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-  `event_id` bigint unsigned NOT NULL,
-  `reason` text NOT NULL,
-  `created_at` datetime(6) NOT NULL,
-  `replayed_at` datetime(6) DEFAULT NULL,
-  PRIMARY KEY (`id`)
-)";
-
+/// `outbox_dead_letters` is in the webhooks baseline.
+const WEBHOOKS: &str = include_str!("../../../../schemas/webhooks/0001_baseline.sql");
 fn url() -> String {
     std::env::var("GITVAULT_TEST_MYSQL_URL")
         .expect("GITVAULT_TEST_MYSQL_URL must be set to run the MySQL integration tests")
 }
 
-async fn run_script(pool: &MySqlPool, script: &str) {
-    let stmts = script.lines().filter(|l| !l.trim_start().starts_with("--")).collect::<Vec<_>>().join("\n");
-    for stmt in stmts.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-        sqlx::query(sqlx::AssertSqlSafe(stmt.to_owned())).execute(pool).await.expect("schema statement");
-    }
-}
-
 async fn fresh_pool() -> MySqlPool {
     let pool = MySqlPoolOptions::new().max_connections(8).connect(&url()).await.expect("connect");
-    for t in TABLES {
-        sqlx::query(sqlx::AssertSqlSafe(format!("DROP TABLE IF EXISTS {t}"))).execute(&pool).await.unwrap();
-    }
-    for script in [JOBS, PUSHES_1, PUSHES_2, DEAD_LETTERS] {
-        run_script(&pool, script).await;
-    }
+    common::reset(&pool, &[JOBS, PUSHES_1, PUSHES_2, WEBHOOKS]).await;
     pool
 }
 

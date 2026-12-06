@@ -2,10 +2,10 @@
 //!
 //! Ignored by default. Run with:
 //! `GITVAULT_TEST_MYSQL_URL=mysql://user:pass@127.0.0.1:3306/gitvault_test \
-//!  cargo test -p gitvault-store-mysql --test protection_integration -- --ignored`
+//!  cargo test -p gitvault-store-mysql --test protection -- --ignored --test-threads=1`
 //! Running them without the URL fails, so a skipped run never looks like a pass.
-//! The database must be disposable: the tests drop and create the legacy
-//! protection tables and `abilities` in one database (both pools point at it).
+//! The database must be disposable: the tests drop and create the `repositories`
+//! and `iam_abilities` tables in one database (both pools point at it).
 //! Table names are fixed constants, so the dynamic SQL is wrapped in `AssertSqlSafe`.
 
 use std::collections::HashSet;
@@ -14,39 +14,21 @@ use gitvault_core::ids::RepoId;
 use gitvault_core::ports::ProtectionStore;
 use gitvault_core::protection::{Enforcement, PullRequestRule};
 use gitvault_store_mysql::MysqlProtectionStore;
-use sqlx::mysql::MySqlPoolOptions;
 
-const PROTECTIONS: &str = include_str!("../schemas/branch_protections/0001_protected_branches.sql");
-const ABILITIES: &str = include_str!("../schemas/branch_protections/0002_abilities.sql");
-const TABLES: [&str; 6] = [
-    "branch_actor_allowances",
-    "protected_branches",
-    "required_deployments",
-    "required_status_checks",
-    "review_dismissal_allowances",
-    "abilities",
+mod common;
+use common::exec;
+
+/// The protection tables are in the `repositories` baseline (plus
+/// `required_deployments` in 0002); `abilities` is in `iam_abilities`.
+const SCHEMAS: [&str; 3] = [
+    include_str!("../../../../schemas/repositories/0001_baseline.sql"),
+    include_str!("../../../../schemas/repositories/0002_required_deployments.sql"),
+    include_str!("../../../../schemas/iam_abilities/0001_baseline.sql"),
 ];
 
-fn url() -> String {
-    std::env::var("GITVAULT_TEST_MYSQL_URL")
-        .expect("GITVAULT_TEST_MYSQL_URL must be set to run the MySQL integration tests")
-}
-
-async fn exec(pool: &sqlx::MySqlPool, sql: &str) {
-    sqlx::query(sqlx::AssertSqlSafe(sql.to_owned())).execute(pool).await.unwrap_or_else(|e| panic!("{sql}: {e}"));
-}
-
-async fn fresh_pool(url: &str) -> sqlx::MySqlPool {
-    let pool = MySqlPoolOptions::new().max_connections(4).connect(url).await.expect("connect");
-    for table in TABLES {
-        exec(&pool, &format!("DROP TABLE IF EXISTS {table}")).await;
-    }
-    for stmt in [PROTECTIONS, ABILITIES].iter().flat_map(|m| m.split(';')).map(str::trim) {
-        // Skip comment-only fragments.
-        if stmt.lines().any(|l| !l.trim().is_empty() && !l.trim_start().starts_with("--")) {
-            exec(&pool, stmt).await;
-        }
-    }
+async fn fresh_pool() -> sqlx::MySqlPool {
+    let pool = common::connect().await;
+    common::reset(&pool, &SCHEMAS).await;
     pool
 }
 
@@ -57,8 +39,7 @@ fn repo(n: u64) -> RepoId {
 #[tokio::test]
 #[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn reads_columns_children_and_allowances() {
-    let url = url();
-    let pool = fresh_pool(&url).await;
+    let pool = fresh_pool().await;
     exec(
         &pool,
         "INSERT INTO protected_branches (id, repository_id, name, created_at, updated_at, creator_id, \
@@ -112,11 +93,70 @@ async fn reads_columns_children_and_allowances() {
 #[tokio::test]
 #[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn unprotected_repository_is_empty_and_bad_level_errors() {
-    let url = url();
-    let pool = fresh_pool(&url).await;
+    let pool = fresh_pool().await;
     let store = MysqlProtectionStore::new(pool.clone(), pool.clone());
     assert!(store.protections(repo(1)).await.unwrap().is_empty());
 
     exec(&pool, "INSERT INTO protected_branches (id, repository_id, name, created_at, updated_at, creator_id, lock_branch_enforcement_level) VALUES (1, 1, 'main', NOW(), NOW(), 1, 7)").await;
     assert!(store.protections(repo(1)).await.is_err());
+}
+
+#[tokio::test]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
+async fn protection_rows_round_trip_and_the_rule_engine_reads_them() {
+    use gitvault_store_mysql::protection_rows::{Actors, MysqlProtectionRows, ProtectionRow};
+    let pool = fresh_pool().await;
+    let rows = MysqlProtectionRows::new(pool.clone());
+    let mut row = ProtectionRow {
+        repository_id: 42,
+        name: "main".into(),
+        creator_id: 1,
+        required_status_checks_enforcement_level: 2,
+        strict_required_status_checks_policy: true,
+        status_checks: vec![("ci".into(), None), ("lint".into(), Some(7))],
+        pull_request_reviews_enforcement_level: 1,
+        required_approving_review_count: 2,
+        dismissal_actors: Actors { users: vec![3], teams: vec![9], apps: vec![] },
+        pull_request_allowances: Actors { users: vec![4], teams: vec![], apps: vec![5] },
+        force_push_allowances: Actors { users: vec![6], ..Actors::default() },
+        block_force_pushes_enforcement_level: 2,
+        block_deletions_enforcement_level: 2,
+        required_deployments_enforcement_level: 2,
+        required_deployment_environments: vec!["prod".into()],
+        authorized_actors_only: true,
+        authorized: Actors { users: vec![8], teams: vec![10], apps: vec![] },
+        ..ProtectionRow::default()
+    };
+    let saved = rows.save(row.clone()).await.unwrap();
+    assert!(saved.id > 0 && saved.created_at > 0);
+    row.id = saved.id;
+    row.created_at = saved.created_at;
+    row.updated_at = saved.updated_at;
+    assert_eq!(rows.list(42).await.unwrap(), vec![row.clone()]);
+
+    // The push rule engine reads the same rows.
+    let core = MysqlProtectionStore::new(pool.clone(), pool.clone()).protections(repo(42)).await.unwrap();
+    assert_eq!(core.len(), 1);
+
+    // A second protection with the same name conflicts; an update replaces the children.
+    let mut dup = row.clone();
+    dup.id = 0;
+    assert!(matches!(rows.save(dup).await, Err(gitvault_core::error::StorageError::Conflict { .. })));
+    row.status_checks = vec![("build".into(), None)];
+    row.authorized = Actors::default();
+    row.authorized_actors_only = false;
+    let updated = rows.save(row.clone()).await.unwrap();
+    row.updated_at = updated.updated_at;
+    assert_eq!(rows.list(42).await.unwrap(), vec![row.clone()]);
+
+    assert!(rows.delete(42, row.id).await.unwrap());
+    assert!(!rows.delete(42, row.id).await.unwrap());
+    assert!(rows.list(42).await.unwrap().is_empty());
+    for table in ["required_status_checks", "required_deployments", "review_dismissal_allowances", "branch_actor_allowances"] {
+        let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 0, "{table}");
+    }
 }

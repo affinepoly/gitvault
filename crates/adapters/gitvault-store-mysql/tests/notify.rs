@@ -29,55 +29,12 @@ use gitvault_store_mysql::notify::{MysqlNotifyConsumer, MysqlNotifyStore, Notify
 use sqlx::mysql::MySqlPoolOptions;
 use sqlx::MySqlPool;
 
+mod common;
+
 const NOTIFICATIONS: &str = include_str!("../../../../schemas/notifications/0001_baseline.sql");
 const PROCESSED: &str = include_str!("../../../../schemas/notifications/0002_processed_events.sql");
-/// Verbatim from legacy db/notifications-entries-structure.sql; that keyspace is not in `schemas/` yet.
-const ENTRIES: &str = "CREATE TABLE `notification_entries` (
-  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` bigint unsigned NOT NULL,
-  `summary_id` bigint unsigned NOT NULL,
-  `list_type` varchar(64) NOT NULL DEFAULT 'Repository',
-  `list_id` bigint unsigned NOT NULL,
-  `thread_key` varchar(80) NOT NULL,
-  `unread` smallint DEFAULT '1',
-  `reason` varchar(40) DEFAULT NULL,
-  `updated_at` datetime DEFAULT NULL,
-  `last_read_at` datetime DEFAULT NULL,
-  `owner_id` bigint unsigned DEFAULT NULL,
-  `author_id` bigint unsigned DEFAULT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `by_summary` (`user_id`,`summary_id`),
-  UNIQUE KEY `index_notification_entries_for_user_by_thread` (`user_id`,`list_type`,`list_id`,`thread_key`),
-  KEY `by_user` (`user_id`,`reason`),
-  KEY `by_unread_user` (`user_id`,`unread`,`reason`),
-  KEY `index_notification_entries_on_unread_and_updated_at` (`unread`,`updated_at`),
-  KEY `index_notification_entries_on_user_id_and_updated_at` (`user_id`,`updated_at`),
-  KEY `index_notification_entries_for_list_by_thread` (`list_type`,`list_id`,`thread_key`),
-  KEY `index_notification_entries_for_user_by_list` (`user_id`,`list_type`,`list_id`,`reason`),
-  KEY `index_notification_entries_for_user_by_unread_list` (`user_id`,`list_type`,`list_id`,`unread`,`reason`),
-  KEY `user_id_and_unread_and_thread_key_and_list_type_and_list_id` (`user_id`,`unread`,`thread_key`,`list_type`,`list_id`),
-  KEY `user_id_and_unread_and_updated_at` (`user_id`,`unread`,`updated_at`),
-  KEY `user_id_and_unread_and_list_type_and_updated_at` (`user_id`,`unread`,`list_type`,`updated_at`),
-  KEY `user_id_and_list_type_and_updated_at` (`user_id`,`list_type`,`updated_at`),
-  KEY `index_notification_entries_on_updated_at` (`updated_at`),
-  KEY `user_id_and_owner_id_and_updated_at` (`user_id`,`owner_id`,`updated_at`),
-  KEY `user_id_and_author_id_and_updated_at` (`user_id`,`author_id`,`updated_at`),
-  KEY `index_on_author_id` (`author_id`),
-  KEY `index_on_owner_id` (`owner_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;";
-/// Verbatim from legacy db/notifications-summaries-structure.sql; not in `schemas/` yet.
-const SUMMARIES: &str = "CREATE TABLE `notification_summaries` (
-  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-  `list_type` varchar(64) COLLATE utf8mb4_unicode_520_ci NOT NULL DEFAULT 'Repository',
-  `list_id` bigint unsigned NOT NULL,
-  `raw_data` blob,
-  `thread_key` varchar(80) COLLATE utf8mb4_unicode_520_ci NOT NULL,
-  `created_at` datetime(6) NOT NULL,
-  `updated_at` datetime(6) NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `unique_notification_summaries_list_id_list_type_thread_key` (`list_id`,`list_type`,`thread_key`),
-  KEY `idx_updated_at_id_list_id_list_type_thread_key` (`updated_at`,`id`,`list_id`,`list_type`,`thread_key`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;";
+const ENTRIES: &str = include_str!("../../../../schemas/notifications_entries/0001_baseline.sql");
+const SUMMARIES: &str = include_str!("../../../../schemas/notifications_summaries/0001_baseline.sql");
 
 fn url() -> String {
     std::env::var("GITVAULT_TEST_MYSQL_URL")
@@ -88,26 +45,9 @@ async fn exec(pool: &MySqlPool, sql: &str) {
     sqlx::query(sqlx::AssertSqlSafe(sql.to_owned())).execute(pool).await.unwrap_or_else(|e| panic!("{sql}: {e}"));
 }
 
-/// Statements of a baseline file, comment lines removed before splitting
-/// (the header comments contain `;`).
-fn statements(file: &str) -> Vec<String> {
-    let body: String = file.lines().filter(|l| !l.trim_start().starts_with("--")).collect::<Vec<_>>().join("\n");
-    body.split(';').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
-}
-
-fn table_name(stmt: &str) -> Option<&str> {
-    let rest = stmt.strip_prefix("CREATE TABLE `")?;
-    rest.split('`').next()
-}
-
 async fn fresh_pool() -> MySqlPool {
     let pool = MySqlPoolOptions::new().max_connections(8).connect(&url()).await.expect("connect");
-    for stmt in [NOTIFICATIONS, PROCESSED, ENTRIES, SUMMARIES].iter().flat_map(|f| statements(f)) {
-        if let Some(t) = table_name(&stmt) {
-            exec(&pool, &format!("DROP TABLE IF EXISTS `{t}`")).await;
-        }
-        exec(&pool, &stmt).await;
-    }
+    common::reset(&pool, &[NOTIFICATIONS, PROCESSED, ENTRIES, SUMMARIES]).await;
     pool
 }
 
@@ -120,7 +60,7 @@ fn thread() -> ThreadRef {
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn thread_subscriptions_round_trip() {
     let pool = fresh_pool().await;
     let store = MysqlNotifyStore::new(NotifyPools::single(pool.clone()));
@@ -152,7 +92,7 @@ async fn thread_subscriptions_round_trip() {
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn repository_watch_levels() {
     let store = MysqlNotifyStore::new(NotifyPools::single(fresh_pool().await));
     let (u, r) = (UserId(3), repo());
@@ -194,7 +134,7 @@ fn entry(user: u64, summary: u64, at: i64, reason: Reason) -> NotificationEntry 
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn entries_list_and_mark() {
     let store = MysqlNotifyStore::new(NotifyPools::single(fresh_pool().await));
     store.put_entry(entry(1, 1, 100, Reason::Mention)).await.unwrap();
@@ -216,7 +156,7 @@ async fn entries_list_and_mark() {
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn settings_and_processed() {
     let pool = fresh_pool().await;
     let store = MysqlNotifyStore::new(NotifyPools::single(pool.clone()));
@@ -267,7 +207,7 @@ async fn web_only(pool: &MySqlPool, user: u64) {
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn consumer_commits_effects_and_marker_together() {
     let pool = fresh_pool().await;
     web_only(&pool, 1).await;
@@ -301,7 +241,7 @@ impl Outgoing for FailingOutgoing {
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn consumer_failure_rolls_back_every_effect() {
     let pool = fresh_pool().await;
     // User 2 gets email (the default), and the hand-off fails after user 1's

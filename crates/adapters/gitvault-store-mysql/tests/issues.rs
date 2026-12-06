@@ -22,6 +22,8 @@ use gitvault_timeline::reaction::{Emotion, ReactStatus, ReactionSubject};
 use sqlx::mysql::MySqlPoolOptions;
 use sqlx::MySqlPool;
 
+mod common;
+
 const ISSUES: &str = include_str!("../../../../schemas/issues_pull_requests/0001_issues.sql");
 const REPOSITORIES: &str = include_str!("../../../../schemas/repositories/0001_baseline.sql");
 
@@ -33,25 +35,11 @@ async fn exec(pool: &MySqlPool, sql: &str) {
     sqlx::query(sqlx::AssertSqlSafe(sql.to_owned())).execute(pool).await.unwrap_or_else(|e| panic!("{sql}: {e}"));
 }
 
-fn statements(file: &str) -> Vec<String> {
-    let body: String = file.lines().filter(|l| !l.trim_start().starts_with("--")).collect::<Vec<_>>().join("\n");
-    body.split(';').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
-}
-
-fn table_name(stmt: &str) -> &str {
-    stmt.split('`').nth(1).expect("CREATE TABLE `name`")
-}
-
 const REPO: u64 = 1;
 
 async fn setup() -> MySqlPool {
     let pool = MySqlPoolOptions::new().max_connections(4).connect(&url()).await.expect("connect");
-    let mut stmts = statements(ISSUES);
-    stmts.extend(statements(REPOSITORIES).into_iter().filter(|s| table_name(s) == "repository_sequences"));
-    for s in &stmts {
-        exec(&pool, &format!("DROP TABLE IF EXISTS `{}`", table_name(s))).await;
-        exec(&pool, s).await;
-    }
+    common::reset(&pool, &[ISSUES, REPOSITORIES]).await;
     exec(&pool, "INSERT INTO repository_sequences (repository_id, number, created_at, updated_at) VALUES (1, 0, NOW(), NOW())").await;
     pool
 }
@@ -61,7 +49,7 @@ fn repo() -> RepoId {
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn numbers_come_from_repository_sequences() {
     let pool = setup().await;
     let s = MysqlIssueStore::new(pool);
@@ -78,7 +66,7 @@ async fn numbers_come_from_repository_sequences() {
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn issue_round_trip_with_labels_milestone_pins_and_sub_issues() {
     let pool = setup().await;
     let s = MysqlIssueStore::new(pool);
@@ -118,7 +106,7 @@ async fn issue_round_trip_with_labels_milestone_pins_and_sub_issues() {
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn timeline_round_trip() {
     let pool = setup().await;
     let issues = MysqlIssueStore::new(pool.clone());

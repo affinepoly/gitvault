@@ -30,6 +30,8 @@ use gitvault_store_mysql::credentials::{
 use sqlx::mysql::MySqlPoolOptions;
 use sqlx::MySqlPool;
 
+mod common;
+
 const USERSD: &str = include_str!("../../../../schemas/usersd/0001_baseline.sql");
 const PERMISSIONS: &str = include_str!("../../../../schemas/permissions/0001_baseline.sql");
 const WEBHOOKS: &str = include_str!("../../../../schemas/webhooks/0001_baseline.sql");
@@ -47,38 +49,13 @@ async fn exec(pool: &MySqlPool, sql: &str) {
         .unwrap_or_else(|e| panic!("{sql}: {e}"));
 }
 
-fn statements(file: &str) -> Vec<String> {
-    let body: String = file
-        .lines()
-        .filter(|l| !l.trim_start().starts_with("--"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    body.split(';')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .collect()
-}
-
-fn table_name(stmt: &str) -> Option<&str> {
-    stmt.strip_prefix("CREATE TABLE `")?.split('`').next()
-}
-
 async fn fresh_pool() -> MySqlPool {
     let pool = MySqlPoolOptions::new()
         .max_connections(8)
         .connect(&url())
         .await
         .expect("connect");
-    for stmt in [USERSD, PERMISSIONS, WEBHOOKS, CREDENTIALS]
-        .iter()
-        .flat_map(|f| statements(f))
-    {
-        if let Some(t) = table_name(&stmt) {
-            exec(&pool, &format!("DROP TABLE IF EXISTS `{t}`")).await;
-        }
-        exec(&pool, &stmt).await;
-    }
+    common::reset(&pool, &[USERSD, PERMISSIONS, WEBHOOKS, CREDENTIALS]).await;
     pool
 }
 
@@ -113,7 +90,7 @@ fn pat(id: u64, raw: &str, now: u64) -> StoredToken {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn classic_pat_insert_find_bump_revoke() {
     let pool = fresh_pool().await;
     let store = MysqlTokenStore::new(
@@ -169,7 +146,7 @@ async fn classic_pat_insert_find_bump_revoke() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn oauth_tokens_are_destroyed_on_revoke() {
     let pool = fresh_pool().await;
     let store = MysqlTokenStore::new(
@@ -193,7 +170,7 @@ async fn oauth_tokens_are_destroyed_on_revoke() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn fine_grained_round_trip_and_revoke() {
     let pool = fresh_pool().await;
     let store = MysqlTokenStore::new(
@@ -314,7 +291,7 @@ fn installation(id: u64, target: Account, selection: RepositorySelection) -> Ins
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn app_store_reads_and_saves_installations() {
     let pool = fresh_pool().await;
     seed_app(&pool).await;
@@ -379,7 +356,7 @@ async fn app_store_reads_and_saves_installations() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn installation_tokens_unscoped_and_scoped() {
     let pool = fresh_pool().await;
     seed_app(&pool).await;

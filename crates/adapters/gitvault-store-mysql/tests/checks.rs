@@ -21,67 +21,10 @@ use gitvault_store_mysql::checks::{MysqlCheckStore, MysqlDeploymentStore, MysqlS
 use sqlx::mysql::MySqlPoolOptions;
 use sqlx::MySqlPool;
 
-const CHECKS: &str = include_str!("../../../../schemas/repositories_actions_checks/0001_baseline.sql");
-/// Verbatim from legacy db/issues-pull-requests-structure.sql; that keyspace is not in `schemas/` yet.
-const DEPLOYMENTS: &str = "
-CREATE TABLE `deployments` (
-  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-  `description` blob,
-  `payload` mediumblob,
-  `sha` varchar(64) NOT NULL,
-  `repository_id` bigint unsigned NOT NULL,
-  `creator_id` bigint unsigned NOT NULL,
-  `created_at` datetime DEFAULT NULL,
-  `updated_at` datetime DEFAULT NULL,
-  `ref` varbinary(1024) DEFAULT NULL,
-  `environment` varchar(255) DEFAULT 'production',
-  `task` varchar(128) DEFAULT 'deploy',
-  `transient_environment` tinyint(1) NOT NULL DEFAULT '0',
-  `production_environment` tinyint(1) NOT NULL DEFAULT '0',
-  `performed_by_integration_id` bigint unsigned DEFAULT NULL,
-  `latest_deployment_status_id` bigint unsigned DEFAULT NULL,
-  `latest_environment` varchar(255) DEFAULT NULL,
-  `latest_status_state` varchar(25) DEFAULT NULL,
-  `check_run_id` bigint DEFAULT NULL,
-  `environment_id` bigint unsigned DEFAULT NULL,
-  `latest_environment_id` bigint unsigned DEFAULT NULL,
-  `tree_oid` varchar(64) DEFAULT NULL,
-  PRIMARY KEY (`id`),
-  KEY `index_deployments_on_repository_environment_prod_and_transient` (`repository_id`,`environment`,`production_environment`,`transient_environment`),
-  KEY `index_deployments_on_repository_latest_env_created_at` (`repository_id`,`latest_environment`,`created_at`),
-  KEY `index_deployments_on_sha_repository_latest_env_created_at` (`repository_id`,`sha`,`latest_environment`,`created_at`),
-  KEY `index_deployments_on_repository_latest_status_state` (`repository_id`,`latest_environment`,`latest_status_state`),
-  KEY `index_deployments_on_check_run_id` (`check_run_id`),
-  KEY `index_deployments_on_repo_id_created_and_latest_environment` (`repository_id`,`created_at`,`latest_environment`),
-  KEY `index_deployments_on_repository_id_and_tree_oid` (`repository_id`,`tree_oid`),
-  KEY `index_deployments_on_repository_id_latest_status_and_created` (`repository_id`,`latest_status_state`,`created_at`),
-  KEY `index_deployments_on_repository_id_ref_and_created` (`repository_id`,`ref`,`created_at`),
-  KEY `index_deployments_on_repository_id_creator_id_and_created` (`repository_id`,`creator_id`,`created_at`),
-  KEY `index_deployments_on_repository_id_environment_and_created` (`repository_id`,`environment`,`created_at`),
-  KEY `index_deployments_on_repository_id_latest_status_transient` (`repository_id`,`latest_environment`,`latest_status_state`,`transient_environment`),
-  KEY `index_deployments_on_repository_id_environment_and_sha` (`repository_id`,`environment`,`sha`),
-  KEY `index_check_run_id_repository_id_created_at` (`check_run_id`,`repository_id`,`created_at`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;
+mod common;
 
-CREATE TABLE `deployment_statuses` (
-  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-  `state` varchar(25) NOT NULL DEFAULT 'unknown',
-  `description` text,
-  `target_url` varbinary(1024) DEFAULT NULL,
-  `deployment_id` bigint unsigned NOT NULL,
-  `creator_id` bigint unsigned NOT NULL,
-  `created_at` datetime DEFAULT NULL,
-  `updated_at` datetime DEFAULT NULL,
-  `environment_url` text,
-  `performed_by_integration_id` bigint unsigned DEFAULT NULL,
-  `environment` varchar(255) DEFAULT NULL,
-  `environment_id` bigint unsigned DEFAULT NULL,
-  `repository_id` bigint unsigned DEFAULT NULL,
-  PRIMARY KEY (`id`),
-  KEY `index_deployment_statuses_on_deployment_id` (`deployment_id`),
-  KEY `index_deployment_statuses_on_deployment_id_and_environment` (`deployment_id`,`environment`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;
-";
+const CHECKS: &str = include_str!("../../../../schemas/repositories_actions_checks/0001_baseline.sql");
+const DEPLOYMENTS: &str = include_str!("../../../../schemas/issues_pull_requests/0003_deployments.sql");
 
 fn url() -> String {
     std::env::var("GITVAULT_TEST_MYSQL_URL")
@@ -92,24 +35,9 @@ async fn exec(pool: &MySqlPool, sql: &str) {
     sqlx::query(sqlx::AssertSqlSafe(sql.to_owned())).execute(pool).await.unwrap_or_else(|e| panic!("{sql}: {e}"));
 }
 
-/// Statements of a baseline file, comment lines removed before splitting.
-fn statements(file: &str) -> Vec<String> {
-    let body: String = file.lines().filter(|l| !l.trim_start().starts_with("--")).collect::<Vec<_>>().join("\n");
-    body.split(';').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
-}
-
-fn table_name(stmt: &str) -> Option<&str> {
-    stmt.strip_prefix("CREATE TABLE `")?.split('`').next()
-}
-
 async fn fresh_pool() -> MySqlPool {
     let pool = MySqlPoolOptions::new().max_connections(16).connect(&url()).await.expect("connect");
-    for stmt in [CHECKS, DEPLOYMENTS].iter().flat_map(|f| statements(f)) {
-        if let Some(t) = table_name(&stmt) {
-            exec(&pool, &format!("DROP TABLE IF EXISTS `{t}`")).await;
-        }
-        exec(&pool, &stmt).await;
-    }
+    common::reset(&pool, &[CHECKS, DEPLOYMENTS]).await;
     pool
 }
 
@@ -149,7 +77,7 @@ where
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn status_insert_and_current_for_shas() {
     let pool = fresh_pool().await;
     let store = MysqlStatusStore::new(pool.clone());
@@ -168,7 +96,7 @@ async fn status_insert_and_current_for_shas() {
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn status_cap_holds_under_concurrency() {
     let pool = fresh_pool().await;
     // Seed MAX - 1 rows for (repo, sha, context).
@@ -260,7 +188,7 @@ fn run(suite_id: u64, name: &str, status: CheckStatus, conclusion: Option<Conclu
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn save_run_recomputes_suite_in_one_transaction() {
     let pool = fresh_pool().await;
     let store = MysqlCheckStore::new(pool.clone());
@@ -343,7 +271,7 @@ fn new_status(state: &str) -> NewDeploymentStatus {
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn deployment_status_flow_and_auto_inactive() {
     let pool = fresh_pool().await;
     let store = MysqlDeploymentStore::new(pool.clone());
@@ -371,7 +299,7 @@ async fn deployment_status_flow_and_auto_inactive() {
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn concurrent_successes_leave_exactly_one_active() {
     let pool = fresh_pool().await;
     let store = MysqlDeploymentStore::new(pool.clone());

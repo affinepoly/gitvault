@@ -231,6 +231,88 @@ impl MysqlAbilityStore {
         Self { pools }
     }
 
+    /// Sets (or with `None` removes) the direct `abilities` row
+    /// `actor -> subject`, in one `iam_abilities` transaction. Legacy keeps
+    /// one direct row per identity (`index_abilities_by_identity`).
+    pub async fn set_direct_ability(
+        &self,
+        actor_type: &'static str,
+        actor_id: u64,
+        subject_type: &'static str,
+        subject_id: u64,
+        action: Option<u8>,
+    ) -> Result<(), StorageError> {
+        let se = |e: sqlx::Error| map_error(&e, "abilities");
+        let mut tx = self.pools.abilities.begin().await.map_err(se)?;
+        let existing: Option<u64> = sqlx::query_scalar(
+            "SELECT id FROM abilities WHERE actor_type = ? AND actor_id = ? AND subject_type = ? \
+             AND subject_id = ? AND priority = ? ORDER BY id LIMIT 1 FOR UPDATE",
+        )
+        .bind(actor_type)
+        .bind(actor_id)
+        .bind(subject_type)
+        .bind(subject_id)
+        .bind(priority::DIRECT)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(se)?;
+        let q = match (existing, action) {
+            (None, None) => return Ok(()),
+            (Some(id), None) => sqlx::query("DELETE FROM abilities WHERE id = ?").bind(id),
+            (Some(id), Some(a)) => {
+                sqlx::query("UPDATE abilities SET action = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?").bind(a).bind(id)
+            }
+            (None, Some(a)) => sqlx::query(
+                "INSERT INTO abilities (actor_id, actor_type, action, subject_id, subject_type, priority, \
+                 created_at, updated_at, parent_id) VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 0)",
+            )
+            .bind(actor_id)
+            .bind(actor_type)
+            .bind(a)
+            .bind(subject_id)
+            .bind(subject_type)
+            .bind(priority::DIRECT),
+        };
+        q.execute(&mut *tx).await.map_err(se)?;
+        tx.commit().await.map_err(se)
+    }
+
+    /// A collaborator grant (`Repository#add_member`): the direct
+    /// `abilities` row User -> `Repository`. Only the roles an `abilities`
+    /// action expresses on its own (read, write, admin) are written; triage,
+    /// maintain and custom roles need a `user_roles` row, which this adapter
+    /// does not write yet, so they are refused instead of being downgraded.
+    pub async fn grant_user_async(&self, user: u64, repo: RepoId, role: RoleRef) -> Result<(), StorageError> {
+        let action = match role {
+            RoleRef::Preset(RepoRole::Read) => legacy::action::READ,
+            RoleRef::Preset(RepoRole::Write) => legacy::action::WRITE,
+            RoleRef::Preset(RepoRole::Admin) => legacy::action::ADMIN,
+            other => return Err(StorageError::Other(format!("role {other:?} needs user_roles, not written yet"))),
+        };
+        self.set_direct_ability(at::USER, user, at::REPOSITORY, repo.get(), Some(action)).await
+    }
+
+    /// Removes a collaborator's direct grant.
+    pub async fn revoke_user_async(&self, user: u64, repo: RepoId) -> Result<(), StorageError> {
+        self.set_direct_ability(at::USER, user, at::REPOSITORY, repo.get(), None).await
+    }
+
+    /// Team membership: the direct `abilities` row User -> `Team`, `read`
+    /// for a member (`Team#add_member`).
+    pub async fn add_team_member_async(&self, team: u64, user: u64) -> Result<(), StorageError> {
+        self.set_direct_ability(at::USER, user, at::TEAM, team, Some(legacy::action::READ)).await
+    }
+
+    /// Organization role: `admin` for an owner, `read` for a member (see
+    /// `org_role`).
+    pub async fn set_org_role_async(&self, user: u64, org: u64, role: OrgRole) -> Result<(), StorageError> {
+        let action = match role {
+            OrgRole::Owner => legacy::action::ADMIN,
+            _ => legacy::action::READ,
+        };
+        self.set_direct_ability(at::USER, user, at::ORGANIZATION, org, Some(action)).await
+    }
+
     pub async fn repo_async(&self, repo: RepoId) -> Result<Option<RepoFacts>, StorageError> {
         let row = sqlx::query(
             "SELECT owner_id, organization_id, public, maintained, locked, \

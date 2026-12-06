@@ -347,7 +347,10 @@ impl MysqlUserStore {
         .map_err(se("users"))?;
         let id = res.last_insert_id();
         tx.commit().await.map_err(se("users"))?;
-        Ok(User::new(UserId(id), new.login.clone(), new.account_type))
+        // Read back so the result carries the stored timestamps, as `get` does.
+        fetch_user(&self.pools.users, "id = ?", id)
+            .await?
+            .ok_or_else(|| bad_data(format!("users row {id} vanished after insert")))
     }
 
     async fn update_user_impl(&self, user: &User) -> Result<(), StorageError> {

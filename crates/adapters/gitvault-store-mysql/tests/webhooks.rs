@@ -20,10 +20,9 @@ use gitvault_webhooks::hook::{Hook, HookError, HookTarget};
 use gitvault_webhooks::payload::Envelope;
 use sqlx::mysql::MySqlPoolOptions;
 
-const BASELINE: &str = include_str!("../../../../schemas/webhooks/0001_baseline.sql");
-const TABLES: [&str; 6] =
-    ["hooks", "hook_config_attributes", "hook_event_subscriptions", "hook_deliveries", "processed_events", "outbox_dead_letters"];
+mod common;
 
+const BASELINE: &str = include_str!("../../../../schemas/webhooks/0001_baseline.sql");
 fn url() -> String {
     std::env::var("GITVAULT_TEST_MYSQL_URL")
         .expect("GITVAULT_TEST_MYSQL_URL must be set to run the MySQL integration tests")
@@ -31,17 +30,7 @@ fn url() -> String {
 
 async fn fresh_pool() -> sqlx::MySqlPool {
     let pool = MySqlPoolOptions::new().max_connections(4).connect(&url()).await.expect("connect");
-    for t in TABLES {
-        sqlx::query(sqlx::AssertSqlSafe(format!("DROP TABLE IF EXISTS {t}"))).execute(&pool).await.unwrap();
-    }
-    let stmts = BASELINE
-        .lines()
-        .filter(|l| !l.trim_start().starts_with("--"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    for stmt in stmts.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-        sqlx::query(sqlx::AssertSqlSafe(stmt.to_owned())).execute(&pool).await.expect("baseline statement");
-    }
+    common::reset(&pool, &[BASELINE]).await;
     pool
 }
 

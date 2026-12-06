@@ -21,6 +21,7 @@ use gitvault_core::ports::{OutboxEnvelope, PushRecord, Transactional};
 use sqlx::MySqlPool;
 
 pub mod protection;
+pub mod protection_rows;
 pub use protection::{MysqlProtectionStore, ProtectedBranchRow, ProtectionChildren};
 
 // One module per domain, each behind a default-on feature so a binary can
@@ -44,22 +45,26 @@ pub mod repos;
 #[cfg(feature = "webhooks")]
 pub mod webhooks;
 
-/// MySQL error codes that matter to the service.
+/// MySQL error numbers that matter to the service
+/// (`MySqlDatabaseError::number`; `DatabaseError::code` is the SQLSTATE).
 mod code {
-    pub const DUPLICATE_ENTRY: &str = "1062";
-    pub const DEADLOCK: &str = "1213";
-    pub const LOCK_WAIT_TIMEOUT: &str = "1205";
+    pub const DUPLICATE_ENTRY: u16 = 1062;
+    pub const DEADLOCK: u16 = 1213;
+    pub const LOCK_WAIT_TIMEOUT: u16 = 1205;
 }
 
 /// Maps a sqlx error to the domain's storage error. The table name is fixed
 /// per call site, so `Conflict` carries a static name.
 pub fn map_error(err: &sqlx::Error, table: &'static str) -> StorageError {
     match err {
-        sqlx::Error::Database(db) => match db.code().as_deref() {
-            Some(code::DUPLICATE_ENTRY) => StorageError::Conflict { table },
-            Some(code::DEADLOCK) | Some(code::LOCK_WAIT_TIMEOUT) => StorageError::Deadlock,
-            _ => StorageError::Other(db.message().to_owned()),
-        },
+        sqlx::Error::Database(db) => {
+            let number = db.try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>().map(|e| e.number());
+            match number {
+                Some(code::DUPLICATE_ENTRY) => StorageError::Conflict { table },
+                Some(code::DEADLOCK) | Some(code::LOCK_WAIT_TIMEOUT) => StorageError::Deadlock,
+                _ => StorageError::Other(db.message().to_owned()),
+            }
+        }
         sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed | sqlx::Error::Io(_) => {
             StorageError::Unavailable
         }

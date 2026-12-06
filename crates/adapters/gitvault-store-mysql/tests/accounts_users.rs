@@ -22,32 +22,11 @@ use gitvault_store_mysql::accounts::{MysqlUserStore, UserPools};
 use sqlx::mysql::MySqlPoolOptions;
 use sqlx::MySqlPool;
 
+mod common;
+
 const USERSD: &str = include_str!("../../../../schemas/usersd/0001_baseline.sql");
-/// Verbatim from legacy db/structure.sql (usersd; not yet in `schemas/usersd`).
-const EMAIL_ROLES: &str = "CREATE TABLE `email_roles` (
-  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` bigint unsigned NOT NULL,
-  `email_id` bigint unsigned NOT NULL,
-  `role` varchar(255) NOT NULL,
-  `public` tinyint(1) DEFAULT '1',
-  `created_at` datetime NOT NULL,
-  `updated_at` datetime NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `index_email_roles_on_email_id_and_role` (`email_id`,`role`),
-  KEY `index_email_roles_on_user_id_and_role_and_email_id` (`user_id`,`role`,`email_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;";
-/// Verbatim from legacy db/ballast-structure.sql (users_ballast; not yet in `schemas/`).
-const RESERVED_LOGINS: &str = "CREATE TABLE `reserved_logins` (
-  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-  `login` varchar(40) NOT NULL,
-  `created_at` datetime NOT NULL,
-  `updated_at` datetime NOT NULL,
-  `expires_at` datetime(6) DEFAULT NULL,
-  `kind` tinyint NOT NULL DEFAULT '0',
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `index_reserved_logins_on_login` (`login`),
-  KEY `index_reserved_logins_on_kind_and_login` (`kind`,`login`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;";
+const EMAIL_ROLES: &str = include_str!("../../../../schemas/usersd/0002_email_roles.sql");
+const RESERVED_LOGINS: &str = include_str!("../../../../schemas/users_ballast/0001_baseline.sql");
 
 fn url() -> String {
     std::env::var("GITVAULT_TEST_MYSQL_URL")
@@ -58,23 +37,9 @@ async fn exec(pool: &MySqlPool, sql: &str) {
     sqlx::query(sqlx::AssertSqlSafe(sql.to_owned())).execute(pool).await.unwrap_or_else(|e| panic!("{sql}: {e}"));
 }
 
-fn statements(file: &str) -> Vec<String> {
-    let body: String = file.lines().filter(|l| !l.trim_start().starts_with("--")).collect::<Vec<_>>().join("\n");
-    body.split(';').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
-}
-
-fn table_name(stmt: &str) -> Option<&str> {
-    stmt.strip_prefix("CREATE TABLE `")?.split('`').next()
-}
-
 async fn fresh() -> (MySqlPool, MysqlUserStore) {
     let pool = MySqlPoolOptions::new().max_connections(16).connect(&url()).await.expect("connect");
-    for stmt in [USERSD, EMAIL_ROLES, RESERVED_LOGINS].iter().flat_map(|f| statements(f)) {
-        if let Some(t) = table_name(&stmt) {
-            exec(&pool, &format!("DROP TABLE IF EXISTS `{t}`")).await;
-        }
-        exec(&pool, &stmt).await;
-    }
+    common::reset(&pool, &[USERSD, EMAIL_ROLES, RESERVED_LOGINS]).await;
     let store = MysqlUserStore::new(UserPools { users: pool.clone(), ballast: pool.clone() });
     (pool, store)
 }
@@ -90,7 +55,7 @@ fn email(user: UserId, addr: &str, roles: &[EmailRole]) -> UserEmail {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn users_round_trip_and_case_insensitive_logins() {
     let (_pool, s) = fresh().await;
     let u = s.create_user(&new_user("Octo")).await.unwrap();
@@ -122,7 +87,7 @@ async fn users_round_trip_and_case_insensitive_logins() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn concurrent_creates_with_case_variants_yield_one_user() {
     let (_pool, s) = fresh().await;
     let s = Arc::new(s);
@@ -143,7 +108,7 @@ async fn concurrent_creates_with_case_variants_yield_one_user() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn reserved_logins_are_downcased_lookups() {
     let (pool, s) = fresh().await;
     exec(
@@ -162,7 +127,7 @@ async fn reserved_logins_are_downcased_lookups() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn emails_roles_and_uniqueness() {
     let (_pool, s) = fresh().await;
     let a = s.create_user(&new_user("a")).await.unwrap().id;
@@ -202,7 +167,7 @@ async fn emails_roles_and_uniqueness() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn concurrent_email_writes_keep_invariants() {
     let (_pool, s) = fresh().await;
     let s = Arc::new(s);

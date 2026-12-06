@@ -24,155 +24,13 @@ use gitvault_store_mysql::pulls::{MysqlIssueBacking, MysqlPullStore};
 use sqlx::mysql::MySqlPoolOptions;
 use sqlx::MySqlPool;
 
+mod common;
+
+const ISSUES: &str = include_str!("../../../../schemas/issues_pull_requests/0001_issues.sql");
 const PULLS: &str = include_str!("../../../../schemas/issues_pull_requests/0002_pull_requests.sql");
+/// For `repository_sequences` (number allocation).
+const REPOSITORIES: &str = include_str!("../../../../schemas/repositories/0001_baseline.sql");
 
-/// Verbatim from legacy db/issues-pull-requests-structure.sql.
-const ISSUES: &str = "
-CREATE TABLE `issues` (
-  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-  `repository_id` bigint unsigned NOT NULL,
-  `user_id` bigint unsigned DEFAULT NULL,
-  `issue_comments_count` int DEFAULT '0',
-  `number` int DEFAULT '0',
-  `position` float DEFAULT '1',
-  `title` varbinary(1024) DEFAULT NULL,
-  `state` enum('closed','open') COLLATE utf8mb3_general_ci DEFAULT NULL,
-  `created_at` datetime DEFAULT NULL,
-  `updated_at` datetime DEFAULT NULL,
-  `closed_at` datetime DEFAULT NULL,
-  `pull_request_id` bigint unsigned DEFAULT NULL,
-  `milestone_id` bigint unsigned DEFAULT NULL,
-  `assignee_id` bigint unsigned DEFAULT NULL,
-  `contributed_at_timestamp` bigint DEFAULT NULL,
-  `contributed_at_offset` mediumint DEFAULT NULL,
-  `user_hidden` tinyint NOT NULL DEFAULT '0',
-  `performed_by_integration_id` bigint unsigned DEFAULT NULL,
-  `has_pull_request` tinyint(1) GENERATED ALWAYS AS ((`pull_request_id` is not null)) VIRTUAL NOT NULL,
-  `locked_at` datetime(6) DEFAULT NULL,
-  `compressed_body` mediumblob,
-  `state_reason` tinyint unsigned DEFAULT NULL,
-  `issue_type_id` bigint unsigned DEFAULT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `index_issues_on_pull_request_id_unique` (`pull_request_id`),
-  KEY `index_issues_on_milestone_id` (`milestone_id`),
-  KEY `index_issues_on_user_id_and_state_and_pull_request_id` (`user_id`,`state`,`pull_request_id`),
-  KEY `index_issues_on_repository_id_and_number` (`repository_id`,`number`),
-  KEY `index_issues_on_user_id_and_user_hidden` (`user_id`,`user_hidden`),
-  KEY `index_issues_on_repository_id_and_user_id` (`repository_id`,`user_id`),
-  KEY `index_issues_on_repository_id_and_state_and_user_hidden` (`repository_id`,`state`,`user_hidden`),
-  KEY `repository_id_and_state_and_pull_request_id_and_user` (`repository_id`,`state`,`pull_request_id`,`user_hidden`,`user_id`),
-  KEY `index_issues_on_repository_id_and_pull_request_id_and_created_at` (`repository_id`,`pull_request_id`,`created_at`),
-  KEY `index_issues_on_repository_id_and_pull_request_id_and_closed_at` (`repository_id`,`pull_request_id`,`closed_at`),
-  KEY `index_issues_on_user_id_and_repository_id` (`user_id`,`repository_id`),
-  KEY `index_issues_on_repository_id_and_user_hidden_and_user_id` (`repository_id`,`user_hidden`,`user_id`),
-  KEY `repository_id_and_updated_at_and_state_and_pr_id_and_user` (`repository_id`,`updated_at`,`state`,`pull_request_id`,`user_hidden`,`user_id`),
-  KEY `repository_id_and_created_at_and_state_and_pr_id_and_user` (`repository_id`,`created_at`,`state`,`pull_request_id`,`user_hidden`,`user_id`,`updated_at`),
-  KEY `index_issues_on_user_id_and_created_at_and_pull_request_id` (`user_id`,`created_at`,`pull_request_id`),
-  KEY `issues_on_repository_id_state_created_at_id_user_hidden_user_id` (`repository_id`,`state`,`created_at`,`id`,`user_hidden`,`user_id`,`pull_request_id`,`updated_at`),
-  KEY `issues_on_repository_id_state_updated_at_id_user_hidden_user_id` (`repository_id`,`state`,`updated_at`,`id`,`user_hidden`,`user_id`,`pull_request_id`,`created_at`),
-  KEY `index_issues_on_issue_type_id` (`issue_type_id`),
-  KEY `repo_id_and_state_and_has_pr_and_created_at_and_user_and_pr_id` (`repository_id`,`state`,`has_pull_request`,`created_at`,`id`,`user_hidden`,`user_id`,`pull_request_id`),
-  KEY `index_issues_repo_updated_at_id_pr_state_user_hidden_user` (`repository_id`,`updated_at`,`id`,`has_pull_request`,`state`,`user_hidden`,`user_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;
-";
-
-/// Verbatim from legacy db/issues-pull-requests-structure.sql.
-const ISSUE_EVENTS: &str = "
-CREATE TABLE `issue_events` (
-  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-  `issue_id` bigint unsigned DEFAULT NULL,
-  `actor_id` bigint unsigned DEFAULT NULL,
-  `repository_id` bigint unsigned DEFAULT NULL,
-  `event` enum('abandoned_review','added_to_merge_queue','added_to_project','assigned','auto_merge_disabled','auto_merge_enabled','auto_rebase_enabled','auto_squash_enabled','automatic_base_change_failed','automatic_base_change_succeeded','base_ref_changed','base_ref_deleted','base_ref_force_pushed','closed','comment_deleted','connected','convert_to_draft','converted_note_to_issue','converted_to_discussion','demilestoned','deployed','deployment_environment_changed','disconnected','head_ref_cleaned','head_ref_deleted','head_ref_force_pushed','head_ref_restored','labeled','locked','marked_as_duplicate','mentioned','merged','milestoned','moved_columns_in_project','pinned','ready_for_review','referenced','removed_from_merge_queue','removed_from_project','renamed','reopened','reverted','review_abandoned','review_dismissed','review_request_removed','review_requested','review_unrequested','signoff','signoff_canceled','slash_command_executed','subscribed','transferred','unassigned','unlabeled','unlocked','unmarked_as_duplicate','unpinned','unsubscribed','user_blocked','converted_from_draft','added_to_project_v2','removed_from_project_v2','project_v2_item_status_changed','sub_issue_added','sub_issue_removed','parent_issue_added','parent_issue_removed','issue_type_added','issue_type_removed','issue_type_changed','copilot_work_started','copilot_work_finished','copilot_work_finished_failure','blocked_by_added','blocked_by_removed','blocking_added','blocking_removed','issue_field_added','issue_field_removed','issue_field_changed','issue_comment_pinned','issue_comment_unpinned','archived','unarchived','copilot_pull_request_created','added_to_stack','removed_from_stack','relates_to_added','relates_to_removed') COLLATE utf8mb3_general_ci NOT NULL,
-  `commit_id` varchar(64) COLLATE utf8mb3_general_ci DEFAULT NULL,
-  `created_at` datetime DEFAULT NULL,
-  `commit_repository_id` bigint unsigned DEFAULT NULL,
-  `referencing_issue_id` bigint unsigned DEFAULT NULL,
-  `performed_by_integration_id` bigint unsigned DEFAULT NULL,
-  `user_hidden` tinyint NOT NULL DEFAULT '0',
-  `source_id` varchar(36) DEFAULT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `index_issue_events_on_issue_id_and_event_and_commit_id` (`issue_id`,`event`,`commit_id`),
-  UNIQUE KEY `index_issue_events_on_issue_id_and_ref_issue_id` (`issue_id`,`event`,`referencing_issue_id`),
-  UNIQUE KEY `idx_issue_events_event_source_id_issue_id` (`event`,`source_id`,`issue_id`),
-  KEY `index_issue_events_on_repository_id_event` (`repository_id`,`event`),
-  KEY `index_issue_events_on_repo_id_issue_id_and_event` (`repository_id`,`issue_id`,`event`),
-  KEY `index_issue_events_on_actor_id_and_event_and_created_at` (`actor_id`,`event`,`created_at`),
-  KEY `index_issue_events_on_repository_id_and_created_at` (`repository_id`,`created_at`),
-  KEY `index_issue_events_on_issue_id_and_event_and_created_at` (`issue_id`,`event`,`created_at`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;
-";
-
-/// Verbatim from legacy db/issues-pull-requests-structure.sql.
-const ISSUE_EVENT_DETAILS: &str = "
-CREATE TABLE `issue_event_details` (
-  `id` bigint NOT NULL AUTO_INCREMENT,
-  `issue_event_id` bigint unsigned NOT NULL,
-  `label_id` bigint DEFAULT NULL,
-  `label_name` varbinary(1024) DEFAULT NULL,
-  `label_color` varchar(6) COLLATE utf8mb4_unicode_520_ci DEFAULT NULL,
-  `label_text_color` varchar(6) COLLATE utf8mb4_unicode_520_ci DEFAULT NULL,
-  `milestone_title` varbinary(1024) DEFAULT NULL,
-  `subject_id` bigint unsigned DEFAULT NULL,
-  `subject_type` varchar(20) COLLATE utf8mb4_unicode_520_ci DEFAULT NULL,
-  `title_was` varbinary(1024) DEFAULT NULL,
-  `title_is` varbinary(1024) DEFAULT NULL,
-  `deployment_id` bigint unsigned DEFAULT NULL,
-  `ref` varchar(255) COLLATE utf8mb4_unicode_520_ci DEFAULT NULL,
-  `before_commit_oid` char(64) COLLATE utf8mb4_unicode_520_ci DEFAULT NULL,
-  `after_commit_oid` char(64) COLLATE utf8mb4_unicode_520_ci DEFAULT NULL,
-  `pull_request_review_state_was` int DEFAULT NULL,
-  `message` mediumblob,
-  `pull_request_review_id` bigint unsigned DEFAULT NULL,
-  `column_name` varbinary(1024) DEFAULT NULL,
-  `previous_column_name` varbinary(1024) DEFAULT NULL,
-  `card_id` bigint unsigned DEFAULT NULL,
-  `review_request_id` bigint unsigned DEFAULT NULL,
-  `performed_by_project_workflow_action_id` bigint unsigned DEFAULT NULL,
-  `lock_reason` varchar(30) COLLATE utf8mb4_unicode_520_ci DEFAULT NULL,
-  `milestone_id` bigint unsigned DEFAULT NULL,
-  `deployment_status_id` bigint unsigned DEFAULT NULL,
-  `created_at` datetime DEFAULT NULL,
-  `updated_at` datetime DEFAULT NULL,
-  `block_duration_days` int DEFAULT NULL,
-  `repository_id` bigint unsigned DEFAULT NULL,
-  `state_reason` tinyint unsigned DEFAULT NULL,
-  `project_id` bigint unsigned DEFAULT NULL,
-  `project_previous_status` text COLLATE utf8mb4_unicode_520_ci,
-  `project_status` text COLLATE utf8mb4_unicode_520_ci,
-  `issue_type_id` bigint unsigned DEFAULT NULL,
-  `issue_type_name` varchar(64) COLLATE utf8mb4_unicode_520_ci DEFAULT NULL,
-  `issue_type_color` varchar(6) COLLATE utf8mb4_unicode_520_ci DEFAULT NULL,
-  `prev_issue_type_id` bigint unsigned DEFAULT NULL,
-  `prev_issue_type_name` varchar(64) COLLATE utf8mb4_unicode_520_ci DEFAULT NULL,
-  `prev_issue_type_color` varchar(6) COLLATE utf8mb4_unicode_520_ci DEFAULT NULL,
-  `trigger_source_type` varchar(255) COLLATE utf8mb4_unicode_520_ci DEFAULT NULL,
-  `trigger_source_url` text COLLATE utf8mb4_unicode_520_ci,
-  `issue_field_id` bigint unsigned DEFAULT NULL,
-  `issue_field_name` varchar(255) COLLATE utf8mb4_unicode_520_ci DEFAULT NULL,
-  `issue_field_data_type` tinyint DEFAULT NULL,
-  `issue_field_value` json DEFAULT NULL,
-  `prev_issue_field_value` json DEFAULT NULL,
-  `issue_field_value_color` int DEFAULT NULL,
-  `prev_issue_field_value_color` int DEFAULT NULL,
-  PRIMARY KEY (`id`),
-  KEY `index_issue_event_details_on_issue_event_id_and_subject_type` (`issue_event_id`,`subject_type`),
-  KEY `index_issue_event_details_on_subject_id_and_subject_type` (`subject_id`,`subject_type`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
-";
-
-/// Verbatim from legacy db/repositories-structure.sql (also in schemas/repositories).
-const REPOSITORY_SEQUENCES: &str = "
-CREATE TABLE `repository_sequences` (
-  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-  `repository_id` bigint unsigned NOT NULL,
-  `number` int NOT NULL DEFAULT '0',
-  `created_at` datetime NOT NULL,
-  `updated_at` datetime NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `index_repository_sequences_on_repository_id` (`repository_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;
-";
 
 fn url() -> String {
     std::env::var("GITVAULT_TEST_MYSQL_URL")
@@ -183,25 +41,9 @@ async fn exec(pool: &MySqlPool, sql: &str) {
     sqlx::query(sqlx::AssertSqlSafe(sql.to_owned())).execute(pool).await.unwrap_or_else(|e| panic!("{sql}: {e}"));
 }
 
-fn statements(file: &str) -> Vec<String> {
-    let body: String = file.lines().filter(|l| !l.trim_start().starts_with("--")).collect::<Vec<_>>().join("\n");
-    body.split(';').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
-}
-
-fn table_name(create: &str) -> &str {
-    create.split('`').nth(1).expect("table name")
-}
-
 async fn setup() -> MySqlPool {
     let pool = MySqlPoolOptions::new().max_connections(4).connect(&url()).await.expect("connect");
-    let mut all = statements(PULLS);
-    for s in [ISSUES, ISSUE_EVENTS, ISSUE_EVENT_DETAILS, REPOSITORY_SEQUENCES] {
-        all.extend(statements(s));
-    }
-    for create in &all {
-        exec(&pool, &format!("DROP TABLE IF EXISTS `{}`", table_name(create))).await;
-        exec(&pool, create).await;
-    }
+    common::reset(&pool, &[ISSUES, PULLS, REPOSITORIES]).await;
     pool
 }
 
@@ -251,7 +93,7 @@ async fn open_pull(backing: &MysqlIssueBacking, store: &MysqlPullStore) -> PullR
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn numbers_come_from_repository_sequences() {
     let pool = setup().await;
     let backing = MysqlIssueBacking::new(pool.clone(), pool.clone());
@@ -262,7 +104,7 @@ async fn numbers_come_from_repository_sequences() {
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn open_get_duplicate_merge() {
     let pool = setup().await;
     exec(&pool, "INSERT INTO repository_sequences (repository_id, number, created_at, updated_at) VALUES (1, 0, NOW(), NOW())").await;
@@ -312,7 +154,7 @@ async fn open_get_duplicate_merge() {
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn reviews_dismissal_and_requests() {
     let pool = setup().await;
     exec(&pool, "INSERT INTO repository_sequences (repository_id, number, created_at, updated_at) VALUES (1, 0, NOW(), NOW())").await;

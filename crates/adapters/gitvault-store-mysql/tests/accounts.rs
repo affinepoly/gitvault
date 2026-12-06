@@ -23,25 +23,12 @@ use gitvault_store_mysql::accounts::{AbilityPools, MysqlAbilityStore, MysqlOrgSt
 use sqlx::mysql::MySqlPoolOptions;
 use sqlx::MySqlPool;
 
+mod common;
+
 const USERSD: &str = include_str!("../../../../schemas/usersd/0001_baseline.sql");
 const IAM_ABILITIES: &str = include_str!("../../../../schemas/iam_abilities/0001_baseline.sql");
 const REPOSITORIES: &str = include_str!("../../../../schemas/repositories/0001_baseline.sql");
-/// Verbatim from legacy db/configurations-structure.sql; that keyspace is not in `schemas/` yet.
-const CONFIGURATIONS: &str = "CREATE TABLE `configuration_entries` (
-  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-  `target_id` bigint unsigned NOT NULL,
-  `target_type` varchar(30) NOT NULL,
-  `updater_id` bigint unsigned NOT NULL,
-  `name` varchar(80) NOT NULL,
-  `value` varchar(255) NOT NULL,
-  `final` tinyint(1) NOT NULL DEFAULT '0',
-  `created_at` datetime NOT NULL,
-  `updated_at` datetime NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `index_configuration_entries_on_target_and_name` (`target_id`,`target_type`,`name`),
-  KEY `index_on_target_type_and_target_id_and_name_and_value_and_final` (`target_type`,`target_id`,`name`,`value`,`final`),
-  KEY `index_configuration_entries_on_name_and_target_type_and_value` (`name`,`target_type`,`value`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;";
+const CONFIGURATIONS: &str = include_str!("../../../../schemas/configurations/0001_baseline.sql");
 
 fn url() -> String {
     std::env::var("GITVAULT_TEST_MYSQL_URL")
@@ -52,26 +39,9 @@ async fn exec(pool: &MySqlPool, sql: &str) {
     sqlx::query(sqlx::AssertSqlSafe(sql.to_owned())).execute(pool).await.unwrap_or_else(|e| panic!("{sql}: {e}"));
 }
 
-/// Statements of a baseline file, comment lines removed before splitting
-/// (the header comments contain `;`).
-fn statements(file: &str) -> Vec<String> {
-    let body: String = file.lines().filter(|l| !l.trim_start().starts_with("--")).collect::<Vec<_>>().join("\n");
-    body.split(';').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
-}
-
-fn table_name(stmt: &str) -> Option<&str> {
-    let rest = stmt.strip_prefix("CREATE TABLE `")?;
-    rest.split('`').next()
-}
-
 async fn fresh_pool() -> MySqlPool {
     let pool = MySqlPoolOptions::new().max_connections(8).connect(&url()).await.expect("connect");
-    for stmt in [USERSD, IAM_ABILITIES, REPOSITORIES, CONFIGURATIONS].iter().flat_map(|f| statements(f)) {
-        if let Some(t) = table_name(&stmt) {
-            exec(&pool, &format!("DROP TABLE IF EXISTS `{t}`")).await;
-        }
-        exec(&pool, &stmt).await;
-    }
+    common::reset(&pool, &[USERSD, IAM_ABILITIES, REPOSITORIES, CONFIGURATIONS]).await;
     pool
 }
 
@@ -193,7 +163,7 @@ async fn seed_authz(pool: &MySqlPool) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn ability_store_reads_legacy_rows() {
     let pool = fresh_pool().await;
     seed_authz(&pool).await;
@@ -236,7 +206,7 @@ async fn ability_store_reads_legacy_rows() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn org_round_trip_login_conflict_and_last_owner() {
     let pool = fresh_pool().await;
     let s = org_store(&pool);
@@ -269,7 +239,7 @@ async fn org_round_trip_login_conflict_and_last_owner() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn teams_slugs_validation_and_tree_paths() {
     let pool = fresh_pool().await;
     let s = org_store(&pool);
@@ -333,7 +303,7 @@ async fn teams_slugs_validation_and_tree_paths() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn concurrent_team_creates_with_one_name_have_one_winner() {
     let pool = fresh_pool().await;
     let s = org_store(&pool);
@@ -355,7 +325,7 @@ async fn concurrent_team_creates_with_one_name_have_one_winner() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn business_slug_unique_case_insensitive_and_round_trip() {
     let pool = fresh_pool().await;
     let s = org_store(&pool);

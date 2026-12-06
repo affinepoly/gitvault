@@ -19,38 +19,14 @@ use gitvault_store_mysql::repos::{MysqlAccounts, MysqlRepoStore, MysqlRulesetSto
 use sqlx::mysql::MySqlPoolOptions;
 use sqlx::MySqlPool;
 
+mod common;
+
 const REPOSITORIES: &str = include_str!("../../../../schemas/repositories/0001_baseline.sql");
 const RULESETS: &str = include_str!("../../../../schemas/rulesets/0001_baseline.sql");
 const USERSD: &str = include_str!("../../../../schemas/usersd/0001_baseline.sql");
 const IAM_ABILITIES: &str = include_str!("../../../../schemas/iam_abilities/0001_baseline.sql");
-/// Verbatim from legacy db/configurations-structure.sql; that keyspace is not in `schemas/` yet.
-const CONFIGURATIONS: &str = "CREATE TABLE `configuration_entries` (
-  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-  `target_id` bigint unsigned NOT NULL,
-  `target_type` varchar(30) NOT NULL,
-  `updater_id` bigint unsigned NOT NULL,
-  `name` varchar(80) NOT NULL,
-  `value` varchar(255) NOT NULL,
-  `final` tinyint(1) NOT NULL DEFAULT '0',
-  `created_at` datetime NOT NULL,
-  `updated_at` datetime NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `index_configuration_entries_on_target_and_name` (`target_id`,`target_type`,`name`),
-  KEY `index_on_target_type_and_target_id_and_name_and_value_and_final` (`target_type`,`target_id`,`name`,`value`,`final`),
-  KEY `index_configuration_entries_on_name_and_target_type_and_value` (`name`,`target_type`,`value`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;";
-/// Verbatim from legacy db/ballast-structure.sql; that keyspace is not in `schemas/` yet.
-const BALLAST: &str = "CREATE TABLE `retired_namespaces` (
-  `id` int NOT NULL AUTO_INCREMENT,
-  `owner_login` varchar(40) DEFAULT NULL,
-  `name` varchar(100) DEFAULT NULL,
-  `created_at` datetime NOT NULL,
-  `updated_at` datetime NOT NULL,
-  `owner_id` int DEFAULT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `index_retired_namespaces_on_owner_login_and_name` (`owner_login`,`name`),
-  KEY `index_retired_namespaces_on_owner_id` (`owner_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;";
+const CONFIGURATIONS: &str = include_str!("../../../../schemas/configurations/0001_baseline.sql");
+const BALLAST: &str = include_str!("../../../../schemas/users_ballast/0001_baseline.sql");
 
 fn url() -> String {
     std::env::var("GITVAULT_TEST_MYSQL_URL")
@@ -61,23 +37,9 @@ async fn exec(pool: &MySqlPool, sql: &str) {
     sqlx::query(sqlx::AssertSqlSafe(sql.to_owned())).execute(pool).await.unwrap_or_else(|e| panic!("{sql}: {e}"));
 }
 
-fn statements(file: &str) -> Vec<String> {
-    let body: String = file.lines().filter(|l| !l.trim_start().starts_with("--")).collect::<Vec<_>>().join("\n");
-    body.split(';').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
-}
-
-fn table_name(stmt: &str) -> Option<&str> {
-    stmt.strip_prefix("CREATE TABLE `")?.split('`').next()
-}
-
 async fn fresh() -> Pools {
     let pool = MySqlPoolOptions::new().max_connections(8).connect(&url()).await.expect("connect");
-    for stmt in [REPOSITORIES, RULESETS, USERSD, IAM_ABILITIES, CONFIGURATIONS, BALLAST].iter().flat_map(|f| statements(f)) {
-        if let Some(t) = table_name(&stmt) {
-            exec(&pool, &format!("DROP TABLE IF EXISTS `{t}`")).await;
-        }
-        exec(&pool, &stmt).await;
-    }
+    common::reset(&pool, &[REPOSITORIES, RULESETS, USERSD, IAM_ABILITIES, CONFIGURATIONS, BALLAST]).await;
     Pools { repositories: pool.clone(), users: pool.clone(), configurations: pool.clone(), abilities: pool.clone(), ballast: pool }
 }
 
@@ -108,7 +70,7 @@ fn repo(id: RepoId, network: NetworkId, name: &str) -> Repository {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn create_rename_redirect_and_name_uniqueness() {
     let pools = fresh().await;
     exec(&pools.users, "INSERT INTO users (id, login, type, created_at, updated_at) VALUES (9, 'acme', 'Organization', NOW(), NOW())").await;
@@ -164,7 +126,7 @@ async fn create_rename_redirect_and_name_uniqueness() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn loads_repository_and_matching_org_rulesets() {
     let pools = fresh().await;
     let store = MysqlRepoStore::new(pools.clone());

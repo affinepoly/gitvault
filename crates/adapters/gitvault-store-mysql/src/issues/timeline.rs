@@ -69,6 +69,35 @@ impl MysqlTimelineStore {
     pub fn new(pool: MySqlPool) -> Self {
         Self { pool }
     }
+
+    /// Deletes a comment with its reactions and edit history, in one
+    /// transaction (legacy `IssueComment#destroy`: `has_many :reactions,
+    /// dependent: :delete_all` and the user content edits). `NotFound` when
+    /// no comment has this id. The issue's comment count is the caller's
+    /// (`IssueStore::update_comment_count`).
+    pub async fn delete_comment(&self, id: CommentId) -> Result<(), TimelineError> {
+        let mut tx = self.pool.begin().await.map_err(se("issue_comments"))?;
+        let gone = sqlx::query("DELETE FROM issue_comments WHERE id = ?")
+            .bind(id.0)
+            .execute(&mut *tx)
+            .await
+            .map_err(se("issue_comments"))?
+            .rows_affected();
+        if gone == 0 {
+            return Err(TimelineError::NotFound);
+        }
+        sqlx::query("DELETE FROM issue_comment_reactions WHERE issue_comment_id = ?")
+            .bind(id.0)
+            .execute(&mut *tx)
+            .await
+            .map_err(se("issue_comment_reactions"))?;
+        sqlx::query("DELETE FROM issue_comment_edits WHERE issue_comment_id = ?")
+            .bind(id.0)
+            .execute(&mut *tx)
+            .await
+            .map_err(se("issue_comment_edits"))?;
+        tx.commit().await.map_err(se("issue_comments"))
+    }
 }
 
 fn se(table: &'static str) -> impl Fn(sqlx::Error) -> TimelineError {

@@ -2,7 +2,7 @@
 //!
 //! Ignored by default. Run with:
 //! `GITVAULT_TEST_MYSQL_URL=mysql://user:pass@127.0.0.1:3306/gitvault_test \
-//!  cargo test -p gitvault-store-mysql --test integration -- --ignored`
+//!  cargo test -p gitvault-store-mysql --test outbox -- --ignored --test-threads=1`
 //! Running them without the URL fails, so a skipped run never looks like a pass. The database must be empty
 //! or disposable: the tests create and drop the two tables. Table names are
 //! fixed constants here, so the dynamic SQL is audited and wrapped in `AssertSqlSafe`.
@@ -30,8 +30,10 @@ async fn fresh_pool(url: &str) -> sqlx::MySqlPool {
     for table in ["outbox", "ref_history"] {
         sqlx::query(sqlx::AssertSqlSafe(format!("DROP TABLE IF EXISTS {table}"))).execute(&pool).await.unwrap();
     }
-    for stmt in MIGRATIONS.iter().flat_map(|m| m.split(';')).map(str::trim).filter(|s| !s.is_empty()) {
-        sqlx::query(sqlx::AssertSqlSafe(stmt)).execute(&pool).await.expect("migration statement");
+    // Whole files over the text protocol, as the migration runner applies
+    // them: the header comments contain `;`, so splitting on it is wrong.
+    for file in MIGRATIONS {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(file)).execute(&pool).await.expect("migration file");
     }
     pool
 }
