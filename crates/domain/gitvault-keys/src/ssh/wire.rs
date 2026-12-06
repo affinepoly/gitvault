@@ -8,6 +8,9 @@ use num_bigint::{BigInt, Sign};
 
 use super::DecodeError;
 
+/// OpenSSH's `SSHBUF_MAX_BIGNUM` (`sshbuf.h`): 16384 bits.
+pub const MAX_MPINT_BYTES: usize = 16384 / 8;
+
 /// A cursor over wire-encoded bytes.
 pub struct Reader<'a> {
     buf: &'a [u8],
@@ -53,9 +56,16 @@ impl<'a> Reader<'a> {
         self.bytes(n)
     }
 
-    /// `decode_mpint`: two's complement, big-endian.
+    /// `decode_mpint`: two's complement, big-endian. Values over 16384 bits
+    /// are refused, as OpenSSH's `sshbuf_get_bignum2` refuses them
+    /// (`SSHBUF_MAX_BIGNUM`): no usable key or signature has one, and the
+    /// weak-key checks divide the modulus 10,000 times, so an unbounded one
+    /// makes validation take seconds.
     pub fn mpint(&mut self) -> Result<BigInt, DecodeError> {
         let raw = self.string()?;
+        if raw.len() > MAX_MPINT_BYTES + 1 || (raw.len() == MAX_MPINT_BYTES + 1 && raw[0] != 0) {
+            return Err(DecodeError::BadKey);
+        }
         Ok(BigInt::from_signed_bytes_be(raw))
     }
 }
@@ -88,6 +98,24 @@ mod tests {
         let mut out = Vec::new();
         put_mpint(&mut out, &BigInt::from(128));
         assert_eq!(out, [0, 0, 0, 2, 0, 0x80]);
+    }
+
+    /// Found by the gitvault-fuzz `ssh_key` target: an RSA key with a
+    /// megabyte modulus parsed, and the weak-key check on it ran for
+    /// seconds. mpints are capped at OpenSSH's 16384 bits.
+    #[test]
+    fn mpints_over_16384_bits_are_refused() {
+        let mut ok = Vec::new();
+        put_string(&mut ok, &[0xff; MAX_MPINT_BYTES]);
+        assert!(Reader::new(&ok).mpint().is_ok());
+        let mut padded = Vec::new();
+        put_string(&mut padded, &[[0].as_slice(), &[0xff; MAX_MPINT_BYTES]].concat());
+        assert!(Reader::new(&padded).mpint().is_ok());
+        for raw in [vec![1u8; MAX_MPINT_BYTES + 1], vec![1u8; 1 << 20]] {
+            let mut big = Vec::new();
+            put_string(&mut big, &raw);
+            assert_eq!(Reader::new(&big).mpint(), Err(DecodeError::BadKey));
+        }
     }
 
     #[test]

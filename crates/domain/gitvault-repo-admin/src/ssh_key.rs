@@ -112,6 +112,9 @@ fn num_bits(mag: &[u8]) -> u32 {
     }
 }
 
+/// OpenSSH's `SSHBUF_MAX_BIGNUM` (`sshbuf.h`): 16384 bits.
+const MAX_MPINT_BYTES: usize = 16384 / 8;
+
 struct Reader<'a> {
     raw: &'a [u8],
     pos: usize,
@@ -133,8 +136,15 @@ impl<'a> Reader<'a> {
     }
 
     /// `Encoding.decode_mpint` (OpenSSL `BN_mpi2bn`): the magnitude.
+    /// Values over 16384 bits are refused, as OpenSSH's
+    /// `sshbuf_get_bignum2` refuses them (`SSHBUF_MAX_BIGNUM`): the weak-key
+    /// check divides the modulus 10,000 times, so an unbounded one makes
+    /// validation take seconds.
     fn mpint(&mut self) -> Result<Vec<u8>, DecodeError> {
         let s = self.string()?;
+        if s.len() > MAX_MPINT_BYTES + 1 || (s.len() == MAX_MPINT_BYTES + 1 && s[0] != 0) {
+            return Err(DecodeError("bignum too large"));
+        }
         let mut mag: Vec<u8> = s.to_vec();
         if let Some(first) = mag.first_mut() {
             // The sign bit is not part of the magnitude.
@@ -295,5 +305,25 @@ mod tests {
         assert!(!small_prime_factor(&(1_000_000_007u64 * 998_244_353).to_be_bytes()));
         assert_eq!(num_bits(&[0x01, 0x00]), 9);
         assert_eq!(small_primes().last(), Some(&104_729));
+    }
+
+    fn rsa(n: &[u8]) -> String {
+        let mut blob = Vec::new();
+        for s in [ALGO_RSA.as_bytes(), &[1, 0, 1], n] {
+            blob.extend_from_slice(&(s.len() as u32).to_be_bytes());
+            blob.extend_from_slice(s);
+        }
+        format!("{ALGO_RSA} {}", STANDARD.encode(blob))
+    }
+
+    /// Found by the gitvault-fuzz `ssh_key` target: a deploy key with a
+    /// megabyte modulus parsed, and `small_prime_factor` on it ran for
+    /// many seconds. mpints are capped at OpenSSH's 16384 bits.
+    #[test]
+    fn moduli_over_16384_bits_are_refused() {
+        let max = [[0u8].as_slice(), &[0xc5; MAX_MPINT_BYTES]].concat();
+        assert_eq!(parse_openssh(&rsa(&max)).unwrap().bit_length(), 16384);
+        assert!(parse_openssh(&rsa(&[0x45; MAX_MPINT_BYTES + 1])).is_err());
+        assert_eq!(parse_openssh(&rsa(&vec![0x45; 1 << 20])), Err(DecodeError("bignum too large")));
     }
 }
