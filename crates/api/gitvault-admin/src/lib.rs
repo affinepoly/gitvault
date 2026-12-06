@@ -1,0 +1,246 @@
+//! `gitvault-admin`: first-run setup, migrations and admin creation over
+//! [`gitvault_setup`].
+//!
+//! ```text
+//! gitvault-admin setup [--reset] [--dev]
+//! gitvault-admin migrate
+//! gitvault-admin create-admin <login> <email>
+//! ```
+//!
+//! Settings come from the environment ([`config`]). No command takes a
+//! secret on the command line.
+
+pub mod config;
+
+use std::io::Write;
+
+use gitvault_auth::{MemTokenStore, TokenStore};
+use gitvault_orgs::{MemOrgStore, OrgStore};
+use gitvault_repos::memory::MemRepoStore;
+use gitvault_repos::store::RepoStore;
+use gitvault_setup::accounts::{self, AdminPolicy, InitialAdmin};
+use gitvault_setup::memory::{MemMigrations, MemOauthAppStore, MemProductUuidStore, MemRoleStore};
+use gitvault_setup::mysql::{MysqlMigrations, MysqlOauthAppStore, MysqlOrgAccountCreator, MysqlRoleStore};
+use gitvault_setup::{
+    dev, migrate, run_setup, DevAuthorization, MigrationStore, OauthAppStore, OrgAccountCreator, Ports,
+    ProductUuidStore, ResetAuthorization, RoleStore, SetupConfig, SetupError, UserRowThenOrg,
+};
+use gitvault_users::{MemUserStore, UserStore};
+
+use config::Config;
+
+pub const USAGE: &str = "usage:
+  gitvault-admin setup [--reset] [--dev]   migrate, then create system accounts, apps, roles
+  gitvault-admin migrate                   apply pending schema migrations
+  gitvault-admin create-admin <login> <email>
+Settings are read from the environment; see the config module docs.";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Command {
+    Setup { reset: bool, dev: bool },
+    Migrate,
+    CreateAdmin { login: String, email: String },
+}
+
+/// Parses argv (without the program name).
+pub fn parse_args(args: &[String]) -> Result<Command, String> {
+    let (cmd, rest) = args.split_first().ok_or("missing command")?;
+    match cmd.as_str() {
+        "setup" => {
+            let (mut reset, mut dev) = (false, false);
+            for a in rest {
+                match a.as_str() {
+                    "--reset" => reset = true,
+                    "--dev" => dev = true,
+                    other => return Err(format!("setup: unknown argument {other:?}")),
+                }
+            }
+            Ok(Command::Setup { reset, dev })
+        }
+        "migrate" if rest.is_empty() => Ok(Command::Migrate),
+        "create-admin" => match rest {
+            [login, email] if !login.starts_with('-') && !email.starts_with('-') => {
+                Ok(Command::CreateAdmin { login: login.clone(), email: email.clone() })
+            }
+            _ => Err("create-admin takes exactly <login> <email>".into()),
+        },
+        other => Err(format!("unknown command {other:?}")),
+    }
+}
+
+/// Every store a command may touch.
+pub struct Stores<'a, U, O, C, A, R, B, M, T: ?Sized, P> {
+    pub users: &'a U,
+    pub orgs: &'a O,
+    pub org_creator: &'a C,
+    pub apps: &'a A,
+    pub roles: &'a R,
+    pub products: Option<&'a B>,
+    pub migrations: &'a M,
+    pub tokens: &'a T,
+    pub repos: &'a P,
+}
+
+fn io(e: std::io::Error) -> SetupError {
+    SetupError::Io(e.to_string())
+}
+
+/// Runs one command. Guards (`--reset`, `--dev`) are checked before any write.
+pub async fn execute<U, O, C, A, R, B, M, T, P>(
+    cmd: &Command,
+    cfg: &Config,
+    s: &Stores<'_, U, O, C, A, R, B, M, T, P>,
+    out: &mut dyn Write,
+) -> Result<(), SetupError>
+where
+    U: UserStore + Sync,
+    O: OrgStore + Sync,
+    C: OrgAccountCreator,
+    A: OauthAppStore,
+    R: RoleStore,
+    B: ProductUuidStore,
+    M: MigrationStore,
+    T: TokenStore + ?Sized,
+    P: RepoStore,
+{
+    let now = gitvault_setup::now();
+    match cmd {
+        Command::Migrate => {
+            let domains = migrate::load_schemas(&cfg.schemas_dir)?;
+            for r in migrate::migrate(s.migrations, &domains).await? {
+                writeln!(out, "{r}").map_err(io)?;
+            }
+        }
+        Command::CreateAdmin { login, email } => {
+            let policy = AdminPolicy::new(cfg.mode, now);
+            let admin = InitialAdmin { login: login.clone(), email: email.clone() };
+            let r = accounts::ensure_admin(s.users, &policy, &admin).await?;
+            writeln!(out, "{r}").map_err(io)?;
+        }
+        Command::Setup { reset, dev: want_dev } => {
+            let reset_auth = if *reset { Some(ResetAuthorization::check(true, cfg.environment)?) } else { None };
+            let dev_auth = if *want_dev { Some(DevAuthorization::check(cfg.environment)?) } else { None };
+            let domains = migrate::load_schemas(&cfg.schemas_dir)?;
+            let mut reports = Vec::new();
+            if let Some(auth) = &reset_auth {
+                reports.extend(migrate::reset(s.migrations, &domains, auth).await?);
+            }
+            reports.extend(migrate::migrate(s.migrations, &domains).await?);
+            let setup = SetupConfig {
+                environment: cfg.environment,
+                mode: cfg.mode,
+                storage_root: cfg.git_root.clone(),
+                staff_user: cfg.staff_user,
+                initial_admins: cfg.initial_admins.clone(),
+                gist: cfg.gist.clone(),
+                now,
+            };
+            let ports = Ports {
+                users: s.users,
+                orgs: s.orgs,
+                org_creator: s.org_creator,
+                apps: s.apps,
+                roles: s.roles,
+                products: s.products,
+            };
+            reports.extend(run_setup(&ports, &setup).await?);
+            let mut token = None;
+            if let Some(auth) = &dev_auth {
+                let seed =
+                    dev::seed_dev(auth, s.users, s.orgs, s.org_creator, s.tokens, s.repos, &cfg.git_root, now).await?;
+                reports.extend(seed.reports);
+                token = Some(seed.token);
+            }
+            for r in &reports {
+                writeln!(out, "{r}").map_err(io)?;
+            }
+            if let Some(t) = token {
+                writeln!(out, "\ndevelopment token for @{} (shown once, it is not stored):\n{}", dev::DEV_LOGIN, t.raw)
+                    .map_err(io)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// In-memory stores: nothing persists past the process.
+#[derive(Default)]
+pub struct MemoryBackend {
+    pub users: MemUserStore,
+    pub orgs: MemOrgStore,
+    pub apps: MemOauthAppStore,
+    pub roles: MemRoleStore,
+    pub products: MemProductUuidStore,
+    pub migrations: MemMigrations,
+    pub tokens: MemTokenStore,
+    pub repos: MemRepoStore,
+}
+
+impl MemoryBackend {
+    pub async fn execute(&self, cmd: &Command, cfg: &Config, out: &mut dyn Write) -> Result<(), SetupError> {
+        let creator = UserRowThenOrg { users: &self.users, orgs: &self.orgs };
+        let stores = Stores {
+            users: &self.users,
+            orgs: &self.orgs,
+            org_creator: &creator,
+            apps: &self.apps,
+            roles: &self.roles,
+            products: Some(&self.products),
+            migrations: &self.migrations,
+            tokens: &self.tokens,
+            repos: &self.repos,
+        };
+        execute(cmd, cfg, &stores, out).await
+    }
+}
+
+/// MySQL stores, every keyspace in the database of one URL.
+pub async fn execute_mysql(cmd: &Command, cfg: &Config, url: &str, out: &mut dyn Write) -> Result<(), SetupError> {
+    use gitvault_store_mysql_accounts::{MysqlOrgStore, MysqlUserStore, OrgPools, UserPools};
+    use gitvault_store_mysql_credentials::{CredentialPools, MysqlTokenStore};
+
+    // The URL holds a password: connection errors are reported by kind only.
+    let pool = sqlx::mysql::MySqlPoolOptions::new()
+        .max_connections(4)
+        .connect(url)
+        .await
+        .map_err(|e| SetupError::Io(format!("cannot connect to MySQL ({})", error_kind(&e))))?;
+    let users = MysqlUserStore::new(UserPools { users: pool.clone(), ballast: pool.clone() });
+    let orgs = MysqlOrgStore::new(OrgPools { users: pool.clone(), abilities: pool.clone(), repositories: pool.clone() });
+    let creator = MysqlOrgAccountCreator { users_pool: pool.clone(), orgs: &orgs };
+    let apps = MysqlOauthAppStore { pool: pool.clone() };
+    let roles = MysqlRoleStore { pool: pool.clone() };
+    let migrations = MysqlMigrations::single(pool.clone());
+    let tokens = MysqlTokenStore::new(CredentialPools::single(pool.clone()), tokio::runtime::Handle::current());
+    let repos = gitvault_store_mysql_repos::MysqlRepoStore::new(gitvault_store_mysql_repos::Pools {
+        repositories: pool.clone(),
+        users: pool.clone(),
+        configurations: pool.clone(),
+        abilities: pool.clone(),
+        ballast: pool.clone(),
+    });
+    let stores = Stores {
+        users: &users,
+        orgs: &orgs,
+        org_creator: &creator,
+        apps: &apps,
+        roles: &roles,
+        products: None::<&MemProductUuidStore>,
+        migrations: &migrations,
+        tokens: &tokens,
+        repos: &repos,
+    };
+    execute(cmd, cfg, &stores, out).await
+}
+
+fn error_kind(e: &sqlx::Error) -> &'static str {
+    match e {
+        sqlx::Error::Configuration(_) => "invalid URL",
+        sqlx::Error::Io(_) => "network error",
+        sqlx::Error::Tls(_) => "TLS error",
+        sqlx::Error::Database(_) => "rejected by the server",
+        sqlx::Error::PoolTimedOut => "timed out",
+        _ => "error",
+    }
+}
+

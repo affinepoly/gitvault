@@ -399,6 +399,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-admin"
+version = "0.1.0"
+dependencies = [
+ "gitvault-auth",
+ "gitvault-orgs",
+ "gitvault-repos",
+ "gitvault-setup",
+ "gitvault-store-mysql-accounts",
+ "gitvault-store-mysql-credentials",
+ "gitvault-store-mysql-repos",
+ "gitvault-users",
+ "sqlx",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "gitvault-api"
 version = "0.1.0"
 dependencies = [
