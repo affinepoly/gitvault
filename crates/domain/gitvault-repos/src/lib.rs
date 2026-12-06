@@ -10,8 +10,10 @@
 //! * [`time`]: `Api::Serializer#time` (xmlschema, UTC).
 //! * [`settings`]: discussions and merge settings (configuration entries in legacy).
 //! * [`counts`]: an account's repository counters (`UserRepositoryCounts`).
+//! * [`link`]: the scheme check for user-supplied URLs rendered as links.
 
 pub mod counts;
+pub mod link;
 pub mod locator;
 pub mod memory;
 pub mod model;

@@ -158,6 +158,11 @@ pub fn validate_record(c: &RecordCheck<'_>, facts: NameFacts) -> Vec<FieldError>
                 format!("is too long (maximum is {HOMEPAGE_MAX_LENGTH} characters)"),
             ));
         }
+        // Not in legacy, which makes the link safe when rendering it
+        // (`safe_uri`); see `crate::link`.
+        if crate::link::LinkUrl::is_unsafe(h) {
+            errs.push(FieldError::new("homepage", crate::link::UNSAFE_SCHEME_MESSAGE));
+        }
     }
     // :934 uniqueness, :935 retired; both only when the name changes.
     if c.name_changed && facts.taken {
