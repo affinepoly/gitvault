@@ -187,21 +187,27 @@ own code recovered from a production bundle. To bring a component over:
    (`// extracted by css-extract-rspack-plugin`), write the rules again with
    Primer tokens and say so in the file header.
 
-Imported so far:
+Imported so far (each file's header names its legacy source and what changed):
 
-| Our file | Legacy source | Notes |
+| Our folder | Legacy source | Notes |
 | --- | --- | --- |
-| `src/legacy/repos-breadcrumb/Breadcrumb.tsx` | `packages/repos-breadcrumb/Breadcrumb.tsx` | Ported; copy-path button dropped; CSS re-written (rules were stripped) |
-| `src/legacy/repos-branches/AheadBehindCount.tsx` + `.module.css` | `packages/repos-branches/components/AheadBehindCount.*` | Unchanged |
-| `src/legacy/repos-branches/Layout.module.css`, `BranchesTable.module.css` | `packages/repos-branches/components/` | Unchanged; table component itself re-written (legacy used Primer `DataTable`) |
-| `src/legacy/diff-file-header/LinesChangedCounterLabel.tsx`, `DiffFileHeader.module.css` | `packages/diff-file-header/` | Unchanged |
-| `src/legacy/diff-file-header/DiffFileHeader.tsx` | `packages/diff-file-header/DiffFileHeader.tsx` | Reduced: structure and classes only (no menus, viewed state, code owners) |
-| `src/legacy/repos-file-tree-view/ReposFileTreePane.tsx` + `.module.css` | `packages/repos-file-tree-view/components/ReposFileTreePane.*` | Re-written on plain lists with lazy `git/trees` loading (legacy used Primer `TreeView`) |
+| `src/shell/global-navigation/`, `src/shell/global-create-menu/`, `src/shell/user-menu/` | `packages/global-navigation`, `packages/global-create-menu` | Top bar, context crumbs, local tabs, create and user menus; CSS copied unchanged |
+| `src/legacy/repos-breadcrumb/` | `packages/repos-breadcrumb` | Copy-path button dropped; CSS re-written (rules were stripped) |
+| `src/legacy/ref-selector/` | `packages/ref-selector` | Full port (filter, Branches/Tags tabs, virtual list, footer); creation dialogs dropped (no write API); CSS unchanged |
+| `src/legacy/repos-file-tree-view/` | `packages/repos-file-tree-view`, `code-view-shared` FileResultsList | Resizable pane, Primer TreeView with lazy folders, Go to file; CSS unchanged |
+| `src/code-view/` | `packages/code-view`, `code-view-shared` (LatestCommit, directory, README), `repos-overview` | Ported structure; CSS re-written with tokens where the dump only kept class maps |
+| `src/legacy/repos-branches/` | `packages/repos-branches` | Overview/Yours/Active/Stale/All, DataTable, ahead/behind; writes dropped |
+| `src/legacy/diffs/`, `diff-lines/`, `diff-file-header/`, `diff-file-tree/`, `diff-file-helpers/` | same-named packages | Unified diff table, file header, file tree with filter; `parse-patch.ts` builds rows from the REST patch |
+| `src/legacy/list-view/`, `formatters/`, `dashboard-sorting-dropdown/` | same-named packages | Shared with the dashboard and issues work |
 
-The repository header, ref selector, latest-commit bar, blob view and release
-cards follow the legacy look (see `LEGACY_MAP.md`) but are our own code.
+`@primer/css` 22 dropped the legacy global component classes (`Box`, `Label`, `blankslate`,
+`Link--*`, `Truncate`, ...). Use Primer React components or `src/styles/legacy.module.css`;
+`src/legacy-classes.test.ts` fails on a removed class. `@primer/css` sits in the lowest cascade
+layer (`src/styles/layers.css`, legacy order), so layered legacy recipes override it.
 
-Endpoints used: `GET /repositories/{id}`, `/branches`, `/branches/{name}`,
-`/git/matching-refs/`, `/git/trees/{sha}`, `/git/blobs/{sha}`,
-`/compare/{base}...{head}`, `/releases`. Only the ref endpoints are in
-`router()` today. The others need the full `app()` router to be mounted.
+Endpoints used: `GET /repos/{owner}/{repo}` and below it `/branches`, `/commits`
+(`sha`, `path`, `per_page`; total from the `Link` header), `/commits/{ref}`,
+`/git/matching-refs/tags`, `/git/trees/{sha}` (`recursive=1` for Go to file), `/git/blobs/{sha}`,
+`/compare/{base}...{head}`, `/releases`; `GET /repositories/{id}` for old links; `GET /user`
+(optional). The client shares identical in-flight requests and caches responses (SHA objects
+for the session, others 30 s).

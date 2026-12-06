@@ -47,14 +47,14 @@ round), **needs backend**, **out of scope**.
 
 | Legacy route | Legacy source | Our feature | Status |
 | --- | --- | --- | --- |
-| `/:owner/:repo` (overview) | `packages/repos-overview`, `packages/code-view/pages/ReposOverviewPage.tsx` | Repository header and code tab | import now (header look; README later) |
+| `/:owner/:repo` (overview) | `packages/repos-overview`, `packages/code-view/pages/ReposOverviewPage.tsx` | Repository overview | ported |
 | repo header, tabs | `packages/repo-layout`, `packages/code-view-header`, `packages/repos-overview/components/header` | Repository header: title, visibility label, description, underline tabs | import now (look only) |
 | `/:owner/:repo/tree/:branch/*` | `packages/code-view/pages/CodeViewTreeEntrypoint.tsx`, `packages/code-view-shared/components/directory`, `packages/repos-file-tree-view` | Directory listing, breadcrumbs, latest-commit bar | import now (look only) |
 | `/:owner/:repo/blob/:branch/*` | `packages/code-view/pages/CodeViewBlobEntrypoint.tsx`, `packages/code-view/components/BlobViewContent.tsx`, `packages/file-renderer-blob` | Blob view with file header and size | import now (look only) |
 | breadcrumbs | `packages/repos-breadcrumb/Breadcrumb.tsx` | Path breadcrumbs | import now |
-| ref selector | `packages/code-view-shared/components/ReposHeaderRefSelector.tsx`, `packages/item-picker-branch` | Branch picker | import now (native `<select>`, styled as a button) |
+| ref selector | `packages/code-view-shared/components/ReposHeaderRefSelector.tsx`, `packages/item-picker-branch` | Ref selector | ported (`packages/ref-selector`) |
 | latest commit | `packages/code-view-shared/components/LatestCommit.tsx`, `packages/use-latest-commit` | Commit bar above the tree | import now (look only) |
-| file tree side pane | `packages/repos-file-tree-view` | Collapsible tree pane | later (needs recursive tree; `git/trees?recursive` support to be checked) |
+| file tree side pane | `packages/repos-file-tree-view` | Collapsible, resizable tree pane with Go to file | ported |
 | `/:owner/:repo/branches[/yours\|active\|stale\|all]` | `packages/repos-branches` (`routes/Overview.tsx`, `components/BranchesTable.tsx`, `Layout.module.css`, `AheadBehindCount.tsx`) | Branch list with default/protected labels, compare link | import now (table look, heading layout). Ahead/behind bars later (needs one compare per branch). Yours/active/stale tabs need backend (no author/updated data). |
 | create / rename / delete branch | `packages/create-branch-dialog`, `packages/repos-branches/components/RenameBranchDialog.tsx`, `DeleteBranchDialog.tsx` | Branch writes | later (writes not exposed yet) |
 | branch protection | `packages/branch-protections-read-only`, `packages/repos-branches/components/BranchProtectionShield.tsx` | Protection summary | later (`/branches/{name}`) |
@@ -74,35 +74,21 @@ round), **needs backend**, **out of scope**.
 | codespaces | `app/components/codespaces`, `packages/workspace-editor` | Cloud dev environments | out of scope |
 | marketing, billing, sponsors, stafftools | `packages/swp-core`, `packages/billing-app`, `app/assets/stylesheets/marketing` | Not part of the product UI here | out of scope |
 
-## Design tokens
+## Design system
 
-We keep the legacy **token names**, so legacy CSS modules can be pasted into
-`src/` later with few edits, and define the values ourselves in
-`src/tokens.css` (light and dark, via `prefers-color-scheme`, plus a
-`data-color-mode` override on `<html>`). Only the subset used by the imported
-pages is defined; add tokens as more modules are ported. The dimmed,
-high-contrast and colorblind themes are later.
+As in the legacy frontend: `@primer/react` (ThemeProvider, BaseStyles, components),
+`@primer/primitives` (tokens and the light/dark themes via `<html data-color-mode>`) and
+`@primer/css` 22 for utilities, in the cascade layer `primer-css-base` (legacy layer order in
+`src/styles/layers.css`). The legacy global component classes removed from `@primer/css` 22 are
+replaced by Primer React components or `src/styles/legacy.module.css` (values from
+`@primer/css-legacy`), enforced by `src/legacy-classes.test.ts`.
 
-Legacy CSS rules that were recoverable and are ported (as plain CSS, nesting
-flattened):
-
-- `packages/repos-branches/components/Layout.module.css` (heading row, 24px
-  normal-weight heading, content stack gap)
-- `packages/repos-branches/components/BranchesTable.module.css` (32px cells,
-  bordered counts)
-- `packages/diff-file-header/DiffFileHeader.module.css` (file header bar,
-  `file-path-section`, `hide-on-mobile`)
-
-Since the React migration, components are imported as source into
-`src/legacy/` (list and procedure in `README.md`). `AheadBehindCount.module.css`
-is now imported unchanged, and the tree pane CSS is adapted in
-`src/legacy/repos-file-tree-view/ReposFileTreePane.module.css`.
+Legacy CSS modules are copied unchanged when their rules survived in the dump
+(global-navigation, ref-selector, repos-file-tree-view, repos-branches, diff packages). Where only
+the class-name map survived, the rules are re-written with Primer tokens and the file header says so.
 
 ## Icons
 
-The legacy icons are Octicons. We now use the same set through
-`@primer/octicons-react` (MIT), wrapped by `src/components/Icon.tsx`, which maps
-the names the pages use (`repo`, `lock`, `code`, `git-branch`, `tag`,
-`git-compare`, `git-commit`, `file`, `file-directory`, `file-submodule`,
-`shield`, `chevron-right`, `history`, `sun`, `moon`). Icons are inline SVG with
-`fill: currentColor` and are never built from API data.
+Octicons through `@primer/octicons-react`, imported directly as in the legacy code. Icons are
+inline SVG with `fill: currentColor` and are never built from API data. The GitVault mark and
+default avatars come from `src/brand/` (see README, Brand assets).

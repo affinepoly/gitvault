@@ -11,37 +11,38 @@ Status: **done**, **next** (backend exists, UI not built), **needs backend**,
 | Auth | Password / OAuth / 2FA login, account settings | needs backend | - |  |
 | Platform | Rate-limit footer | done | new | `X-RateLimit-*` |
 | Platform | Legacy error body display, docs link | done | new | `{message, documentation_url, status}` |
-| Platform | Pagination via `Link` header | next | - | lists show the first page only |
-| Platform | Conditional requests / ETag caching | next | - | `If-None-Match` |
-| Repo | Repository header: owner / name, visibility label, description, underline tabs with icons | done | legacy-import (repo-layout, code-view-header look) | `GET /repositories/{id}` |
-| Repo | Open by `owner/name` | needs backend | - | `/repos/{owner}/{repo}` rewrite missing |
+| Platform | Pagination via `Link` header | done | new | commit counts, all branch pages |
+| Platform | Response cache and shared in-flight requests | done | new | SHA objects per session, others 30 s; ETag next |
+| Repo | App frame: global nav, crumbs, search button, create menu, user menu, repo tab bar with counters | done | legacy-import (global-navigation, global-create-menu) | tabs without pages show a placeholder |
+| Repo | Overview: title row, Watch/Fork/Star (stubs), ref selector, counts, Code clone panel, About and Releases sidebar | done | legacy-import (repos-overview, code-view) | `GET /repos/{owner}/{repo}` |
+| Repo | Public URLs `#/{owner}/{repo}/...`, old `#/repo/{id}` links redirect | done | new | `/repos/{owner}/{repo}` |
 | Repo | List a user's / org's repositories | next | - | `/users/{user}/repos`, `/orgs/{org}/repos` |
 | Repo | Create repository, edit settings | next | - | `POST /user/repos`, `PATCH /repositories/{id}` (writes not safe to expose yet) |
-| Code | Branch picker, tree browsing, breadcrumbs | done | legacy-import (ReposHeaderRefSelector look; `repos-breadcrumb/Breadcrumb.tsx` imported as source) | `git/trees/{sha}` |
-| Code | Blob view (text, binary detection) | done | legacy-import (BlobViewContent look: file header, line count, size) | `git/blobs/{sha}` |
-| Code | Browse by tag or commit SHA | next | - | `git/trees`, `git/tags/{id}` |
-| Code | Contents API (README rendering, file view by path) | next | - | `/contents/{path}` |
-| Code | Syntax highlighting, Markdown rendering | next | - | client-only |
+| Code | Ref selector (branches/tags, filter), tree browsing, breadcrumbs, latest commit, per-file last commit | done | legacy-import (ref-selector, repos-breadcrumb, LatestCommit, directory) | `git/trees`, `commits?path=` |
+| Code | Blob view: Preview/Code, line numbers, lines/loc/size, copy, download (Raw, Blame, edit are stubs) | done | legacy-import (BlobViewContent) | `git/blobs/{sha}` |
+| Code | Browse by tag or commit SHA | done | new | longest known ref wins in the URL |
+| Code | README rendering (GFM, relative links; relative images are placeholders) | done | legacy-import (Readme box) | from the tree, no `/readme` |
+| Code | Syntax highlighting | next | - | client-only |
 | Code | Raw / download links | needs backend | - | raw host not served |
-| Branches | Branch table with default/protected labels and compare buttons | done | legacy-import (repos-branches `Layout.module.css`, `BranchesTable.module.css` imported) | `/branches` |
+| Branches | Overview / Yours / Active / Stale / All, search, pagination, table, action menu | done | legacy-import (repos-branches) | `/branches` + one `commits` per branch; Yours needs `/user` |
 | Branches | Branch detail and protection summary | next | - | `/branches/{name}` |
 | Branches | Create / delete branch | next | - | ref writes (unsafe to expose yet) |
-| Refs | Ref list | done | legacy-import (table look) | `git/matching-refs/` |
+| Refs | Ref list with Releases/Tags subnav | done | new (legacy look) | `git/matching-refs/` |
 | Refs | Filter refs by prefix | next | - | `git/matching-refs/{prefix}` |
-| Compare | Branch compare: status, ahead/behind, commits, files, patch | done | legacy-import (`DiffFileHeader` reduced port, `LinesChangedCounterLabel` and `DiffFileHeader.module.css` imported) | `/compare/{base}...{head}` |
+| Compare | Range editor, merge status, summary, commits by day, diff file tree, file headers, unified diffs | done | legacy-import (diffs, diff-lines, diff-file-header, diff-file-tree) | `/compare/{base}...{head}`; split view, context expansion next |
 | Commits | Commit history | next | - | `/commits` |
 | Commits | Commit detail with files and stats | next | - | `/commits/{ref}` |
-| Releases | Release list (latest/draft/pre-release labels, body as text) | done | legacy-import (SidebarReleases entry, expanded to cards) | `/releases` |
+| Releases | Release list (labels, Markdown body, Releases/Tags subnav, Draft stub) | done | new (legacy look) | `/releases` |
 | Releases | Latest release, release by tag, release detail | next | - | `/releases/latest`, `/releases/tags/{tag}`, `/releases/{id}` |
 | Releases | Create / edit release, assets | needs backend | - | writes unsafe; asset storage missing |
 | Collaboration | Issues, pull requests, reviews, timeline | needs backend | - | domain crates without API |
 | Collaboration | Notifications, webhooks, checks UI | needs backend | - | in-memory stores only |
 | Search | Code / repository search | needs backend | - |  |
-| Platform | Design tokens (legacy names, own values), light/dark | done | legacy-import (token names from legacy CSS modules) | `src/tokens.css`; dimmed / high-contrast / colorblind themes next |
-| Platform | React + TypeScript + Vite app, hash routes unchanged | done | new | see README |
-| Platform | Icon set | done | legacy-import (Octicons via `@primer/octicons-react`, MIT, as in the legacy code) | `src/components/Icon.tsx` |
-| Platform | Theme switcher (`data-color-mode`) | done | new | Auto / Light / Dark button in the top bar, kept in `localStorage` |
-| Code | File tree side pane | done | legacy-import (repos-file-tree-view pane, re-written without Primer TreeView) | lazy `git/trees/{sha}` per directory; no search or resize |
+| Platform | Design system: @primer/react, @primer/primitives (light/dark), @primer/css in the lowest layer | done | legacy-import (same packages as legacy) | other themes next |
+| Platform | React + TypeScript + Vite app | done | new | see README |
+| Platform | Brand assets generated from source (`npm run assets`) | done | new | favicons, icons, manifest, OG image, identicons |
+| Platform | Icon set | done | legacy-import (Octicons via `@primer/octicons-react`, as in the legacy code) | imported directly |
+| Platform | Theme switcher (`data-color-mode`) | done | new | Appearance in the user menu, kept in `localStorage` |
+| Code | File tree side pane with Go to file and resize | done | legacy-import (repos-file-tree-view) | lazy `git/trees/{sha}`; `recursive=1` for search |
 | Branches | Ahead/behind bars | done | legacy-import (`AheadBehindCount.tsx` + CSS imported unchanged) | one compare per branch, first 20 branches only |
-| Branches | Yours/Active/Stale tabs | needs backend | - | need author and date data |
 | Other | AI assistants, cloud dev environments | out of scope | - |  |
