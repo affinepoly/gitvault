@@ -1,0 +1,197 @@
+//! The archive container: a gzipped ustar tarball, as `tar -czf <archive>
+//! -C <staging> .` makes it (`lib/github/migrator/tar_utils.rb:16-23`).
+//! Entries are prefixed `./`, like that command's output.
+//!
+//! The reader applies the extraction guards of `extract_archive`
+//! (`tar_utils.rb:31-127`): links are dropped, dotfiles are dropped (except
+//! `*.git` directories that start with a dot), absolute paths and `..` are
+//! refused, and `repositories/**/{language,stacks}-stats.cache` is removed.
+
+use std::io::{Read, Write};
+
+use flate2::read::GzDecoder;
+use flate2::write::GzEncoder;
+use flate2::Compression;
+
+use crate::error::MigrationError;
+
+/// A regular file in the archive, by its path relative to the archive root.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub path: String,
+    pub data: Vec<u8>,
+}
+
+impl Entry {
+    pub fn new(path: impl Into<String>, data: impl Into<Vec<u8>>) -> Self {
+        Self { path: path.into(), data: data.into() }
+    }
+}
+
+fn octal(field: &mut [u8], value: u64) {
+    let width = field.len() - 1;
+    let s = format!("{value:0width$o}");
+    field[..width].copy_from_slice(&s.as_bytes()[s.len() - width..]);
+    field[width] = 0;
+}
+
+fn header(name: &str, size: u64, typeflag: u8, mode: u64) -> Result<[u8; 512], MigrationError> {
+    let mut h = [0u8; 512];
+    let bytes = name.as_bytes();
+    if bytes.len() <= 100 {
+        h[..bytes.len()].copy_from_slice(bytes);
+    } else {
+        // ustar prefix/name split at a slash.
+        let split = (0..bytes.len())
+            .rev()
+            .find(|&i| bytes[i] == b'/' && i <= 155 && bytes.len() - i - 1 <= 100)
+            .ok_or_else(|| MigrationError::ExportFailure(format!("path too long for archive: {name}")))?;
+        h[..bytes.len() - split - 1].copy_from_slice(&bytes[split + 1..]);
+        h[345..345 + split].copy_from_slice(&bytes[..split]);
+    }
+    octal(&mut h[100..108], mode);
+    octal(&mut h[108..116], 0);
+    octal(&mut h[116..124], 0);
+    octal(&mut h[124..136], size);
+    octal(&mut h[136..148], 0);
+    h[156] = typeflag;
+    h[257..263].copy_from_slice(b"ustar\0");
+    h[263..265].copy_from_slice(b"00");
+    h[148..156].copy_from_slice(b"        ");
+    let sum: u64 = h.iter().map(|&b| b as u64).sum();
+    let s = format!("{sum:06o}\0 ");
+    h[148..156].copy_from_slice(s.as_bytes());
+    Ok(h)
+}
+
+/// Writes the entries (and their parent directories) as a `.tar.gz`.
+pub fn write_tar_gz(entries: &[Entry]) -> Result<Vec<u8>, MigrationError> {
+    let mut tar = Vec::new();
+    tar.extend_from_slice(&header("./", 0, b'5', 0o755)?);
+    let mut dirs: Vec<String> = Vec::new();
+    for e in entries {
+        let parts: Vec<&str> = e.path.split('/').collect();
+        for i in 1..parts.len() {
+            let d = format!("./{}/", parts[..i].join("/"));
+            if !dirs.contains(&d) {
+                tar.extend_from_slice(&header(&d, 0, b'5', 0o755)?);
+                dirs.push(d);
+            }
+        }
+        tar.extend_from_slice(&header(&format!("./{}", e.path), e.data.len() as u64, b'0', 0o644)?);
+        tar.extend_from_slice(&e.data);
+        let pad = (512 - e.data.len() % 512) % 512;
+        tar.extend(std::iter::repeat_n(0u8, pad));
+    }
+    tar.extend(std::iter::repeat_n(0u8, 1024));
+    let mut gz = GzEncoder::new(Vec::new(), Compression::default());
+    gz.write_all(&tar).map_err(|e| MigrationError::ExportFailure(e.to_string()))?;
+    gz.finish().map_err(|e| MigrationError::ExportFailure(e.to_string()))
+}
+
+fn parse_octal(field: &[u8]) -> Option<u64> {
+    let s: String = field.iter().take_while(|&&b| b != 0).map(|&b| b as char).collect();
+    let s = s.trim();
+    if s.is_empty() {
+        return Some(0);
+    }
+    u64::from_str_radix(s, 8).ok()
+}
+
+/// Whether `extract_archive` would keep this path.
+fn kept(path: &str) -> bool {
+    let segments: Vec<&str> = path.split('/').collect();
+    for (i, seg) in segments.iter().enumerate() {
+        if seg.starts_with('.') && *seg != "." {
+            // `recursively_rm_dotfiles` spares `**/.*.git` entries and what is under them.
+            if !(seg.ends_with(".git") && i < segments.len()) {
+                return false;
+            }
+        }
+    }
+    if segments.first() == Some(&"repositories") {
+        let last = segments.last().copied().unwrap_or_default();
+        if last == "language-stats.cache" || last == "stacks-stats.cache" {
+            return false;
+        }
+    }
+    true
+}
+
+/// Reads a `.tar.gz` into its regular files. Paths outside the archive root
+/// are an `InvalidArchive`.
+pub fn read_tar_gz(bytes: &[u8]) -> Result<Vec<Entry>, MigrationError> {
+    let mut tar = Vec::new();
+    GzDecoder::new(bytes).read_to_end(&mut tar).map_err(|_| MigrationError::InvalidArchive)?;
+    let mut out = Vec::new();
+    let mut pos = 0;
+    while pos + 512 <= tar.len() {
+        let h = &tar[pos..pos + 512];
+        if h.iter().all(|&b| b == 0) {
+            break;
+        }
+        let name: String = String::from_utf8_lossy(&h[..100]).trim_end_matches('\0').to_string();
+        let prefix: String = String::from_utf8_lossy(&h[345..500]).trim_end_matches('\0').to_string();
+        let full = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
+        let size = parse_octal(&h[124..136]).ok_or(MigrationError::InvalidArchive)? as usize;
+        let typeflag = h[156];
+        pos += 512;
+        if pos + size > tar.len() {
+            return Err(MigrationError::InvalidArchive);
+        }
+        let data = tar[pos..pos + size].to_vec();
+        pos += size.div_ceil(512) * 512;
+
+        let path = full.trim_start_matches("./").trim_end_matches('/').to_string();
+        if full.starts_with('/') || path.split('/').any(|s| s == "..") {
+            return Err(MigrationError::InvalidArchive);
+        }
+        if (typeflag == b'0' || typeflag == 0) && !path.is_empty() && kept(&path) {
+            out.push(Entry { path, data });
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip() {
+        let long = format!("repositories/{}/r.git/objects/pack/x", "o".repeat(90));
+        let entries = vec![
+            Entry::new("schema.json", b"{\"version\":\"1.0.1\"}".to_vec()),
+            Entry::new("users_000001.json", b"[]".to_vec()),
+            Entry::new(long.clone(), vec![7u8; 1500]),
+        ];
+        let gz = write_tar_gz(&entries).unwrap();
+        assert_eq!(&gz[..2], &[0x1f, 0x8b]);
+        assert_eq!(read_tar_gz(&gz).unwrap(), entries);
+    }
+
+    #[test]
+    fn extraction_guards() {
+        let entries = vec![
+            Entry::new(".hidden", b"x".to_vec()),
+            Entry::new("attachments/.x/y", b"x".to_vec()),
+            Entry::new("repositories/o/.r.git/HEAD", b"ref".to_vec()),
+            Entry::new("repositories/o/r.git/language-stats.cache", b"m".to_vec()),
+            Entry::new("ok.json", b"[]".to_vec()),
+        ];
+        let read = read_tar_gz(&write_tar_gz(&entries).unwrap()).unwrap();
+        let paths: Vec<_> = read.iter().map(|e| e.path.as_str()).collect();
+        assert_eq!(paths, ["repositories/o/.r.git/HEAD", "ok.json"]);
+    }
+
+    #[test]
+    fn rejects_garbage_and_traversal() {
+        assert_eq!(read_tar_gz(b"nope"), Err(MigrationError::InvalidArchive));
+        let mut tar = header("../evil", 1, b'0', 0o644).unwrap().to_vec();
+        tar.extend_from_slice(b"x");
+        tar.extend(std::iter::repeat_n(0u8, 511 + 1024));
+        let mut gz = GzEncoder::new(Vec::new(), Compression::default());
+        gz.write_all(&tar).unwrap();
+        assert_eq!(read_tar_gz(&gz.finish().unwrap()), Err(MigrationError::InvalidArchive));
+    }
+}

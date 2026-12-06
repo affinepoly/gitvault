@@ -1,0 +1,22 @@
+[package]
+name = "gitvault-migrations"
+description = "Migration exports and imports (gh-migrator), ported from lib/github/migrator and packages/import_export."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-users = { path = "../gitvault-users" }
+gitvault-orgs = { path = "../gitvault-orgs" }
+gitvault-repos = { path = "../gitvault-repos" }
+gitvault-issues = { path = "../gitvault-issues" }
+gitvault-timeline = { path = "../gitvault-timeline" }
+gitvault-pulls = { path = "../gitvault-pulls" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+flate2 = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
