@@ -37,6 +37,8 @@ use gitvault_core::{Oid, RepoId, StorageError};
 use gitvault_git::compare::CompareReader;
 
 pub use checks::commit_suffix;
+/// The domain crate, for embedders that name its store types.
+pub use gitvault_checks;
 
 /// The get-commit splat suffixes this crate owns (`check_runs.rb:46`,
 /// `check_suites.rb:79`).

@@ -7,20 +7,21 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use axum::extract::{Path, Query, RawQuery, State};
 use axum::http::{HeaderMap, Method};
 use axum::response::Response;
 use axum::Router;
 use serde_json::Value;
 
 use gitvault_api::releases::Release;
-use gitvault_api::response::ApiError;
 use gitvault_api::shared::request::Authed;
 use gitvault_core::ports::RepoInfo;
 
 use crate::state::{Core, Full};
 
+pub mod checks;
+
 // Crates of this group not mounted yet (remove each line when mounting).
-use gitvault_api_checks as _;
 use gitvault_api_contents as _;
 use gitvault_api_archives as _;
 use gitvault_api_release_assets as _;
@@ -34,16 +35,39 @@ use gitvault_api_webhooks as _;
 use gitvault_api_migrations as _;
 use gitvault_lfs as _;
 
-pub struct Stores {}
+pub struct Stores {
+    pub checks: checks::Stores,
+}
 
 impl Stores {
     pub fn new(_core: &Arc<Core>) -> Self {
-        Stores {}
+        Stores { checks: checks::Stores::default() }
     }
 }
 
 pub fn routes() -> Router<Arc<Full>> {
-    Router::new()
+    Router::new().merge(gitvault_api_checks::routes::<Full>())
+}
+
+/// Polls a future once. The in-memory stores answer without waiting; a
+/// store that would wait gives `None`.
+fn ready_now<F: std::future::Future>(f: F) -> Option<F::Output> {
+    use std::task::{Context, Poll, Waker};
+    let mut f = std::pin::pin!(f);
+    match f.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(v) => Some(v),
+        Poll::Pending => None,
+    }
+}
+
+/// `repo.public?` for an active repository; anything unreadable is private.
+pub(crate) fn repo_is_public(full: &Full, id: gitvault_core::ids::RepoId) -> bool {
+    use gitvault_repos::model::Visibility;
+    use gitvault_repos::store::RepoStore;
+    matches!(
+        ready_now(full.core.repos.get(id)),
+        Some(Ok(Some(r))) if r.active && r.visibility == Visibility::Public
+    )
 }
 
 /// Paths whose handlers authenticate on their own (the auth middleware
@@ -62,14 +86,22 @@ pub fn write_exempt(_method: &Method, _path: &str) -> bool {
 /// `/check-runs` or `/check-suites` (after a non-empty ref).
 pub async fn commit_checks(
     full: Arc<Full>,
-    _id: String,
-    _rest: String,
-    _query: HashMap<String, String>,
-    _raw_query: Option<String>,
-    _authed: Authed,
-    _headers: HeaderMap,
+    id: String,
+    rest: String,
+    query: HashMap<String, String>,
+    raw_query: Option<String>,
+    authed: Authed,
+    headers: HeaderMap,
 ) -> Response {
-    ApiError::not_found().render(full.api_config())
+    gitvault_api_checks::commit_suffix::<Full>(
+        State(full),
+        Path((id, rest)),
+        Query(query),
+        RawQuery(raw_query),
+        authed,
+        headers,
+    )
+    .await
 }
 
 /// `release_hash`'s `assets` for a release.
