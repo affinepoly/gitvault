@@ -1,0 +1,23 @@
+[package]
+name = "gitvault-api-release-assets"
+description = "Release asset endpoints (upload, list, get, download, update, delete), ported from app/api/repository_releases.rb and app/api/policies.rb."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-api = { path = "../gitvault-api" }
+gitvault-blobs = { path = "../../domain/gitvault-blobs" }
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-release-assets = { path = "../../domain/gitvault-release-assets" }
+axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio"] }
+bytes = "1"
+http-body-util = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
+tempfile = "3"

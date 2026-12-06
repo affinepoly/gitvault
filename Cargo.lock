@@ -800,6 +800,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-api-release-assets"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "gitvault-api",
+ "gitvault-blobs",
+ "gitvault-core",
+ "gitvault-release-assets",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "gitvault-api-repo-admin"
 version = "0.1.0"
 dependencies = [
