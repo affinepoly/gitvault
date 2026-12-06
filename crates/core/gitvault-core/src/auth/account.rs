@@ -192,6 +192,15 @@ pub const MANAGE_ORG_USERS: AccountScope =
 pub const LIST_CURRENT_USER_ACCESSIBLE_ORGS: AccountScope =
     scope("list_current_user_accessible_orgs", &["read:org", "repo", "user"], None, false);
 
+/// `:list_associated_public_org_owned_repos` (role
+/// `associated_public_org_owned_repo_lister`, scope `public_repo read:org`,
+/// `roles.rb:152`, no block). `GET /user/repos` lists organization-owned
+/// repositories only when it passes (`repositories.rb:120`); granular
+/// actors carry no scopes, so `Scope#allowed_by?` passes them (the caller
+/// treats them as passing: there is no permission to check).
+pub const LIST_ASSOCIATED_PUBLIC_ORG_OWNED_REPOS: AccountScope =
+    scope("list_associated_public_org_owned_repos", &["public_repo", "read:org"], None, false);
+
 /// `:get_current_user_org_membership` (`user_self_org_membership_reader`,
 /// scope `read:org repo user`; `members: read`).
 pub const GET_CURRENT_USER_ORG_MEMBERSHIP: AccountScope =
@@ -365,6 +374,7 @@ pub const ALL: &[AccountScope] = &[
     LIST_OUTSIDE_COLLABORATORS,
     MANAGE_ORG_USERS,
     LIST_CURRENT_USER_ACCESSIBLE_ORGS,
+    LIST_ASSOCIATED_PUBLIC_ORG_OWNED_REPOS,
     GET_CURRENT_USER_ORG_MEMBERSHIP,
     UPDATE_CURRENT_USER_ORG_MEMBERSHIP,
     CREATE_TEAM,

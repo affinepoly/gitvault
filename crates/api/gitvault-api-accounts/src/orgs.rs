@@ -13,7 +13,7 @@ use serde_json::Value;
 use gitvault_api::repos::RError;
 use gitvault_api::shared::request::Authed;
 use gitvault_authz::AbilityStore;
-use gitvault_core::auth::{account, Principal};
+use gitvault_core::auth::{account, CredentialKind, Principal};
 use gitvault_orgs::{MemberRole, OrgError, OrgStore, Organization};
 use gitvault_users::User;
 
@@ -114,6 +114,55 @@ pub async fn list_members<B: AccountsBackend>(
         let cfg = &b.config().urls;
         let items: Vec<Obj> = users.iter().map(|u| simple_user(cfg, u)).collect();
         let (page, link) = paginate(&items, &q, format!("{}/organizations/{}/members", cfg.api_base, login), raw.as_deref());
+        Ok(with_link(json_list(StatusCode::OK, &page), link))
+    })
+    .await
+}
+
+/// orgs/list-for-authenticated-user: `GET /user/orgs` (organizations.rb:11-24).
+///
+/// `list_current_user_accessible_orgs`: classic tokens need `read:org`,
+/// `repo` or `user` (else the endpoint's 403 message); installations are
+/// refused (`allow_integrations: false`). Fine-grained and user-to-server
+/// tokens carry no scopes and pass, then see only the organizations whose
+/// `members` permission their grant holds (`accessible_orgs`,
+/// `ProgrammaticActor::OrganizationFilter`, resource `members`). Not
+/// modelled: the OAuth app access policy filter.
+pub async fn list_for_authenticated_user<B: AccountsBackend>(
+    State(b): State<Arc<B>>,
+    Query(q): Query<HashMap<String, String>>,
+    RawQuery(raw): RawQuery,
+    auth: Authed,
+    headers: HeaderMap,
+) -> Response {
+    respond(&*b, async {
+        let p = caller(&*b, &auth, &headers)?;
+        let me = signed_in_user(&p)?;
+        let classic = p
+            .grant()
+            .is_some_and(|g| matches!(g.kind(), CredentialKind::PersonalAccessToken | CredentialKind::OauthApp));
+        if classic && !p.has_account_scope(&account::LIST_CURRENT_USER_ACCESSIBLE_ORGS, &user_facts(me)) {
+            return Err(RError::new(403, "You need at least read:org scope or user scope to list your organizations."));
+        }
+        let ids = b.abilities().orgs_of(me).map_err(|_| RError::status(500))?;
+        let cfg = &b.config().urls;
+        let mut items: Vec<Obj> = Vec::new();
+        for id in ids {
+            let Some(account) = user_by_id(&*b, id).await? else { continue };
+            if !account.account_type.is_organization() {
+                continue;
+            }
+            let Ok(org) = b.orgs().get_org(gitvault_orgs::OrgId(id)).await else { continue };
+            if !is_member(&org, Some(me)) {
+                continue;
+            }
+            if p.grant().is_some() && !classic && !p.has_account_scope(&account::READ_ORG_MEMBERS, &org_facts(id)) {
+                continue;
+            }
+            let opts = OrgOpts { view: OrgView::Simple, plan: false, signed_in: true, base_permission: None };
+            items.push(org_hash(cfg, &account, None, &opts));
+        }
+        let (page, link) = paginate(&items, &q, format!("{}/user/orgs", cfg.api_base), raw.as_deref());
         Ok(with_link(json_list(StatusCode::OK, &page), link))
     })
     .await

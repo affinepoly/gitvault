@@ -165,6 +165,8 @@ struct Legacy {
     raw: String,
     pattern: Pattern,
     sample: String,
+    /// A Sinatra string pattern (not a regex route).
+    plain: bool,
 }
 
 /// A Sinatra string pattern as tokens: `:name` one segment, `*` anything,
@@ -285,7 +287,7 @@ fn legacy_routes() -> Vec<Legacy> {
             assert_eq!(f.len(), 4, "bad fixture row {l}");
             let toks = if f[1] == "regex" { regex(f[2]) } else { sinatra(f[2]) };
             let sample = fill(&toks);
-            Legacy { verb: f[0].to_owned(), raw: f[2].to_owned(), pattern: anchored(toks), sample }
+            Legacy { verb: f[0].to_owned(), raw: f[2].to_owned(), pattern: anchored(toks), sample, plain: f[1] != "regex" }
         })
         .collect()
 }
@@ -527,6 +529,48 @@ impl Probe {
     }
 }
 
+/// The served route axum picks for `path` (axum matches the path before
+/// the verb): per segment a literal beats a parameter, which beats a splat.
+fn best_match<'a>(served: &'a [Ours], path: &str) -> Option<&'a str> {
+    let segs: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+    // Rank per segment: 0 literal, 1 parameter, 2 splat.
+    let rank = |route: &str| -> Option<Vec<u8>> {
+        let rs: Vec<&str> = route.trim_start_matches('/').split('/').collect();
+        let mut out = Vec::new();
+        for (i, r) in rs.iter().enumerate() {
+            if r.starts_with("{*") {
+                return (segs.len() > i).then(|| {
+                    out.push(2);
+                    out
+                });
+            }
+            let s = segs.get(i)?;
+            if r.starts_with('{') {
+                out.push(1);
+            } else if r == s {
+                out.push(0);
+            } else {
+                return None;
+            }
+        }
+        (rs.len() == segs.len()).then_some(out)
+    };
+    served.iter().filter_map(|r| rank(&r.path).map(|k| (k, r.path.as_str()))).min().map(|(_, p)| p)
+}
+
+/// Whether a legacy literal segment is taken by a one-segment parameter of
+/// our route (`/user/orgs` answered by `/user/{user_id}`, which legacy
+/// routes elsewhere): shadowed, not served.
+fn shadowed(legacy_raw: &str, matched: &str) -> bool {
+    let theirs: Vec<&str> = legacy_raw.trim_start_matches('/').split('/').collect();
+    let ours: Vec<&str> = matched.trim_start_matches('/').split('/').collect();
+    theirs.iter().zip(&ours).any(|(t, o)| {
+        let param = o.starts_with('{') && !o.starts_with("{*");
+        let literal = !t.is_empty() && !t.contains([':', '*', '(', '?']);
+        param && literal
+    })
+}
+
 // ----------------------------------------------------------------- tests
 
 #[tokio::test]
@@ -576,7 +620,8 @@ async fn routes_match_legacy_in_both_directions() {
     let mut unserved = BTreeSet::new();
     for l in &legacy {
         let gap = DISPATCHER_GAPS.iter().any(|(v, p)| *v == l.verb && *p == l.raw);
-        if gap || !probe.serves(&l.verb, &l.sample).await {
+        let shadow = l.plain && best_match(&served, &l.sample).is_some_and(|m| shadowed(&l.raw, m));
+        if gap || shadow || !probe.serves(&l.verb, &l.sample).await {
             unserved.insert(format!("{}\t{}", l.verb, l.raw));
         }
     }
@@ -651,4 +696,18 @@ fn splat_samples_are_strict() {
     };
     assert!(all("GET", "/repositories/{id}/contents/{*path}"));
     assert!(!all("DELETE", "/repositories/{id}/branches/{*rest}"));
+}
+
+#[test]
+fn shadowing_needs_a_parameter_over_a_literal() {
+    let ours = |p: &str| Ours { verb: "GET".into(), path: p.into(), source: String::new() };
+    let served = vec![ours("/user/{user_id}"), ours("/user/emails"), ours("/repositories/{id}/commits/{*rest}")];
+    assert_eq!(best_match(&served, "/user/orgs"), Some("/user/{user_id}"));
+    assert_eq!(best_match(&served, "/user/emails"), Some("/user/emails"));
+    assert_eq!(best_match(&served, "/repositories/1/commits/a/pulls"), Some("/repositories/{id}/commits/{*rest}"));
+    assert_eq!(best_match(&served, "/nope"), None);
+    assert!(shadowed("/user/orgs", "/user/{user_id}"));
+    assert!(!shadowed("/user/:user_id", "/user/{user_id}"));
+    assert!(!shadowed("/user/orgs", "/user/orgs"));
+    assert!(!shadowed("/repositories/:repository_id/commits/*/pulls", "/repositories/{id}/commits/{*rest}"));
 }

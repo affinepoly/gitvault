@@ -95,6 +95,8 @@ pub fn routes<B: AccountsBackend>() -> Router<Arc<B>> {
     Router::new()
         // users/get-authenticated (users.rb:19)
         .route("/user", get(users::get_authenticated::<B>))
+        // orgs/list-for-authenticated-user (organizations.rb:11)
+        .route("/user/orgs", get(orgs::list_for_authenticated_user::<B>))
         // users/get-by-username (users.rb:230)
         .route("/user/{user_id}", get(users::get_by_login::<B>))
         // users/list-emails, users/add-email, users/delete-email (user_emails.rb:8, 53, 110)

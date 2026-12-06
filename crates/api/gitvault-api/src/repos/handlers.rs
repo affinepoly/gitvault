@@ -9,7 +9,7 @@ use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::Value;
 
-use gitvault_authz::OrgRole;
+use gitvault_authz::{AbilityStore, OrgRole};
 use gitvault_core::auth::{
     credential_permits_on_account, AccountAction, AccountFacts, Action, Authorizer, CredentialKind, Principal,
 };
@@ -471,6 +471,139 @@ pub async fn list_for_user<B: ReposBackend>(
             })
             .collect();
         Ok(paginate(&cfg, &format!("/user/{login}/repos"), &ordered, &q, items))
+    })
+    .await
+}
+
+/// `ALLOWED_AFFILIATIONS` (repositories.rb:20).
+const AFFILIATIONS: [&str; 3] = ["owner", "collaborator", "organization_member"];
+
+/// repos/list-for-authenticated-user: `GET /user/repos`
+/// (repositories.rb:43-176, `Repositories.domain.repo_ids_for_actor`,
+/// domain.rb:877-943).
+///
+/// `type` maps onto `affiliation` and `visibility` (and may not be combined
+/// with them: 422). Affiliations: `owner` (the user's own repositories),
+/// `collaborator` (direct grants), `organization_member` (repositories of
+/// the user's organizations the user can reach through the org: owners,
+/// teams, base permission). Organization-owned repositories, from any
+/// affiliation, need `public_repo` or `read:org` on classic tokens
+/// (`list_associated_public_org_owned_repos`); without it only user-owned
+/// ones are listed. Private repositories are listed when the caller,
+/// credential included, may read them: classic tokens need `repo`
+/// (`list_private_repos`), fine-grained tokens and user-to-server tokens
+/// the repositories their grant covers (`ProgrammaticActor::RepositoryFilter`).
+/// Installations are refused (`allow_integrations: false`). Not modelled:
+/// SSO/conditional-access filtering, spam filtering, `since`/`before`.
+pub async fn list_for_authenticated_user<B: ReposBackend>(
+    State(b): State<Arc<B>>,
+    RawQuery(raw): RawQuery,
+    auth: Authed,
+    headers: HeaderMap,
+) -> Response {
+    let cfg = b.repos_config().clone();
+    respond(&cfg, async {
+        let principal = authenticate(&*b, &auth, &headers)?;
+        // control_access :list_repos, challenge: true, allow_integrations: false
+        let user_id = match &principal {
+            Principal::Actor { id, .. } => *id,
+            Principal::Installation { .. } => return Err(RError::new(403, "Resource not accessible by integration")),
+            Principal::Anonymous => return Err(RError::status(401)),
+        };
+        let user = b.accounts().by_id(user_id).ok_or_else(RError::not_found)?;
+        let (q, ordered) = query_map(&raw);
+        if q.contains_key("type") && (q.contains_key("visibility") || q.contains_key("affiliation")) {
+            return Err(RError::new(422, "If you specify visibility or affiliation, you cannot specify type.")
+                .with_doc("/rest/reference/repos#list-repositories-for-the-authenticated-user"));
+        }
+        let all = AFFILIATIONS.join(",");
+        let mut default_sort = "full_name";
+        let (affiliation, visibility): (String, String) = match q.get("type").map(String::as_str) {
+            Some("all") => (all, "all".into()),
+            Some("owner") => {
+                default_sort = "name";
+                ("owner".into(), "all".into())
+            }
+            Some("public") => (all, "public".into()),
+            Some("private") => {
+                default_sort = "name";
+                (all, "private".into())
+            }
+            Some("member") => ("collaborator".into(), "all".into()),
+            _ => (
+                q.get("affiliation").cloned().unwrap_or(all),
+                q.get("visibility").cloned().unwrap_or_else(|| "all".into()),
+            ),
+        };
+        let visibility = if ["all", "public", "private"].contains(&visibility.as_str()) { visibility } else { "all".into() };
+        let wanted: Vec<&str> = affiliation.split(',').map(str::trim).collect();
+        let wants = |a: &str| wanted.contains(&a);
+
+        let classic = principal
+            .grant()
+            .is_some_and(|g| matches!(g.kind(), CredentialKind::PersonalAccessToken | CredentialKind::OauthApp));
+        let include_org_owned = !classic
+            || principal.has_account_scope(
+                &gitvault_core::auth::account::LIST_ASSOCIATED_PUBLIC_ORG_OWNED_REPOS,
+                &AccountFacts { id: user.id, is_org: false },
+            );
+
+        // User#associated_repository_ids(including: ...)
+        let mut ids: Vec<RepoId> = Vec::new();
+        let mut rows: Vec<Repository> = Vec::new();
+        if wants("owner") {
+            rows.extend(b.repos().list_by_owner(user.id).await.map_err(store_err)?);
+        }
+        if wants("collaborator") {
+            ids.extend(b.abilities().user_grant_repos(user.id).map_err(|_| RError::status(500))?);
+        }
+        if wants("organization_member") && include_org_owned {
+            for org in b.abilities().orgs_of(user.id).map_err(|_| RError::status(500))? {
+                for r in b.repos().list_by_owner(org).await.map_err(store_err)? {
+                    // Indirect: reachable through the organization (owners,
+                    // teams, base permission), not merely public.
+                    let overlay = super::Overlay { inner: b.abilities(), id: r.id, facts: r.authz_facts() };
+                    let role = gitvault_authz::effective_permission(&overlay, user.id, r.id).ok().and_then(|e| e.role);
+                    if role.is_some() {
+                        rows.push(r);
+                    }
+                }
+            }
+        }
+        for id in ids {
+            if let Some(r) = b.repos().get(id).await.map_err(store_err)? {
+                rows.push(r);
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        rows.retain(|r| seen.insert(r.id));
+
+        let mut repos: Vec<(Repository, Access)> = rows
+            .into_iter()
+            .filter(|r| r.active)
+            .filter(|r| include_org_owned || r.owner_kind == AccountKind::User)
+            .filter(|r| match visibility.as_str() {
+                "public" => r.visibility.is_public(),
+                "private" => !r.visibility.is_public(),
+                _ => true,
+            })
+            .map(|r| {
+                let a = access(&*b, &principal, &r);
+                (r, a)
+            })
+            .filter(|(r, a)| r.visibility.is_public() || a.can_read())
+            .collect();
+        let mut sorted: Vec<Repository> = repos.iter().map(|(r, _)| r.clone()).collect();
+        sort_repos(&mut sorted, q.get("sort").map(String::as_str), q.get("direction").map(String::as_str), default_sort);
+        let items = sorted
+            .iter()
+            .map(|r| {
+                let i = repos.iter().position(|(x, _)| x.id == r.id).expect("listed");
+                let (_, acc) = repos.swap_remove(i);
+                repository_hash(&cfg, r, hash_options(&acc, false))
+            })
+            .collect();
+        Ok(paginate(&cfg, "/user/repos", &ordered, &q, items))
     })
     .await
 }
