@@ -1,0 +1,22 @@
+/* Legacy source: packages/pull-requests/components/PullRequestHeaderSummary.module.css (copied unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.summaryContainer {
+  flex-wrap: wrap;
+  gap: 0 4px;
+  /* Room for the avatar's 1px box-shadow ring, which would otherwise be
+     clipped on the left by overflow: hidden. */
+  padding-inline-start: var(--base-size-2);
+}
+
+@media screen and (min-width: 1012px) {
+  .summaryContainer {
+    white-space: nowrap;
+    flex-wrap: nowrap;
+  }
+}

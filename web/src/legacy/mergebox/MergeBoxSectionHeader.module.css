@@ -1,0 +1,77 @@
+/* Legacy source: packages/mergebox/components/sections/common/MergeBoxSectionHeader.module.css (copied unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.wrapper {
+  container-type: inline-size;
+  position: relative;
+  display: flex;
+  padding: var(--base-size-16);
+  gap: var(--base-size-8);
+}
+
+.wrapperCanExpand:hover {
+  cursor: pointer;
+  background: var(--control-transparent-bgColor-hover, var(--color-action-list-item-default-hover-bg));
+}
+
+/* Marked with `data-focus-visible-within` by the shared `useFocusVisibleWithin` hook instead of
+   `.wrapperCanExpand:has(:focus-visible)` to avoid WebKit `:has()` invalidation. */
+.wrapperCanExpand[data-focus-visible-within] {
+  outline: solid 2px var(--focus-outlineColor, var(--color-accent-fg));
+  outline-style: auto;
+}
+
+/* Using inclusive component styles for the button as per https://inclusive-components.design/cards */
+.button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  opacity: 0;
+
+  &::after {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    content: '';
+  }
+}
+
+.MergeBoxSectionHeading {
+  font-size: var(--text-body-size-large, --text-title-size-small);
+}
+
+.contentLayout {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--base-size-8);
+
+  @container (min-width: 600px) {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+}
+
+.wrapperLayout {
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+
+  @container (min-width: 600px) {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+}

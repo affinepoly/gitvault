@@ -1,0 +1,51 @@
+/* Legacy source: packages/pull-requests/components/PullRequestHeaderTabNav.module.css (copied unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.TabNav {
+  margin-top: 0;
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
+}
+
+.TabNavList {
+  display: flex;
+  overflow: auto;
+  /* stylelint-disable-next-line primer/spacing */
+  margin-bottom: calc(-1 * var(--borderWidth-thin));
+}
+
+.TabNavLink {
+  color: var(--fgColor-default);
+  font-size: var(--text-body-size-medium);
+  /* stylelint-disable-next-line primer/typography */
+  line-height: 20px;
+  text-decoration: none;
+  background-color: transparent;
+  border: var(--borderWidth-thin) solid transparent;
+  border-bottom: 0;
+  padding: var(--base-size-8) var(--base-size-12);
+
+  &:hover,
+  &:focus {
+    color: var(--fgColor-default);
+    text-decoration: none;
+  }
+
+  &:focus-visible {
+    box-shadow: none;
+    outline: var(--focus-outline);
+    outline-offset: -6px;
+  }
+}
+
+.selected {
+  color: var(--fgColor-default);
+  background-color: var(--bgColor-default);
+  border-color: var(--borderColor-default);
+  border-top-left-radius: var(--borderRadius-medium);
+  border-top-right-radius: var(--borderRadius-medium);
+}

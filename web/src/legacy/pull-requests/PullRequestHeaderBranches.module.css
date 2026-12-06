@@ -1,0 +1,66 @@
+/* Legacy source: packages/pull-requests/components/PullRequestHeaderBranches.module.css (copied unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.branches {
+  min-width: 0;
+}
+
+/* The base branch (and its trailing arrow separator) is the first thing to drop
+   as the header narrows, freeing horizontal space while keeping the head branch
+   visible. `display: contents` keeps the group's children as direct flex items
+   of the branches row so the default spacing is unchanged; the container query
+   removes the whole group — including its `sr-only` label — together.
+
+   Threshold is provisional: verify against real content in Storybook and snap to
+   a shared token if needed. */
+.baseBranchGroup {
+  display: contents;
+}
+
+@container (max-width: 767px) {
+  .baseBranchGroup {
+    display: none;
+  }
+}
+
+.baseBranchGroupCompact {
+  display: contents;
+}
+
+@container (max-width: 1280px) {
+  .baseBranchGroupCompact {
+    display: none;
+  }
+}
+
+/* The head branch never drops in the full header; only compact contexts opt in
+   to dropping it below `lg`, after the base branch has already gone. */
+.headBranchGroup {
+  display: contents;
+}
+
+.headBranchGroupCompact {
+  display: contents;
+}
+
+.leadingSeparator {
+  display: contents;
+
+  &::before {
+    content: '•';
+    color: var(--fgColor-muted);
+    margin-inline-end: var(--base-size-4);
+  }
+}
+
+@container (max-width: 1012px) {
+  .headBranchGroupCompact,
+  .leadingSeparator {
+    display: none;
+  }
+}

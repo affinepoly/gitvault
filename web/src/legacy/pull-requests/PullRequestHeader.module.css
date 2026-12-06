@@ -1,0 +1,222 @@
+/* Legacy source: packages/pull-requests/components/PullRequestHeader.module.css (copied unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.rightContentWrapper {
+  padding-top: var(--base-size-12);
+  float: right;
+  display: flex;
+
+  &.reducedTopPadding {
+    padding-top: var(--base-size-8);
+  }
+}
+
+.constrainedHeader {
+  /* Main content width + gap + sidebar width */
+  max-width: calc(var(--breakpoint-large) + var(--base-size-24) + var(--pane-width-large));
+  margin-inline: auto;
+}
+
+/* Establish the header as an inline-size query container so the responsive
+   reflow/hide rules below react to the header's own width — which narrows when a
+   docked side panel is open — rather than only the viewport width. */
+.headerContainer {
+  container-type: inline-size;
+
+  @container (max-width: 1011px) {
+
+    /* Allow the title grid item to shrink when actions move above title in
+       narrow container widths, preventing horizontal overflow. */
+    [data-component='TitleArea'] {
+      min-width: 0;
+    }
+
+    /* Keep long titles from forcing overflow in constrained layouts. */
+    .title {
+      overflow-wrap: anywhere;
+    }
+  }
+}
+
+.sidePanelOpen {
+  container-type: inline-size;
+  overflow: hidden;
+  margin-top: var(--base-size-24) !important;
+
+  /* PageHeader uses grid-template-columns: auto auto auto auto 1fr.
+     The title-area column (auto) grows to content width by default,
+     overflowing the container when the side panel narrows available space.
+     min-width: 0 allows the grid item to shrink so text wraps properly. */
+  [data-component='TitleArea'] {
+    min-width: 0;
+    overflow-wrap: normal;
+  }
+}
+
+/* When the updated header is active, tmp-mt-3 sets margin-top: 16px.
+   Override the 24px from .sidePanelOpen to keep the header height stable.  */
+.sidePanelOpenUpdatedHeader {
+  margin-top: var(--base-size-16) !important;
+}
+
+/* On narrow and mid viewports (<1011px), move PageHeader.Actions above the title row
+   via grid-row and left-align. */
+.actionsAboveTitleOnNarrow {
+
+  /* Top-align action buttons with the first line of the title */
+  [data-component='PH_Actions'] {
+    align-self: flex-start;
+    margin-top: var(--base-size-8);
+  }
+
+  @media (max-width: 1011px) {
+    [data-component='TitleArea'] {
+      grid-row: 2;
+      grid-column: 1 / -1;
+      min-width: 0;
+    }
+
+    [data-component='PH_Actions'] {
+      grid-row: 1;
+      grid-column: 1 / -1;
+      justify-content: flex-start;
+      padding-left: 0;
+      margin-bottom: var(--base-size-16);
+      margin-top: 0;
+    }
+  }
+}
+
+.actionsAboveTitleOnNarrowContainer {
+  @container (max-width: 1011px) {
+    [data-component='TitleArea'] {
+      grid-row: 2;
+      grid-column: 1 / -1;
+      min-width: 0;
+    }
+
+    [data-component='PH_Actions'] {
+      grid-row: 1;
+      grid-column: 1 / -1;
+      justify-content: flex-start;
+      padding-left: 0;
+      margin-bottom: var(--base-size-16);
+      margin-top: 0;
+    }
+  }
+}
+
+/* Match the edit-title form's vertical position to the rendered title so the
+   header height stays stable when toggling between read and edit modes.
+   Below 1012px the PageHeader stacks differently and needs more top space;
+   at ≥1012px it aligns with the title row's 16px margin-top. */
+.editTitleFormUpdatedHeader {
+  margin-top: var(--base-size-16);
+  padding-top: var(--base-size-8);
+
+  @media (max-width: 1011px) {
+    margin-top: var(--base-size-64);
+    padding-top: var(--base-size-8);
+  }
+}
+
+/* When side panel narrows the header, actions move above the title —
+   add the same extra space as the media query. */
+.editTitleFormSidePanelOpen {
+  margin-top: var(--base-size-64);
+  padding-top: var(--base-size-12);
+}
+
+.headerBorderBottom {
+  /* Establish a named container so .constrainedHeader can detect when the
+     available area (which shrinks when a docked panel opens) is narrower
+     than xlarge and adjust its margins accordingly. */
+  container: constrained-header / inline-size;
+  border-bottom: solid var(--borderWidth-thin) var(--borderColor-muted);
+
+  /* Bleed past the responsiveWrapperClasses horizontal padding (tmp-px-3 /
+     md-4 / lg-5 → 16 / 24 / 32) so the underline reaches the parent's edges,
+     but restore the padding inside so the inner PageHeader stays within the
+     parent's padded content area and aligns with sibling content (e.g. the
+     review request banner) that doesn't bleed. */
+  margin-inline: var(--base-size-negative-16);
+  padding-inline: var(--base-size-16);
+
+  @media (min-width: 768px) {
+    margin-inline: var(--base-size-negative-24);
+    padding-inline: var(--base-size-24);
+  }
+
+  @media (min-width: 1012px) {
+    margin-inline: var(--base-size-negative-32);
+    padding-inline: var(--base-size-32);
+  }
+
+  /* When a docked panel is open on desktop, the panel sits at the right edge
+     of the layout's content area. Cancel only the right-side bleed so the
+     underline stops at the panel boundary instead of running underneath it. */
+  &[data-side-panel-open='true'] {
+    margin-inline-end: 0;
+    padding-inline-end: var(--base-size-24);
+  }
+}
+
+.title {
+  text-wrap: wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+
+  @supports (text-wrap: pretty) {
+    text-wrap: pretty;
+  }
+}
+
+.titleWithAction {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.inlineTitle {
+  display: inline;
+}
+
+.titleSuffix {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  vertical-align: baseline;
+}
+
+.squareButton {
+  display: inline-grid;
+  min-width: unset;
+  padding: 0;
+  place-content: center;
+  width: var(--control-medium-size, 2rem);
+}
+
+.hideWhenTabsOverflow {
+
+  /* Unfortunately can't get away with a nice standard Primer breakpoint here; 1011px is too small and 1280px is too
+  large, and it needs to be zoom-aware */
+  @container (max-width: 67.2rem) {
+    display: none !important;
+  }
+}
+
+.hideWhenNarrowContainer {
+  @container (max-width: 1011px) {
+    display: none !important;
+  }
+}
+
+.hideWhenVeryNarrowContainer {
+  @container (max-width: 768px) {
+    display: none !important;
+  }
+}

@@ -1,0 +1,31 @@
+/* Legacy source: packages/mergebox/components/MergeBox.module.css (copied unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.mergeboxLoading {
+  display: flex;
+  min-height: 138px;
+  padding: var(--base-size-4);
+  flex-direction: row;
+  border: var(--borderWidth-thin) solid;
+  border-color: var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  align-items: center;
+  justify-content: center;
+}
+
+.mergePartialContainer {
+  overflow-y: clip;
+}
+
+/* stylelint-disable-next-line selector-max-type */
+.mergeBoxAdjustBorders section:last-of-type {
+  border-bottom: 0 !important;
+  border-bottom-left-radius: var(--borderRadius-medium);
+  border-bottom-right-radius: var(--borderRadius-medium);
+  overflow: hidden;
+}

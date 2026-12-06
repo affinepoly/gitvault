@@ -1,0 +1,59 @@
+/* Legacy source: packages/pull-requests/components/PullRequestBranchName.module.css (copied unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.branchName {
+  min-width: 0;
+  max-width: 35vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.branchWithButton {
+  display: inline-flex;
+  min-width: 0;
+  /* Create room for pseudo-border */
+  gap: var(--borderWidth-default);
+  flex-wrap: nowrap;
+  /* Moving the background to the container allows stacking the button hover background over it */
+  background-color: var(--bgColor-accent-muted);
+  border-radius: var(--borderRadius-medium);
+  overflow: hidden;
+
+  .branchName {
+    background-color: transparent;
+  }
+
+  [data-component="IconButton"] {
+    /* Make the size auto calculated based on icon size and padding, then set icon size to text size to exactly match the branch name component */
+    height: auto;
+    width: auto;
+    padding: var(--base-size-2) var(--base-size-6);
+    position: relative;
+
+    [data-component="Octicon"] {
+      height: var(--text-body-size-small);
+      width: var(--text-body-size-small);
+    }
+
+    &:not(:disabled, [aria-disabled="true"]) {
+      color: var(--fgColor-link);
+    }
+
+    /* Dividing line between button and name. Using ::before on button allows for multiple buttons (with a line between each) */
+    &::before {
+      content: '';
+      position: absolute;
+      width: var(--borderWidth-default);
+      /* Position _between_ items (offsetting by width) to avoid overlapping with the real button border on hover/focus */
+      inset: var(--base-size-4) calc(100% + var(--borderWidth-default)) var(--base-size-4) auto;
+      /* stylelint-disable-next-line primer/colors */
+      background-color: var(--borderColor-accent-muted);
+    }
+  }
+}

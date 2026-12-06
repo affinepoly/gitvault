@@ -1,0 +1,22 @@
+/* Stand-in for the deprecated Primer `CircleOcticon` used by the legacy merge box section headers
+   (removed from @primer/react 38), plus the legacy DraftStateSection icon colours. */
+.circle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+}
+
+.draft {
+  color: var(--fgColor-onEmphasis);
+  background-color: var(--bgColor-neutral-emphasis);
+}
+
+.pendingDot {
+  display: inline-block;
+  width: var(--base-size-8);
+  height: var(--base-size-8);
+  margin: 0 var(--base-size-4);
+  border-radius: 50%;
+  background-color: var(--bgColor-attention-emphasis);
+}
