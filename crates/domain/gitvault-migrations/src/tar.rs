@@ -118,17 +118,71 @@ fn kept(path: &str) -> bool {
     true
 }
 
-/// Reads a `.tar.gz` into its regular files. Paths outside the archive root
-/// are an `InvalidArchive`.
+/// Bounds on what [`read_tar_gz_limited`] decompresses into memory. Legacy
+/// extracts to disk with `tar` and has no such bounds; reading in memory
+/// needs them, or a small gzip bomb exhausts the process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArchiveLimits {
+    /// Uncompressed tar size, headers and padding included.
+    pub max_uncompressed: u64,
+    /// Tar headers of any type, kept or not.
+    pub max_entries: usize,
+    /// Uncompressed size over compressed size, checked once the
+    /// uncompressed size passes `ratio_floor` (small files compress well).
+    pub max_ratio: u64,
+    pub ratio_floor: u64,
+}
+
+impl Default for ArchiveLimits {
+    fn default() -> Self {
+        Self { max_uncompressed: 1 << 30, max_entries: 100_000, max_ratio: 200, ratio_floor: 16 << 20 }
+    }
+}
+
+/// Reads a `.tar.gz` into its regular files, within the default
+/// [`ArchiveLimits`]. Paths outside the archive root are an
+/// `InvalidArchive`.
 pub fn read_tar_gz(bytes: &[u8]) -> Result<Vec<Entry>, MigrationError> {
+    read_tar_gz_limited(bytes, ArchiveLimits::default())
+}
+
+/// Decompresses at most `limits.max_uncompressed` bytes, failing as soon as
+/// a limit is passed rather than after inflating everything.
+fn inflate(bytes: &[u8], limits: ArchiveLimits) -> Result<Vec<u8>, MigrationError> {
+    let mut decoder = GzDecoder::new(bytes);
     let mut tar = Vec::new();
-    GzDecoder::new(bytes).read_to_end(&mut tar).map_err(|_| MigrationError::InvalidArchive)?;
+    let mut chunk = [0u8; 64 * 1024];
+    loop {
+        let n = decoder.read(&mut chunk).map_err(|_| MigrationError::InvalidArchive)?;
+        if n == 0 {
+            return Ok(tar);
+        }
+        tar.extend_from_slice(&chunk[..n]);
+        let size = tar.len() as u64;
+        if size > limits.max_uncompressed {
+            return Err(MigrationError::InvalidArchive);
+        }
+        if size > limits.ratio_floor && size / (bytes.len().max(1) as u64) > limits.max_ratio {
+            return Err(MigrationError::InvalidArchive);
+        }
+    }
+}
+
+/// [`read_tar_gz`] with explicit limits. Passing any limit is an
+/// `InvalidArchive`.
+pub fn read_tar_gz_limited(bytes: &[u8], limits: ArchiveLimits) -> Result<Vec<Entry>, MigrationError> {
+    let tar = inflate(bytes, limits)?;
     let mut out = Vec::new();
     let mut pos = 0;
+    let mut headers = 0usize;
     while pos + 512 <= tar.len() {
         let h = &tar[pos..pos + 512];
         if h.iter().all(|&b| b == 0) {
             break;
+        }
+        headers += 1;
+        if headers > limits.max_entries {
+            return Err(MigrationError::InvalidArchive);
         }
         let name: String = String::from_utf8_lossy(&h[..100]).trim_end_matches('\0').to_string();
         let prefix: String = String::from_utf8_lossy(&h[345..500]).trim_end_matches('\0').to_string();
@@ -182,6 +236,40 @@ mod tests {
         let read = read_tar_gz(&write_tar_gz(&entries).unwrap()).unwrap();
         let paths: Vec<_> = read.iter().map(|e| e.path.as_str()).collect();
         assert_eq!(paths, ["repositories/o/.r.git/HEAD", "ok.json"]);
+    }
+
+    fn gz(raw: &[u8]) -> Vec<u8> {
+        let mut gz = GzEncoder::new(Vec::new(), Compression::best());
+        gz.write_all(raw).unwrap();
+        gz.finish().unwrap()
+    }
+
+    #[test]
+    fn limits_uncompressed_size() {
+        let entries = vec![Entry::new("big.json", vec![b' '; 64 * 1024])];
+        let archive = write_tar_gz(&entries).unwrap();
+        let tight = ArchiveLimits { max_uncompressed: 32 * 1024, ..ArchiveLimits::default() };
+        assert_eq!(read_tar_gz_limited(&archive, tight), Err(MigrationError::InvalidArchive));
+        assert_eq!(read_tar_gz(&archive).unwrap(), entries);
+    }
+
+    #[test]
+    fn limits_entry_count() {
+        let entries: Vec<Entry> = (0..5).map(|i| Entry::new(format!("f{i}.json"), b"[]".to_vec())).collect();
+        let archive = write_tar_gz(&entries).unwrap();
+        let tight = ArchiveLimits { max_entries: 4, ..ArchiveLimits::default() };
+        assert_eq!(read_tar_gz_limited(&archive, tight), Err(MigrationError::InvalidArchive));
+        assert_eq!(read_tar_gz(&archive).unwrap(), entries);
+    }
+
+    /// A gzip bomb: 8 MiB of zeros compresses to a few KiB; the ratio limit
+    /// stops it once past the floor, long before the size limit.
+    #[test]
+    fn limits_compression_ratio() {
+        let bomb = gz(&vec![0u8; 8 << 20]);
+        assert!(bomb.len() < 64 * 1024);
+        let limits = ArchiveLimits { ratio_floor: 1 << 20, max_ratio: 100, ..ArchiveLimits::default() };
+        assert_eq!(read_tar_gz_limited(&bomb, limits), Err(MigrationError::InvalidArchive));
     }
 
     #[test]
