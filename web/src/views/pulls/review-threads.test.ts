@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import type { Review } from '../../api/pulls';
 import type { ReviewComment } from '../../api/review-comments';
-import { buildThreads, conversationReviews, hunkPreview, threadsOfConversationReview, lineKey, pendingComments, threadRowCount, threadsByLine, threadsOfReview } from './review-threads';
+import { anchorFromHunk, buildThreads, conversationReviews, hunkPreview, threadsOfConversationReview, lineKey, pendingComments, threadRowCount, threadsByLine, threadsOfReview } from './review-threads';
 
 let n = 0;
 function c(over: Partial<ReviewComment>): ReviewComment {
@@ -68,6 +68,15 @@ describe('buildThreads', () => {
     expect(map.get(lineKey('a.ts', 'LEFT', 4))?.[0]?.id).toBe(a.id);
     expect(map.get(lineKey('a.ts', 'RIGHT', 4))?.[0]?.id).toBe(b.id);
     expect(threadsOfReview(threads, 6).map((t) => t.id)).toEqual([b.id]);
+  });
+
+  test('pending comments without line/side are placed from the diff hunk (GET reviews/{id}/comments)', () => {
+    const p = c({ line: undefined, side: undefined, position: 2, pull_request_review_id: 9, diff_hunk: '@@ -0,0 +1,3 @@\n+a\n+b' });
+    const [t] = buildThreads([], [p], 9);
+    expect(t).toMatchObject({ line: 2, side: 'RIGHT', isOutdated: false, hasPending: true });
+    expect(threadsByLine([t!]).get(lineKey('a.ts', 'RIGHT', 2))?.[0]?.id).toBe(p.id);
+    expect(anchorFromHunk('@@ -3,2 +3,1 @@\n c\n-d')).toEqual({ line: 4, side: 'LEFT' });
+    expect(anchorFromHunk('')).toBeNull();
   });
 
   test('multi-line threads: row count and the diff hunk preview', () => {

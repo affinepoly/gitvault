@@ -66,7 +66,10 @@ export function buildThreads(submitted: ReviewComment[], pending: ReviewComment[
     list.sort((a, b) => time(a) - time(b) || a.id - b.id);
     const root = byId.get(id) as ThreadComment;
     const isOutdated = root.position === null && (root.line === null || root.line === undefined);
-    const line = (isOutdated ? root.original_line : root.line) ?? null;
+    // `GET …/reviews/{id}/comments` (pending comments) has no `line`/`side`, only `position` and the
+    // `diff_hunk`, whose last row is the commented line.
+    const anchor = !isOutdated && (root.line === null || root.line === undefined) ? anchorFromHunk(root.diff_hunk) : null;
+    const line = (isOutdated ? root.original_line : (root.line ?? anchor?.line)) ?? null;
     const startLine = (isOutdated ? root.original_start_line : root.start_line) ?? null;
     const resolvedComment = list.find((c) => c.resolved);
     threads.push({
@@ -74,8 +77,8 @@ export function buildThreads(submitted: ReviewComment[], pending: ReviewComment[
       path: root.path,
       line,
       startLine: startLine !== null && startLine !== line ? startLine : null,
-      side: root.side ?? 'RIGHT',
-      startSide: root.start_side ?? root.side ?? 'RIGHT',
+      side: root.side ?? anchor?.side ?? 'RIGHT',
+      startSide: root.start_side ?? root.side ?? anchor?.side ?? 'RIGHT',
       isOutdated,
       isResolved: !!resolvedComment,
       resolvedBy: resolvedComment?.resolved_by?.login ?? null,
@@ -85,6 +88,15 @@ export function buildThreads(submitted: ReviewComment[], pending: ReviewComment[
     });
   }
   return threads.sort((a, b) => time(a.comments[0] as ThreadComment) - time(b.comments[0] as ThreadComment) || a.id - b.id);
+}
+
+/** The commented line of a REST `diff_hunk`: its last row (a deletion is on the LEFT side). */
+export function anchorFromHunk(diffHunk: string | null | undefined): { line: number; side: DiffSide } | null {
+  if (!diffHunk) return null;
+  const last = parsePatch(diffHunk).filter((l) => l.type !== 'HUNK').at(-1);
+  if (!last) return null;
+  if (last.type === 'DELETION') return last.left === null ? null : { line: last.left, side: 'LEFT' };
+  return last.right === null ? null : { line: last.right, side: 'RIGHT' };
 }
 
 /** Key of the diff row a thread is drawn under: path, side and end line. */
