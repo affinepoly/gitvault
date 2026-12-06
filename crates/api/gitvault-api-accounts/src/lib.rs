@@ -143,6 +143,8 @@ pub fn routes<B: AccountsBackend>() -> Router<Arc<B>> {
         )
         // teams/list-child-in-org (organization_teams.rb:469)
         .route("/organizations/{organization_id}/team/{team_id}/teams", get(teams::children::<B>))
+        // teams/list-members-in-org, teams/list-members-legacy (organization_teams.rb:522)
+        .route("/organizations/{organization_id}/team/{team_id}/members", get(teams::TeamMembers::list::<B>))
         // teams/check-permissions-for-repo-in-org (organization_team_repositories.rb:91)
         .route(
             "/organizations/{organization_id}/team/{team_id}/repositories/{id}",

@@ -520,7 +520,6 @@ GET	/organizations/:org_id/external-vulnerabilities/sync/status/:job_id
 GET	/organizations/:org_id/innersource-vulnerabilities/sync/status/:job_id
 GET	/organizations/:org_id/team/:team_id/external-groups
 GET	/organizations/:org_id/team/:team_id/invitations
-GET	/organizations/:org_id/team/:team_id/members
 GET	/organizations/:org_id/team/:team_id/members/:username
 GET	/organizations/:org_id/team/:team_id/memberships/:username
 GET	/organizations/:org_id/team/:team_id/repos

@@ -170,3 +170,41 @@ async fn team_repository_check() {
     assert_eq!(get(&w, &uri, Some("stranger")).await.status, StatusCode::NOT_FOUND);
     assert_eq!(get(&w, "/orgs/acme/teams/child/repositories/0", Some("octo")).await.status, StatusCode::NOT_FOUND);
 }
+
+/// The live report: `GET /orgs/{org}/teams/{slug}/members` answered 404.
+#[tokio::test]
+async fn list_team_members() {
+    let w = world().await;
+    let r = create(&w, "octo", r#"{"name":"Core","privacy":"closed"}"#).await;
+    let core = r.json["id"].as_u64().unwrap();
+    let r = create(&w, "octo", &format!(r#"{{"name":"Child","parent_team_id":{core}}}"#)).await;
+    let child = r.json["id"].as_u64().unwrap_or_else(|| panic!("{}", r.raw));
+    let r = create(&w, "octo", r#"{"name":"Secret","privacy":"secret"}"#).await;
+    assert_eq!(r.status, StatusCode::CREATED);
+    w.b.abilities.0.add_team_member(core, w.octo.id.0);
+    w.b.abilities.0.add_team_member(child, w.member.id.0);
+
+    // Members of child teams are members too, ordered by id.
+    let r = get(&w, "/orgs/acme/teams/core/members", Some("member")).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    let logins: Vec<&str> = r.json.as_array().unwrap().iter().map(|u| u["login"].as_str().unwrap()).collect();
+    assert_eq!(logins, [w.octo.login.as_str(), w.member.login.as_str()]);
+    assert_eq!(r.json[0]["type"], "User");
+    assert!(r.json[0].get("email").is_none(), "simple_user_hash: {}", r.raw);
+    let r = get(&w, "/orgs/acme/teams/child/members", Some("member")).await;
+    assert_eq!(r.json.as_array().unwrap().len(), 1, "{}", r.raw);
+
+    // role: org owners count as maintainers.
+    let r = get(&w, "/orgs/acme/teams/core/members?role=maintainer", Some("member")).await;
+    assert_eq!(r.json[0]["login"], w.octo.login.as_str(), "{}", r.raw);
+    assert_eq!(r.json.as_array().unwrap().len(), 1);
+    let r = get(&w, "/orgs/acme/teams/core/members?role=member", Some("member")).await;
+    assert_eq!(r.json[0]["login"], w.member.login.as_str(), "{}", r.raw);
+    assert_eq!(r.json.as_array().unwrap().len(), 1);
+
+    // `get_team`: outsiders and secret teams of others are 404.
+    assert_eq!(get(&w, "/orgs/acme/teams/core/members", Some("stranger")).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(get(&w, "/orgs/acme/teams/secret/members", Some("member")).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(get(&w, "/orgs/acme/teams/secret/members", Some("octo")).await.status, StatusCode::OK);
+    assert_eq!(get(&w, "/orgs/acme/teams/nope/members", Some("octo")).await.status, StatusCode::NOT_FOUND);
+}

@@ -402,6 +402,90 @@ pub async fn children<B: AccountsBackend>(
     .await
 }
 
+/// teams/list-members-in-org and teams/list-members-legacy
+/// (organization_teams.rb:522-555).
+pub struct TeamMembers;
+
+impl TeamMembers {
+    /// The team's members, its child teams' included
+    /// (`Team::Membership::ScopeBuilder`, `membership: "all"`), ordered by
+    /// user id, as `simple_user_hash`.
+    ///
+    /// # Parameters:
+    /// - `b`: the backend.
+    /// - `login`, `slug`: the organization and the team id (the router
+    ///   rewrote `/orgs/{org}/teams/{slug}`).
+    /// - `q`: `role` (`maintainer`, `member`, anything else for all) and
+    ///   the pagination parameters.
+    /// - `raw`: the raw query, for the `Link` header.
+    /// - `auth`, `headers`: the caller.
+    ///
+    /// # Note
+    /// Authorization is `control_access :get_team`, as for the team
+    /// itself: a team the caller cannot see is 404 (403 with the
+    /// credential's message for a grant that lacks the scope). Team
+    /// maintainers are not modelled, so `maintainer` is the members who
+    /// own the organization (legacy adds org owners to the team's
+    /// maintainers) and `member` the others.
+    ///
+    /// # Returns
+    /// 200 and the page of users, with a `Link` header.
+    pub async fn list<B: AccountsBackend>(
+        State(b): State<Arc<B>>,
+        Path((login, slug)): Path<(String, String)>,
+        Query(q): Query<HashMap<String, String>>,
+        RawQuery(raw): RawQuery,
+        auth: Authed,
+        headers: HeaderMap,
+    ) -> Response {
+        respond(&*b, async {
+            let c = ctx(&*b, &auth, &headers, &login, &account::GET_TEAM).await?;
+            let team = c.by_id(&slug)?;
+            if !c.visible(&team) {
+                return Err(deny(&c.p, false, org_credential_message(&c.p, c.scope, &c.org)));
+            }
+            let mut subtree = vec![team.id];
+            let mut i = 0;
+            while i < subtree.len() {
+                let parent = subtree[i];
+                subtree.extend(c.live().filter(|t| t.parent == Some(parent)).map(|t| t.id));
+                i += 1;
+            }
+            let owner_ids: Vec<u64> =
+                c.org.members().filter(|(_, r)| *r == gitvault_orgs::MemberRole::Owner).map(|(u, _)| u.0).collect();
+            let role = q.get("role").map(String::as_str);
+            let mut ids = Vec::new();
+            for (u, _) in c.org.members() {
+                let teams = b.abilities().teams_of(u.0).map_err(|_| RError::status(500))?;
+                if !teams.iter().any(|t| subtree.iter().any(|s| s.0 == *t)) {
+                    continue;
+                }
+                let owner = owner_ids.contains(&u.0);
+                match role {
+                    Some("maintainer") if !owner => continue,
+                    Some("member") if owner => continue,
+                    _ => {}
+                }
+                ids.push(u.0);
+            }
+            ids.sort_unstable();
+            ids.dedup();
+            let mut users = Vec::new();
+            for id in ids {
+                if let Some(u) = user_by_id(&*b, id).await? {
+                    users.push(u);
+                }
+            }
+            let cfg = &b.config().urls;
+            let items: Vec<Obj> = users.iter().map(|u| crate::body::simple_user(cfg, u)).collect();
+            let url = format!("{}/organizations/{}/team/{}/members", cfg.api_base, login, slug);
+            let (page, link) = paginate(&items, &q, url, raw.as_deref());
+            Ok(with_link(json_list(StatusCode::OK, &page), link))
+        })
+        .await
+    }
+}
+
 /// teams/check-permissions-for-repo-in-org
 /// (organization_team_repositories.rb:91-128). The
 /// `application/vnd.github.repository+json` variant (200 with a repository
