@@ -64,10 +64,13 @@ round), **needs backend**, **out of scope**.
 | `/:owner/:repo/blame/:branch/*` | `packages/code-view` blame entrypoint | Blame | needs backend |
 | `/edit`, `/new`, `/delete` file routes | `packages/code-view` edit/new/delete entrypoints, `packages/web-commit-dialog` | Web editing | needs backend |
 | `/:owner/:repo/issues*`, `/pulls*`, `/pull/:n/*` | `packages/issue-viewer`, `packages/pull-requests`, `packages/timeline-items`, `packages/list-view-items-issues-prs` | Issues, pull requests | needs backend |
-| `/:owner/:repo/actions*` | `packages/actions-*` | CI | needs backend |
-| `/:owner/:repo/security/*`, `settings/*`, `rules/*` | `packages/security-campaigns`, `packages/repos-rules`, settings packages | Security, settings, rulesets | needs backend |
-| `/:owner/:repo/graphs/*`, `/pulse` | `packages/repos-*` charts | Insights | needs backend |
-| `/:owner/:repo/projects`, memex | `packages/memex`, `packages/repository-projects` | Projects | needs backend |
+| `/:owner/:repo/actions[/workflows/:file]` | `packages/actions-workflows`, `packages/layout-primitives` | Workflows sidebar and runs list | ported (`src/legacy/actions-workflows`, `src/views/actions`) |
+| `/:owner/:repo/actions/runs/:id[/job/:id]` | `packages/actions-run-jobs-list`; server-rendered `actions/workflow_runs/*`, `components/actions/{workflow_runs,graph}/*`, `checks/_checks_steps_container`; `modules/gitvault/workflow-runs/{check-step.ts,log-viewer/model/*}` | Run summary, graph, annotations, artifacts, job logs | ported (log parser in `src/legacy/workflow-run-logs`; pages rebuilt with Primer) |
+| `/:owner/:repo/security/*` | `packages/platform-patterns`, `dependabot-alert-*`, `code-scanning-*`, `secret-scanning-alerts`; server-rendered `layouts/repository/_security`, `repos/security/*`, advisories | Security | ported (`src/views/security`); alert APIs mocked until mounted |
+| `/:owner/:repo/settings/*`, `rules/*` | `packages/repos-rules`, settings packages | Settings, rulesets | needs backend |
+| `/:owner/:repo/pulse`, `/graphs/*`, `/network*`, `/forks` | `packages/repos-pulse`, `repos-contributors-chart`, `repos-traffic`, `repos-commit-activity`, `repos-code-frequency`, `chart-card`, `forks`; server-rendered `network/dependencies` | Insights | ported (`src/views/insights`, SVG charts instead of Highcharts) |
+| `/:owner/:repo/wiki*` | server-rendered `app/views/wiki/*`, `modules/wiki.ts`, `bundles/wiki/wiki.scss` | Wiki | ported (`src/views/wiki`, legacy look); needs backend (mocked) |
+| `/:owner/:repo/projects`, memex | `packages/memex`, `packages/repository-projects` | Projects | ported (`src/legacy/repository-projects`, `src/legacy/memex/components`, `src/views/projects`); APIs mocked until mounted |
 | `/orgs/:org/repositories`, `/repos` | `packages/org-repos-list`, `packages/repos-list` | Repository lists | ported (`src/views/org`, `src/views/shared/RepositoriesPanel.tsx`) |
 | `/` (dashboard) | `packages/dashboard-repositories`, `packages/dashboard-lists`; feed server-rendered | Home dashboard | ported (`src/views/dashboard`) |
 | `/:user` (profile) | server-rendered (`users/show`, vcard); `packages/profile-reference`, `bundles/profile/pinned-items.scss` | Profile | ported (`src/views/profile`, legacy look) |

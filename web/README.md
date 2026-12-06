@@ -114,8 +114,16 @@ Hash routes with public paths (`src/app/paths.ts` builds them):
   that prefixes the path wins (`splitRefPath`).
 - `#/{owner}/{repo}/branches[/yours|active|stale|all]`, `/refs`, `/releases`,
   `/compare[/{base}...{head}]`.
-- Other repository tabs (`/issues`, `/pulls`, `/actions`, ...) show a
-  placeholder until their feature registers a route.
+- `#/{owner}/{repo}/actions[/workflows/{file}]`, `/actions/runs/{id}[/job/{id}]`,
+  `/pulse`, `/graphs/{contributors,traffic,commit-activity,code-frequency}`,
+  `/network[/dependencies|dependents|dependabot]`, `/forks`, `/security[/…]`,
+  `/wiki[/…]`, `/projects[/{n}[/views/{v}]]`: the Actions, Insights, Security,
+  Wiki and Projects tabs (`src/views/{actions,insights,security,wiki,projects}`,
+  routes collected in `src/views/repo-tabs/routes.tsx`). Their endpoints are not
+  mounted on the server yet: in mock mode `src/api/mocks/repo-tabs/*` serves
+  fixtures, otherwise a 404 shows a calm "not available yet" state
+  (`src/views/repo-tabs/Unavailable.tsx`).
+- Other repository tabs without a route show a placeholder.
 - Old links `#/repo/{id}[/{tab}]?ref=&path=&base=&head=` look the repository up
   with `GET /repositories/{id}` and redirect to the public path.
 
@@ -204,6 +212,11 @@ Imported so far (each file's header names its legacy source and what changed):
 | `src/legacy/org-repos-list/` | `packages/org-repos-list` (OrgSidebar) | Type links of the org repositories page |
 | `src/legacy/notifications-subscriptions-menu/` | same-named package | Watch menu on `PUT/DELETE /repos/{o}/{r}/subscription`; Custom saved as watching (REST has no thread-type or label subscriptions) |
 | `src/legacy/blackbird-search/`, `search-dropdown/`, `ago/`, `count/` | same-named packages | Search result renderers, type list, sort menu, qualifier dropdown; star/follow via REST; `<em>` highlights rendered as text |
+| `src/legacy/actions-workflows/`, `actions-run-jobs-list/`, `layout-primitives/`, `banner-stack/` | same-named packages | Actions sidebar, runs list, run jobs pane; Rails route queries replaced by REST (`src/views/actions`); status badge, dispatch and onboarding dropped; filter component replaced by a qualifier text input |
+| `src/legacy/workflow-run-logs/` | `app/assets/modules/gitvault/workflow-runs/log-viewer/model/{parser,parser-types,ansi-runs}.ts` | Log line parser and ANSI runs; the lit-html renderer dropped (React renders runs as text) |
+| `src/legacy/chart-card/`, `repos-pulse/`, `repos-contributors-chart/`, `repos-traffic/`, `repos-commit-activity/`, `repos-code-frequency/` | same-named packages | Insights; Highcharts replaced by an SVG renderer |
+| `src/legacy/platform-patterns/`, `dependabot-alert-*/`, `code-scanning-*/`, `secret-scanning-alerts/` | same-named packages | Security alert pages; secret values never requested |
+| `src/legacy/repository-projects/`, `memex/components/`, `use-named-color/`, `shared-single-select-components/`, `list-filter-button/` | same-named packages | Projects list, board and table |
 
 `@primer/css` 22 dropped the legacy global component classes (`Box`, `Label`, `blankslate`,
 `Link--*`, `Truncate`, ...). Use Primer React components or `src/styles/legacy.module.css`;
