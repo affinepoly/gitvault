@@ -1,0 +1,62 @@
+/* Copied unchanged from /work/frontend/packages/dependabot-alert-list/components/AlertRow.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.AlertRow {
+  border-block-start: var(--borderWidth-thin) solid var(--borderColor-default);
+  position: relative;
+
+  &:hover {
+    background-color: var(--control-transparent-bgColor-hover);
+  }
+
+  /* Only the title link stretches across the row, so label links must not outline the whole row. */
+  /* stylelint-disable-next-line selector-pseudo-class-disallowed-list -- scoped to this CSS Module's direct link */
+  &:has(.AlertRowLink:focus) {
+    outline: var(--focus-outline);
+    outline-offset: calc(-1 * var(--borderWidth-thin));
+    z-index: 1;
+  }
+
+  /* Match the rounded corners of the surrounding list container */
+  &:last-child {
+    border-end-start-radius: var(--borderRadius-medium);
+    border-end-end-radius: var(--borderRadius-medium);
+  }
+}
+
+.AlertRowCheckbox {
+  z-index: 1;
+
+  &::after {
+    aspect-ratio: 1;
+    content: '';
+    inset: 50%;
+    position: absolute;
+    translate: -50% -50%;
+    width: var(--base-size-32);
+  }
+}
+
+/* Stretches the title link across the row: https://inclusive-components.design/cards/ */
+.AlertRowLink {
+  color: var(--fgColor-default);
+  font: var(--text-body-shorthand-large);
+  text-box-trim: trim-both;
+  text-decoration: none;
+  text-wrap: pretty;
+
+  &::after {
+    content: '';
+    inset: 0;
+    position: absolute;
+  }
+
+  &:focus {
+    outline: none;
+  }
+}

@@ -1,0 +1,26 @@
+/* Copied unchanged from /work/frontend/packages/platform-patterns/src/components/AlertPageSidebar/AlertMetadataHeader.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.AlertMetadataHeader {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  position: relative;
+}
+
+.AlertMetadataHeading {
+  padding-block: var(--base-size-6);
+  padding-inline: var(--base-size-8);
+
+  &:not(:only-child) {
+    padding-inline-end: var(--base-size-36);
+    position: absolute;
+    pointer-events: none;
+    left: 0;
+  }
+}

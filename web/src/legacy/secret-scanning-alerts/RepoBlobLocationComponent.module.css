@@ -1,0 +1,101 @@
+/* Copied unchanged from /work/frontend/packages/secret-scanning-alerts/components/show/locations/RepoBlobLocationComponent.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.Header {
+  background-color: var(--bgColor-muted);
+  border-radius: var(--borderRadius-medium);
+  padding: var(--base-size-4);
+}
+
+.Box {
+  border-color: var(--borderColor-default);
+  border-width: var(--borderWidth-thin);
+  border-radius: var(--borderRadius-medium);
+  border-style: solid;
+}
+
+.Octicon {
+  color: var(--fgColor-muted);
+  margin-left: var(--base-size-8);
+}
+
+.Link {
+  color: var(--fgColor-default);
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-small);
+  margin-left: var(--base-size-8);
+}
+
+.Text {
+  color: var(--fgColor-muted);
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-small);
+  margin-left: var(--base-size-8);
+}
+
+.IconButton {
+  color: var(--fgColor-muted);
+  margin-left: auto;
+}
+
+.Box_1 {
+  border-top-width: var(--borderWidth-thin);
+  border-top-color: var(--borderColor-default);
+  border-top-style: solid;
+  padding: var(--base-size-8);
+  display: flex;
+  align-items: center;
+}
+
+.Box_2 {
+  margin-left: auto;
+  margin-right: var(--base-size-4);
+}
+
+.Ago {
+  font-size: var(--text-body-size-small);
+}
+
+.Octicon_1 {
+  margin-left: var(--base-size-4);
+}
+
+.Text_1 {
+  margin-left: var(--base-size-4);
+  font-size: var(--text-body-size-small);
+}
+
+.Text_2 {
+  margin-left: var(--base-size-4);
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-small);
+}
+
+.Link_1 {
+  font-size: var(--text-body-size-small);
+  margin-left: var(--base-size-8);
+}
+
+.VerifiedHTMLText {
+  color: var(--fgColor-default);
+}
+
+.Text_3 {
+  margin-left: var(--base-size-4);
+  font-family: var(--fontStack-monospace);
+}
+
+.VerifiedHTMLText_1 {
+  color: var(--fgColor-muted);
+}
+
+.Text_4 {
+  margin-left: var(--base-size-4);
+  font-family: var(--fontStack-monospace);
+  color: var(--fgColor-muted);
+}

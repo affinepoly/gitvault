@@ -1,0 +1,41 @@
+/* Copied unchanged from /work/frontend/packages/secret-scanning-alerts/components/show/ShowLocations.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.Box {
+  display: flex;
+  margin-top: var(--base-size-16);
+}
+
+.Heading {
+  color: var(--fgColor-muted);
+  font-size: var(--text-body-size-medium);
+  margin-right: var(--base-size-8);
+}
+
+.Box_1 {
+  display: flex;
+}
+
+.Text {
+  color: var(--fgColor-muted);
+  font-weight: var(--base-text-weight-normal);
+  font-size: var(--text-body-size-medium);
+  margin-right: var(--base-size-4);
+}
+
+.Link {
+  font-size: var(--text-body-size-medium);
+}
+
+.Box_2 {
+  margin-top: var(--base-size-16);
+}
+
+.Link_1 {
+  margin-bottom: var(--base-size-16);
+}

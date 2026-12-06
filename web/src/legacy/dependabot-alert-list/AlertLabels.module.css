@@ -1,0 +1,33 @@
+/* Copied unchanged from /work/frontend/packages/dependabot-alert-list/components/AlertLabels.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.AlertLabels {
+  flex-shrink: 0;
+  z-index: 1;
+}
+
+.AlertRowSeverity {
+  /* stylelint-disable-next-line primer/colors -- Primer colors are set per severity below */
+  background-color: var(--severityBgColor, transparent);
+
+  &[data-severity='critical'] {
+    --severityBgColor: var(--bgColor-danger-muted);
+  }
+
+  &[data-severity='high'] {
+    --severityBgColor: var(--bgColor-severe-muted);
+  }
+
+  &[data-severity='moderate'] {
+    --severityBgColor: var(--bgColor-attention-muted);
+  }
+
+  &[data-severity='low'] {
+    --severityBgColor: var(--bgColor-muted);
+  }
+}

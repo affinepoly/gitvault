@@ -1,0 +1,21 @@
+/* Copied unchanged from /work/frontend/packages/platform-patterns/src/components/AlertPageSidebar/AlertMetadata.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.AlertMetadata {
+  text-wrap: pretty;
+
+  & + & {
+    /* Simulate border-top via a background since a real border would stretch the full width */
+    background-image: linear-gradient(var(--borderColor-default));
+    background-position: top center;
+    background-repeat: no-repeat;
+    background-size: calc(100% - var(--base-size-8) * 2) var(--borderWidth-thin);
+    margin-block-start: var(--base-size-20);
+    padding-block-start: var(--base-size-16);
+  }
+}
