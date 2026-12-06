@@ -84,6 +84,9 @@ impl<S: EventStore, D: ActivityDirectory> ActivityHandler<S, D> {
             OutboxPayload::CommentCreated { comment_id, issue_id, .. } => {
                 self.comment_event(env, *issue_id, *comment_id).await?
             }
+            // No activity event for these (labels, merges and repository
+            // changes reach the feed through other events).
+            OutboxPayload::IssueChanged { .. } | OutboxPayload::RepositoryChanged => None,
         };
         let Some((event_type, actor, payload)) = built else {
             return Ok(Outcome::Skipped);

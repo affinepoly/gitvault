@@ -90,6 +90,19 @@ pub enum OutboxPayload {
         pull_request: bool,
         body: String,
     },
+    /// An issue or pull request changed in a way [`IssueAction`] does not
+    /// name (labels, assignees, review requests, merge, ...). Carries no
+    /// state: consumers reload the issue when they run (decision 5).
+    IssueChanged {
+        issue_id: u64,
+        /// The issue backs a pull request.
+        pull_request: bool,
+        change: IssueChange,
+    },
+    /// Repository facts that copies elsewhere depend on changed
+    /// (visibility, archived, features, name), or the repository is gone.
+    /// Consumers reload the repository and what they derived from it.
+    RepositoryChanged,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,6 +114,30 @@ pub enum IssueAction {
     Reopened,
 }
 
+/// What an [`OutboxPayload::IssueChanged`] event changed. Informational:
+/// consumers that keep a copy reload the whole issue whatever it says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IssueChange {
+    Labels,
+    Assignees,
+    Milestone,
+    Lock,
+    ReviewRequests,
+    Reviews,
+    Merged,
+    /// Draft / ready for review, base branch, timestamps.
+    PullRequest,
+    /// A comment was edited, deleted or minimized.
+    Comments,
+    Reactions,
+    SubIssues,
+    Deleted,
+    /// A change newer than this decoder; reload as for any other.
+    #[serde(other)]
+    Other,
+}
+
 impl OutboxPayload {
     /// The stable `type` tag, also stored in the `kind` column.
     pub fn kind(&self) -> &'static str {
@@ -108,6 +145,8 @@ impl OutboxPayload {
             OutboxPayload::RefUpdated { .. } => kind::REF_UPDATED,
             OutboxPayload::IssueEvent { .. } => kind::ISSUE_EVENT,
             OutboxPayload::CommentCreated { .. } => kind::COMMENT_CREATED,
+            OutboxPayload::IssueChanged { .. } => kind::ISSUE_CHANGED,
+            OutboxPayload::RepositoryChanged => kind::REPOSITORY_CHANGED,
         }
     }
 }
@@ -117,6 +156,8 @@ pub mod kind {
     pub const REF_UPDATED: &str = "ref.updated";
     pub const ISSUE_EVENT: &str = "issue.event";
     pub const COMMENT_CREATED: &str = "comment.created";
+    pub const ISSUE_CHANGED: &str = "issue.changed";
+    pub const REPOSITORY_CHANGED: &str = "repository.changed";
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -170,6 +211,17 @@ struct WireIssue {
 }
 
 #[derive(Serialize, Deserialize)]
+struct WireIssueChanged {
+    issue_id: u64,
+    #[serde(default)]
+    pull_request: bool,
+    change: IssueChange,
+}
+
+#[derive(Serialize, Deserialize)]
+struct WireEmpty {}
+
+#[derive(Serialize, Deserialize)]
 struct WireComment {
     comment_id: u64,
     issue_id: u64,
@@ -201,6 +253,12 @@ impl OutboxEnvelope {
                 pull_request: *pull_request,
                 body: body.clone(),
             }),
+            OutboxPayload::IssueChanged { issue_id, pull_request, change } => self.wire(WireIssueChanged {
+                issue_id: *issue_id,
+                pull_request: *pull_request,
+                change: *change,
+            }),
+            OutboxPayload::RepositoryChanged => self.wire(WireEmpty {}),
         }
     }
 
@@ -252,6 +310,14 @@ impl OutboxEnvelope {
                     pull_request: c.pull_request,
                     body: c.body,
                 }
+            }
+            kind::ISSUE_CHANGED => {
+                let c: WireIssueChanged = serde_json::from_value(wire.data).map_err(bad)?;
+                OutboxPayload::IssueChanged { issue_id: c.issue_id, pull_request: c.pull_request, change: c.change }
+            }
+            kind::REPOSITORY_CHANGED => {
+                let _: WireEmpty = serde_json::from_value(wire.data).map_err(bad)?;
+                OutboxPayload::RepositoryChanged
             }
             other => return Err(DecodeError::UnknownType(other.to_owned())),
         };
@@ -476,10 +542,27 @@ mod tests {
                 previous_body: Some("hi".into()),
             },
             OutboxPayload::CommentCreated { comment_id: 9, issue_id: 3, pull_request: false, body: "x".into() },
+            OutboxPayload::IssueChanged { issue_id: 3, pull_request: true, change: IssueChange::ReviewRequests },
+            OutboxPayload::RepositoryChanged,
         ] {
             let env = OutboxEnvelope { payload, ..ref_env('a') };
             assert_eq!(OutboxEnvelope::decode(&env.encode()).unwrap(), env);
         }
+    }
+
+    #[test]
+    fn issue_changed_wire_form() {
+        let env = OutboxEnvelope {
+            payload: OutboxPayload::IssueChanged { issue_id: 3, pull_request: false, change: IssueChange::Labels },
+            ..ref_env('a')
+        };
+        let json = env.encode();
+        assert!(json.contains(r#""type":"issue.changed","data":{"issue_id":3,"pull_request":false,"change":"labels"}"#), "{json}");
+        // A change this decoder does not know still decodes (consumers reload).
+        let newer = OutboxEnvelope::decode(&json.replace(r#""labels""#, r#""pinned""#)).unwrap();
+        assert!(matches!(newer.payload, OutboxPayload::IssueChanged { change: IssueChange::Other, .. }));
+        let repo = OutboxEnvelope { payload: OutboxPayload::RepositoryChanged, ..ref_env('a') }.encode();
+        assert!(repo.ends_with(r#""type":"repository.changed","data":{}}"#), "{repo}");
     }
 
     #[test]

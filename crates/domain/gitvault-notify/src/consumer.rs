@@ -56,7 +56,9 @@ pub struct NotifyEvent {
 pub fn decode(record: &OutboxRecord) -> Option<NotifyEvent> {
     let env = &record.envelope;
     let (issue_id, trigger, subject_type, comment, previous_body, current_body) = match &env.payload {
-        OutboxPayload::RefUpdated { .. } => return None,
+        OutboxPayload::RefUpdated { .. } | OutboxPayload::IssueChanged { .. } | OutboxPayload::RepositoryChanged => {
+            return None
+        }
         OutboxPayload::IssueEvent { issue_id, pull_request, action, body, previous_body } => {
             let trigger = match action {
                 IssueAction::Opened => Trigger::Create,
