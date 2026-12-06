@@ -1,0 +1,13 @@
+[package]
+name = "gitvault-moderation"
+description = "Safety controls: user and organization blocks, the blocked-user rules, interaction limits, spam visibility, report and minimize reasons."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
