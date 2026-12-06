@@ -44,9 +44,10 @@ To run a second instance next to the first, give it its own `FUZZ_OUT`, `FUZZ_AP
 
 ## Routing
 
-The app is moving from hash routes to real paths. Every URL goes through `appUrl()` /
-`routeOf()` in `lib/config.ts`; the mode is detected at start by opening `/signin` without a hash
-(a path-routed build shows the sign-in form there), or forced with `FUZZ_ROUTING`.
+The app uses browser-history routing (real paths, sign-in at `/login`); hash routes are still
+supported for old builds. Every URL goes through `appUrl()` / `routeOf()` in `lib/config.ts`; the
+mode is detected at start by opening `/login` without a hash (a path-routed build shows the sign-in
+form there), or forced with `FUZZ_ROUTING`.
 
 ## Modes
 

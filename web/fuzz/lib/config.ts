@@ -32,7 +32,8 @@ export function readToken(): string {
 }
 
 export type Routing = 'hash' | 'path';
-let routing: Routing = (process.env.FUZZ_ROUTING as Routing | undefined) ?? 'hash';
+// main uses browser-history routing (`/dev/hello`, sign-in at `/login`); hash is kept for old builds.
+let routing: Routing = (process.env.FUZZ_ROUTING as Routing | undefined) ?? 'path';
 export function routingMode(): Routing {
   return routing;
 }
@@ -81,8 +82,8 @@ export function routeTemplate(route: string | null): string {
 }
 
 /**
- * Detect hash vs path routing from the built app: open `/signin` without a hash. A path-routed
- * build shows the sign-in form; a hash-routed one renders its `#/` route instead.
+ * Detect hash vs path routing from the built app: open `/login` without a hash. A path-routed
+ * build shows the sign-in form there; a hash-routed one renders its `#/` route instead.
  */
 export async function detectRouting(browser: Browser): Promise<Routing> {
   if (process.env.FUZZ_ROUTING === 'hash' || process.env.FUZZ_ROUTING === 'path') {
@@ -92,7 +93,7 @@ export async function detectRouting(browser: Browser): Promise<Routing> {
   const ctx = await browser.newContext();
   try {
     const page = await ctx.newPage();
-    await page.goto(`${BASE}/signin`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${BASE}/login`, { waitUntil: 'domcontentloaded' });
     const form = await page
       .getByLabel('Personal access token')
       .waitFor({ state: 'visible', timeout: 6000 })
