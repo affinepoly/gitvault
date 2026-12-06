@@ -1,9 +1,10 @@
 //! HTTP API for the GitVault rewrite.
 //!
 //! Starts with the REST ref endpoints from `app/api/git_refs.rb`, served under
-//! the legacy internal paths `/repositories/{id}/git/...`. The legacy edge
-//! rewrites `/repos/{owner}/{repo}` to these (`lib/api_routes/ast_endpoint.rb`);
-//! that rewrite is not part of this crate yet.
+//! the legacy internal paths `/repositories/{id}/git/...`. Public URLs
+//! (`/repos/{owner}/{repo}/...` and the other natural keys) are rewritten to
+//! the internal paths before routing by [`rewrite`], as the legacy router
+//! does (`lib/github/routers/api.rb`).
 
 pub mod app;
 pub mod auth;
@@ -16,6 +17,7 @@ mod extract_ref;
 pub mod platform;
 mod refs;
 pub mod response;
+pub mod rewrite;
 pub mod shared;
 
 use std::sync::Arc;

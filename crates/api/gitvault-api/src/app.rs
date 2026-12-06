@@ -26,18 +26,23 @@ use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use axum::middleware::{from_fn, from_fn_with_state};
+use axum::extract::{Request, State};
+use axum::middleware::{from_fn, from_fn_with_state, Next};
 use axum::response::Response;
 use axum::Router;
 
 use gitvault_auth::{MemTokenStore, TokenAuthenticator};
 use gitvault_authz::{AbilityAuthorizer, AbilityStore, CustomRole, MemAbilityStore, OrgRole, RepoFacts, RepoRole, RoleRef, StoreError};
+use gitvault_core::auth::{Authorizer, CredentialAuthorizer};
 use gitvault_core::ids::RepoId;
 use gitvault_core::memory::{MemDb, MemHooks, MemProtections, MemReconcile, MemRulesets};
 use gitvault_core::ports::{PreReceiveHooks, RefReader, RefStore, RepoDirectory, RepoInfo};
 use gitvault_git::compare::CompareReader;
 use gitvault_git::objects::ObjectReader;
-use gitvault_repos::store::RepoStore;
+use gitvault_orgs::memory::MemOrgStore;
+use gitvault_orgs::store::OrgStore;
+use gitvault_repos::model::AccountKind;
+use gitvault_repos::store::{AccountLookup, RepoStore};
 use gitvault_repos::{MemAccounts, MemRepoStore};
 
 use crate::auth::{self, AuthBackend};
@@ -47,6 +52,7 @@ use crate::platform::{self, ApiVersions, InMemoryRateLimiter, Platform};
 use crate::releases::{self, MemReleases, ReleasesBackend};
 use crate::repos::{self, ReposBackend, ReposConfig};
 use crate::response::ApiError;
+use crate::rewrite::{self, KeyAccount, KeyTeam, NaturalKeys, RewriteInfo};
 use crate::{ApiConfig, Backend};
 
 /// Deployment settings for the whole application.
@@ -133,6 +139,17 @@ impl<S: RepoStore> AbilityStore for RepoAbilities<S> {
     }
 }
 
+/// The application's authorizer: `gitvault_core::auth::CredentialAuthorizer`
+/// over the ability store, so a token is decided by its user's abilities
+/// AND its grant (scopes, fine-grained permissions), an installation by its
+/// grant, and a user session by the abilities alone (fundamental 07). The
+/// bare `AbilityAuthorizer` only answers for the user layer and denies every
+/// token principal anything but public reads.
+pub type AppAuthz = CredentialAuthorizer<
+    AbilityAuthorizer<RepoAbilities<MemRepoStore>>,
+    AbilityAuthorizer<RepoAbilities<MemRepoStore>>,
+>;
+
 /// Every backend trait over one set of adapters. `G` is the git adapter
 /// (refs, objects, compare); `H` runs pre-receive hooks.
 pub struct AppState<G, H = MemHooks> {
@@ -147,7 +164,10 @@ pub struct AppState<G, H = MemHooks> {
     /// Grants, teams and org roles (repository facts come from `repos`).
     pub abilities: Arc<MemAbilityStore>,
     pub accounts: MemAccounts,
-    pub authz: AbilityAuthorizer<RepoAbilities<MemRepoStore>>,
+    /// Organizations' teams (organization rows themselves are `accounts`).
+    pub orgs: Arc<MemOrgStore>,
+    /// User abilities intersected with the credential's grant.
+    pub authz: AppAuthz,
     pub directory: StoreDirectory<MemRepoStore>,
     pub tokens: TokenAuthenticator<MemTokenStore>,
     pub clock: platform::SystemClock,
@@ -177,11 +197,15 @@ impl<G, H> AppState<G, H> {
             protections: MemProtections::default(),
             rulesets: MemRulesets::default(),
             releases: MemReleases::default(),
-            authz: AbilityAuthorizer::new(RepoAbilities { repos: repos.clone(), abilities: abilities.clone() }),
+            authz: CredentialAuthorizer::new(
+                AbilityAuthorizer::new(RepoAbilities { repos: repos.clone(), abilities: abilities.clone() }),
+                AbilityAuthorizer::new(RepoAbilities { repos: repos.clone(), abilities: abilities.clone() }),
+            ),
             directory: StoreDirectory(repos.clone()),
             repos,
             abilities,
             accounts: MemAccounts::default(),
+            orgs: Arc::new(MemOrgStore::default()),
             tokens: TokenAuthenticator::new(MemTokenStore::new()),
             clock: platform::SystemClock,
             repos_config: ReposConfig {
@@ -211,7 +235,7 @@ impl<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static> Backend for AppS
     type Refs = G;
     type Tx = MemDb;
     type Reconcile = MemReconcile;
-    type Authz = AbilityAuthorizer<RepoAbilities<MemRepoStore>>;
+    type Authz = AppAuthz;
     type Authn = TokenAuthenticator<MemTokenStore>;
     type Dir = StoreDirectory<MemRepoStore>;
     type Protections = MemProtections;
@@ -325,25 +349,190 @@ impl<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static> AuthBackend for 
     }
 }
 
+/// [`NaturalKeys`] over the application state: accounts for logins, the
+/// repository store for names, teams from the organization store and
+/// branches from the git adapter.
+pub struct StateKeys<G, H>(pub Arc<AppState<G, H>>);
+
+impl<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static> NaturalKeys for StateKeys<G, H> {
+    async fn account(&self, login: &str) -> Option<KeyAccount> {
+        self.0.key_account(login)
+    }
+
+    async fn organization(&self, login: &str) -> Option<u64> {
+        self.0.key_organization(login)
+    }
+
+    async fn repository(&self, owner: &str, name: &str) -> Option<RepoId> {
+        self.0.key_repository(owner, name).await
+    }
+
+    async fn repository_exists(&self, id: RepoId) -> bool {
+        matches!(self.0.repos.get(id).await, Ok(Some(_)))
+    }
+
+    async fn branch_sha(&self, repo: RepoId, name: &str) -> Option<String> {
+        self.0.key_branch_sha(repo, name).await
+    }
+
+    async fn team_by_slug(&self, org: u64, slug: &str) -> Option<u64> {
+        self.0.key_team_by_slug(org, slug).await
+    }
+
+    async fn team(&self, id: u64) -> Option<KeyTeam> {
+        self.0.key_team(id).await
+    }
+}
+
+impl<G: GitAdapter, H> AppState<G, H> {
+    /// `User.find_by_login`, case-insensitive.
+    pub fn key_account(&self, login: &str) -> Option<KeyAccount> {
+        let a = self.accounts.by_login(login)?;
+        Some(KeyAccount { id: a.id, is_user: a.kind == AccountKind::User })
+    }
+
+    /// `Organization.find_by_login`, case-insensitive.
+    pub fn key_organization(&self, login: &str) -> Option<u64> {
+        self.accounts.by_login(login).filter(|a| a.kind == AccountKind::Organization).map(|a| a.id)
+    }
+
+    /// An active repository by owner login and name, case-insensitive.
+    pub async fn key_repository(&self, owner: &str, name: &str) -> Option<RepoId> {
+        let owner = self.accounts.by_login(owner)?;
+        match self.repos.find_by_name(owner.id, name).await {
+            Ok(Some(r)) if r.active => Some(r.id),
+            _ => None,
+        }
+    }
+
+    /// `repo.heads[name].sha`.
+    pub async fn key_branch_sha(&self, repo: RepoId, name: &str) -> Option<String> {
+        let qualified = format!("refs/heads/{name}");
+        let refs = self.git.list_refs(repo, &qualified).await.ok()?;
+        refs.into_iter().find(|r| r.name.as_str() == qualified).map(|r| r.oid.as_str().to_owned())
+    }
+
+    /// `Team.find_by(organization_id:, slug:)`, case-insensitive.
+    pub async fn key_team_by_slug(&self, org: u64, slug: &str) -> Option<u64> {
+        let teams = self.orgs.list_teams(gitvault_orgs::OrgId(org)).await.ok()?;
+        teams.into_iter().find(|t| t.slug.eq_ignore_ascii_case(slug)).map(|t| t.id.0)
+    }
+
+    /// `Team.find_by(id:)`.
+    pub async fn key_team(&self, id: u64) -> Option<KeyTeam> {
+        let t = self.orgs.get_team(gitvault_orgs::TeamId(id)).await.ok()?;
+        Some(KeyTeam { id: t.id.0, org: t.org.0 })
+    }
+}
+
+/// Settings for [`app_with`] that differ between assemblies.
+pub struct AppOptions<K> {
+    /// The natural-key lookups behind the URL rewrite.
+    pub keys: Arc<K>,
+    /// Paths the authentication middleware leaves to the handler (the app
+    /// JWT routes authenticate themselves).
+    pub skip_auth: fn(&str) -> bool,
+    /// `extra` serves `GET /repositories/{id}/commits/{*rest}` (a dispatcher
+    /// in front of [`git_objects::get_commit`]), so it is left out here.
+    pub extra_serves_get_commit: bool,
+}
+
 /// Every module's routes behind the middleware stack described in the
-/// module docs. Unknown paths are the legacy JSON 404.
+/// module docs, with the URL rewrite in front. Unknown paths are the legacy
+/// JSON 404.
 pub fn app<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static>(state: Arc<AppState<G, H>>) -> Router {
+    let keys = Arc::new(StateKeys(state.clone()));
+    app_with(state, Router::new(), AppOptions { keys, skip_auth: |_| false, extra_serves_get_commit: false })
+}
+
+/// [`app`] with more routes (other endpoint crates, already given their
+/// state) merged in before the fallback.
+pub fn app_with<G, H, K>(state: Arc<AppState<G, H>>, extra: Router, opts: AppOptions<K>) -> Router
+where
+    G: GitAdapter,
+    H: PreReceiveHooks + Send + Sync + 'static,
+    K: NaturalKeys,
+{
     type S<G, H> = AppState<G, H>;
     let api = state.api.clone();
     let routes = Router::new()
         .merge(crate::router(state.clone()))
         .merge(auth::routes(state.clone()))
         .merge(repos::routes::<S<G, H>>().with_state(state.clone()))
-        .merge(git_objects::routes::<S<G, H>>().with_state(state.clone()))
+        .merge(if opts.extra_serves_get_commit {
+            git_objects::routes_without_get_commit::<S<G, H>>().with_state(state.clone())
+        } else {
+            git_objects::routes::<S<G, H>>().with_state(state.clone())
+        })
         .merge(branches::routes::<S<G, H>>().with_state(state.clone()))
         .merge(releases::routes::<S<G, H>>().with_state(state.clone()))
+        .merge(extra)
         .fallback(move || {
             let api = api.clone();
             async move { not_found(&api) }
-        });
-    platform::apply_after_request_id(routes, state.platform.clone())
-        .layer(from_fn_with_state(state.clone(), auth::middleware::<S<G, H>>))
-        .layer(from_fn(platform::request_id::request_id))
+        })
+        .layer(from_fn_with_state(state.clone(), relocated_repo::<G, H>));
+    let skip_auth = opts.skip_auth;
+    let auth_state = state.clone();
+    let stack = platform::apply_after_request_id(routes, state.platform.clone())
+        .layer(from_fn(move |req: Request, next: Next| {
+            let st = auth_state.clone();
+            async move {
+                if skip_auth(req.uri().path()) {
+                    next.run(req).await
+                } else {
+                    auth::middleware::<S<G, H>>(State(st), req, next).await
+                }
+            }
+        }))
+        .layer(from_fn(platform::request_id::request_id));
+    rewrite::wrap(stack, opts.keys, state.api.clone())
+}
+
+/// The `before "/repositories/:repository_id/?*"` filter's redirect
+/// (app/api/app.rb:257-265, :1500-1567): a `/repos/:owner/:repo` path whose
+/// repository was not found, but which a rename or transfer left a redirect
+/// for, answers 301 (GET, HEAD) or 307 to the same path under the new id
+/// when the caller may read the repository (`follow_repo_redirect`), else
+/// 404.
+async fn relocated_repo<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static>(
+    State(state): State<Arc<AppState<G, H>>>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let nwo = {
+        let Some(info) = req.extensions().get::<RewriteInfo>() else {
+            return next.run(req).await;
+        };
+        let rw = &info.rewrite;
+        let path = req.uri().path();
+        match &rw.nwo {
+            Some(nwo) if !rw.repo_found && path.starts_with("/repositories/") => nwo.clone(),
+            _ => return next.run(req).await,
+        }
+    };
+    let Ok(Some(target)) = state.repos.resolve_redirect(&nwo).await else {
+        return next.run(req).await;
+    };
+    let target = match state.repos.get(target).await {
+        Ok(Some(r)) if r.active => r,
+        _ => return next.run(req).await,
+    };
+    let principal = req
+        .extensions()
+        .get::<auth::AuthOutcome>()
+        .map_or(gitvault_core::auth::Principal::Anonymous, |o| o.principal.clone());
+    let allowed = state.authz.decide(&principal, gitvault_core::auth::Action::ReadRefs, target.id)
+        == gitvault_core::auth::Decision::Allow;
+    if !allowed {
+        return ApiError::not_found().render(&state.api);
+    }
+    let path = req.uri().path();
+    let rest = path.strip_prefix("/repositories/").map_or("", |r| r.find('/').map_or("", |i| &r[i..]));
+    let query = req.uri().query().map(|q| format!("?{q}")).unwrap_or_default();
+    let url = format!("{}/repositories/{}{rest}{query}", state.api.api_base, target.id.get());
+    let status = if req.method() == axum::http::Method::GET || req.method() == axum::http::Method::HEAD { 301 } else { 307 };
+    crate::response::moved_permanently(&state.api, &url, status)
 }
 
 fn not_found(cfg: &ApiConfig) -> Response {

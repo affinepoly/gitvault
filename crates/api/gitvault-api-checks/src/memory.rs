@@ -28,6 +28,15 @@ pub struct IndexedChecks {
     run_suite: Mutex<HashMap<(RepoId, u64), u64>>,
 }
 
+impl IndexedChecks {
+    /// `Checks.domain.check_runs.for_id(id, repository_id:)`.
+    pub async fn run(&self, repo: RepoId, id: u64) -> Result<Option<CheckRun>, StorageError> {
+        let suite = self.run_suite.lock().unwrap().get(&(repo, id)).copied();
+        let Some(suite) = suite else { return Ok(None) };
+        Ok(self.inner.runs_for_suites(repo, &[suite]).await?.into_iter().find(|r| r.id == id))
+    }
+}
+
 impl CheckStore for IndexedChecks {
     fn suites_for_shas<'a>(
         &'a self,
@@ -66,6 +75,26 @@ pub struct IndexedDeployments {
     pub inner: MemDeployments,
     ids: Mutex<Vec<(RepoId, u64)>>,
     deleted: Mutex<HashSet<(RepoId, u64)>>,
+}
+
+impl IndexedDeployments {
+    /// `repo.deployments`, newest first.
+    pub async fn list(&self, repo: RepoId) -> Result<Vec<Deployment>, StorageError> {
+        let ids: Vec<u64> = self.ids.lock().unwrap().iter().filter(|(r, _)| *r == repo).map(|(_, i)| *i).collect();
+        let mut out = Vec::new();
+        for id in ids {
+            if let Some(d) = self.deployment(repo, id).await? {
+                out.push(d);
+            }
+        }
+        out.sort_by_key(|x| std::cmp::Reverse(x.id));
+        Ok(out)
+    }
+
+    /// `deployment.destroy!`.
+    pub fn delete(&self, repo: RepoId, id: u64) {
+        self.deleted.lock().unwrap().insert((repo, id));
+    }
 }
 
 impl DeploymentStore for IndexedDeployments {
@@ -279,26 +308,15 @@ impl<B: Backend> ChecksBackend for MemChecksBackend<B> {
     }
 
     async fn check_run(&self, repo: RepoId, id: u64) -> Result<Option<CheckRun>, StorageError> {
-        let suite = self.checks.run_suite.lock().unwrap().get(&(repo, id)).copied();
-        let Some(suite) = suite else { return Ok(None) };
-        Ok(self.checks.runs_for_suites(repo, &[suite]).await?.into_iter().find(|r| r.id == id))
+        self.checks.run(repo, id).await
     }
 
     async fn list_deployments(&self, repo: RepoId) -> Result<Vec<Deployment>, StorageError> {
-        let ids: Vec<u64> =
-            self.deployments.ids.lock().unwrap().iter().filter(|(r, _)| *r == repo).map(|(_, i)| *i).collect();
-        let mut out = Vec::new();
-        for id in ids {
-            if let Some(d) = self.deployments.deployment(repo, id).await? {
-                out.push(d);
-            }
-        }
-        out.sort_by_key(|x| std::cmp::Reverse(x.id));
-        Ok(out)
+        self.deployments.list(repo).await
     }
 
     fn delete_deployment(&self, repo: RepoId, id: u64) -> impl Future<Output = Result<(), StorageError>> + Send + '_ {
-        self.deployments.deleted.lock().unwrap().insert((repo, id));
+        self.deployments.delete(repo, id);
         ready(Ok(()))
     }
 

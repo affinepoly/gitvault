@@ -160,6 +160,27 @@ pub fn json_response<T: Serialize>(status: StatusCode, body: &T) -> Response {
     res
 }
 
+/// `deliver_redirect!` (app/api/app/delivery_dependency.rb:302-315): the
+/// body names the new URL, which is also the `Location`.
+pub fn moved_permanently(cfg: &ApiConfig, url: &str, status: u16) -> Response {
+    #[derive(Serialize)]
+    struct Moved<'a> {
+        message: &'a str,
+        url: &'a str,
+        documentation_url: String,
+    }
+    let body = Moved {
+        message: "Moved Permanently",
+        url,
+        documentation_url: format!("{}/rest/guides/best-practices-for-using-the-rest-api#follow-redirects", cfg.docs_base),
+    };
+    let mut res = json_response(StatusCode::from_u16(status).unwrap_or(StatusCode::MOVED_PERMANENTLY), &body);
+    if let Ok(v) = HeaderValue::from_str(url) {
+        res.headers_mut().insert(header::LOCATION, v);
+    }
+    res
+}
+
 pub fn with_poll_interval(mut res: Response) -> Response {
     res.headers_mut().insert(
         "x-poll-interval",

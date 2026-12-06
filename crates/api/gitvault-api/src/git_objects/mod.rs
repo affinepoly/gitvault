@@ -11,6 +11,7 @@
 //! extending `Backend`, and its routes are mounted with [`routes`].
 
 mod handlers;
+pub use handlers::get_commit;
 pub mod serial;
 
 use std::sync::Arc;
@@ -67,6 +68,13 @@ where
 /// The routes, without state. Mount with
 /// `.merge(git_objects::routes::<B>().with_state(backend))`.
 pub fn routes<B: ObjectsBackend>() -> Router<Arc<B>> {
+    // repos/get-commit
+    routes_without_get_commit::<B>().route("/repositories/{id}/commits/{*commit_ref}", get(handlers::get_commit::<B>))
+}
+
+/// [`routes`] without repos/get-commit, for an application that serves
+/// `commits/*` through a dispatcher (the check endpoints share the splat).
+pub fn routes_without_get_commit<B: ObjectsBackend>() -> Router<Arc<B>> {
     Router::new()
         // git/get-commit
         .route("/repositories/{id}/git/commits/{commit_id}", get(handlers::git_commit::<B>))
@@ -78,8 +86,6 @@ pub fn routes<B: ObjectsBackend>() -> Router<Arc<B>> {
         .route("/repositories/{id}/git/tags/{tag_id}", get(handlers::git_tag::<B>))
         // repos/list-commits
         .route("/repositories/{id}/commits", get(handlers::list_commits::<B>))
-        // repos/get-commit
-        .route("/repositories/{id}/commits/{*commit_ref}", get(handlers::get_commit::<B>))
         // repos/get-content
         .route("/repositories/{id}/contents", get(handlers::contents_root::<B>))
         .route("/repositories/{id}/contents/", get(handlers::contents_root::<B>))

@@ -434,6 +434,7 @@ dependencies = [
  "gitvault-authz",
  "gitvault-core",
  "gitvault-git",
+ "gitvault-orgs",
  "gitvault-repos",
  "http-body-util",
  "serde",
