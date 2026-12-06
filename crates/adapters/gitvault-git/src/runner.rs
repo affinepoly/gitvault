@@ -20,7 +20,8 @@ use std::time::Duration;
 
 use gitvault_core::error::GitError;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::process::{Child, Command};
+use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::task::JoinHandle;
 
 /// Environment variables removed before running git. They would select
 /// another repository or object store, or override commit identities.
@@ -163,6 +164,7 @@ impl GitRunner {
             stdin: None,
             cancel: Cancel::Kill,
             max_output: None,
+            clean_env: false,
         }
     }
 }
@@ -178,6 +180,7 @@ pub struct GitCommand<'r> {
     stdin: Option<Vec<u8>>,
     cancel: Cancel,
     max_output: Option<usize>,
+    clean_env: bool,
 }
 
 impl GitCommand<'_> {
@@ -224,7 +227,21 @@ impl GitCommand<'_> {
         self
     }
 
-    pub async fn run(self) -> Result<Output, GitError> {
+    /// Starts git with an empty environment: only `PATH` (from this process)
+    /// and the fixed variables, plus what [`GitCommand::env`] adds.
+    ///
+    /// # Note
+    /// For commands that serve clients (upload-pack, index-pack of a push):
+    /// nothing from the server's own environment, such as `GIT_TRACE*`,
+    /// `GIT_CONFIG_PARAMETERS` or a `HOME` with a user config, reaches git.
+    /// `HOME` points at a directory that does not exist.
+    pub fn clean_env(mut self) -> Self {
+        self.clean_env = true;
+        self
+    }
+
+    /// The configured `tokio` command, before stdio is set.
+    fn build(&self) -> Command {
         let mut cmd = Command::new(&self.runner.git);
         if let Some(dir) = &self.git_dir {
             cmd.arg("--git-dir").arg(dir);
@@ -232,15 +249,54 @@ impl GitCommand<'_> {
         if self.literal_pathspecs {
             cmd.arg("--literal-pathspecs");
         }
-        cmd.args(&self.args)
-            .stdin(if self.stdin.is_some() { Stdio::piped() } else { Stdio::null() })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(self.cancel == Cancel::Kill);
+        cmd.args(&self.args).kill_on_drop(self.cancel == Cancel::Kill);
+        if self.clean_env {
+            let path = std::env::var_os("PATH").unwrap_or_else(|| "/usr/local/bin:/usr/bin:/bin".into());
+            cmd.env_clear().env("PATH", path).env("HOME", "/nonexistent");
+        }
         scrub_git_env(&mut cmd);
         for (k, v) in &self.env {
             cmd.env(k, v);
         }
+        cmd
+    }
+
+    /// Starts git with piped stdin and stdout for streaming, instead of
+    /// collecting its output.
+    ///
+    /// # Note
+    /// Any input given with [`GitCommand::stdin`] is ignored: the caller
+    /// writes to [`GitChild::stdin`]. stderr is collected in the background,
+    /// up to [`GitChild::STDERR_LIMIT`] bytes. With [`Cancel::Kill`] (the
+    /// default), dropping the [`GitChild`] kills git.
+    ///
+    /// # Returns
+    /// Ok() and the running process, Err() when git cannot be started.
+    ///
+    /// # Errors
+    /// `GitError::Other` when spawning fails.
+    pub async fn spawn(self) -> Result<GitChild, GitError> {
+        let mut cmd = self.build();
+        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = spawn(&mut cmd).await.map_err(|e| GitError::Other(format!("failed to run git: {e}")))?;
+        let stdin = child.stdin.take();
+        let stdout = child.stdout.take();
+        let mut err_pipe = child.stderr.take().expect("stderr is piped");
+        let stderr = tokio::spawn(async move {
+            let mut buf = Vec::new();
+            let _ = (&mut err_pipe).take(GitChild::STDERR_LIMIT as u64).read_to_end(&mut buf).await;
+            // Keep draining so git never blocks on a full stderr pipe.
+            let _ = tokio::io::copy(&mut err_pipe, &mut tokio::io::sink()).await;
+            String::from_utf8_lossy(&buf).trim().to_owned()
+        });
+        Ok(GitChild { child, stdin, stdout, stderr })
+    }
+
+    pub async fn run(self) -> Result<Output, GitError> {
+        let mut cmd = self.build();
+        cmd.stdin(if self.stdin.is_some() { Stdio::piped() } else { Stdio::null() })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         let mut child = spawn(&mut cmd).await.map_err(|e| GitError::Other(format!("failed to run git: {e}")))?;
         if let Some(input) = self.stdin {
             let mut pipe = child.stdin.take().expect("stdin is piped");
@@ -276,6 +332,56 @@ impl GitCommand<'_> {
             }
         }
         Ok(Output { code: status.code(), stdout: out, stderr: String::from_utf8_lossy(&err).trim().to_owned() })
+    }
+}
+
+/// A git process started by [`GitCommand::spawn`], with its pipes.
+pub struct GitChild {
+    child: Child,
+    /// git's stdin; drop it (or call `shutdown`) to send end of file.
+    pub stdin: Option<ChildStdin>,
+    /// git's stdout.
+    pub stdout: Option<ChildStdout>,
+    stderr: JoinHandle<String>,
+}
+
+/// How a streamed git process ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Exit {
+    /// Exit code; `None` when git was ended by a signal.
+    pub code: Option<i32>,
+    /// The start of stderr (lossy UTF-8, trimmed).
+    pub stderr: String,
+}
+
+impl Exit {
+    /// Whether git exited with 0.
+    pub fn success(&self) -> bool {
+        self.code == Some(0)
+    }
+}
+
+impl GitChild {
+    /// The most stderr kept for [`Exit::stderr`]; the rest is discarded.
+    pub const STDERR_LIMIT: usize = 64 * 1024;
+
+    /// Waits for git to exit. Closes stdin first if the caller kept it.
+    ///
+    /// # Returns
+    /// Ok() and the exit code with the start of stderr.
+    ///
+    /// # Errors
+    /// `GitError::Other` when waiting fails.
+    pub async fn wait(mut self) -> Result<Exit, GitError> {
+        drop(self.stdin.take());
+        let status = self.child.wait().await.map_err(|e| GitError::Other(format!("failed to run git: {e}")))?;
+        let stderr = (&mut self.stderr).await.unwrap_or_default();
+        Ok(Exit { code: status.code(), stderr })
+    }
+
+    /// Kills git now (it is also killed when dropped, with [`Cancel::Kill`]).
+    pub async fn kill(&mut self) {
+        let _ = self.child.kill().await;
     }
 }
 
@@ -347,6 +453,31 @@ mod tests {
         std::fs::create_dir(&newer).unwrap();
         let ok = GitRunner::new(fake_git(&newer, "2.38.0"));
         assert_eq!(ok.check_version().await.unwrap(), MIN_GIT_VERSION);
+    }
+
+    #[tokio::test]
+    async fn spawned_git_streams_and_reports_its_exit() {
+        let r = GitRunner::new("git");
+        let mut child = r.global().args(["hash-object", "--stdin"]).clean_env().spawn().await.unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(b"hello\n").await.unwrap();
+        drop(stdin);
+        let mut out = String::new();
+        child.stdout.take().unwrap().read_to_string(&mut out).await.unwrap();
+        assert_eq!(out.trim(), "ce013625030ba8dba906f756967f9e9ca394464a");
+        assert!(child.wait().await.unwrap().success());
+        let failed = r.global().arg("no-such-command").spawn().await.unwrap().wait().await.unwrap();
+        assert!(!failed.success() && failed.stderr.contains("no-such-command"));
+    }
+
+    #[test]
+    fn clean_env_starts_from_an_empty_environment() {
+        let r = GitRunner::new("git");
+        let c = r.global().arg("version").clean_env().env("GIT_PROTOCOL", "version=2").build();
+        let envs: Vec<_> = c.as_std().get_envs().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
+        for k in ["PATH", "HOME", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "GIT_PROTOCOL"] {
+            assert!(envs.iter().any(|e| e == k), "{k} in {envs:?}");
+        }
     }
 
     #[tokio::test]
