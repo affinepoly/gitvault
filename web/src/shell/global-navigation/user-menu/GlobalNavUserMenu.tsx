@@ -102,7 +102,8 @@ export function GlobalNavUserMenu({ owner, onSignOut }: { owner: UserMenuOwner; 
             ))}
             <ActionList.Divider />
             <ActionList.Group>
-              <ActionList.GroupHeading>Appearance</ActionList.GroupHeading>
+              {/* A plain list (not an ActionMenu): Primer requires a heading level here. */}
+              <ActionList.GroupHeading as="h3">Appearance</ActionList.GroupHeading>
               {MODES.map(([m, text, Icon]) => (
                 <ActionList.Item key={m} role="menuitemradio" aria-checked={mode === m} onSelect={() => setColorMode(m)}>
                   <ActionList.LeadingVisual>

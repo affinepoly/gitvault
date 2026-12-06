@@ -1,10 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useLocation, useNavigate, useRoutes } from 'react-router-dom';
 import { BaseStyles } from '@primer/react';
 import { ApiProvider, useApi } from './ApiContext';
 import { AppThemeProvider } from './theme';
 import { appRoutes } from './routes';
 import { PageSuspense } from '../components/lazy';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { ShellProvider } from '../shell/ShellContext';
 import { GlobalNavBar } from '../shell/global-navigation/bar/GlobalNavBar';
 import { isPlainClick, routablePath } from './navigation';
@@ -16,16 +17,28 @@ export function App() {
       <BaseStyles className="app-root">
         <ApiProvider>
           <ShellProvider>
-            <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>
-              Skip to content
-            </a>
-            <Header />
-            <Main />
-            <RateLimitFooter />
+            <AppErrorBoundary>
+              <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>
+                Skip to content
+              </a>
+              <Header />
+              <Main />
+              <RateLimitFooter />
+            </AppErrorBoundary>
           </ShellProvider>
         </ApiProvider>
       </BaseStyles>
     </AppThemeProvider>
+  );
+}
+
+/** Last resort: a render error anywhere (header, menus, footer) shows a calm panel, not a white page. */
+function AppErrorBoundary({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  return (
+    <ErrorBoundary scope="app" resetKey={pathname}>
+      {children}
+    </ErrorBoundary>
   );
 }
 
@@ -46,7 +59,9 @@ function Main() {
   }, [location.pathname]);
   return (
     <main id="main" tabIndex={-1} ref={ref} className="app-main">
-      <PageSuspense>{element}</PageSuspense>
+      <ErrorBoundary resetKey={location.pathname}>
+        <PageSuspense>{element}</PageSuspense>
+      </ErrorBoundary>
     </main>
   );
 }
