@@ -1,0 +1,137 @@
+/* Imported unchanged from the legacy frontend: packages/diff-lines/components/Diff.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.diff {
+  contain: layout paint;
+}
+
+/*
+ * :target provides scroll-margin-top for native hash navigation, which fires
+ * synchronously before React can set data-targeted="true".
+ * data-targeted="true" gates the visual focus ring that React applies after
+ * state has settled.
+ */
+.diffTargetable:target,
+.diffTargetable[data-targeted='true'] {
+  scroll-margin-top: calc(var(--header-height, 58px) + var(--base-size-12));
+}
+
+.diffTargetable[data-targeted='true'] {
+  content-visibility: visible;
+  contain: none;
+  outline: none;
+  /* stylelint-disable-next-line primer/box-shadow */
+  box-shadow: 0 0 0 2px var(--focus-outlineColor);
+  border-radius: var(--borderRadius-medium);
+}
+
+.diffHeaderWrapper {
+  position: sticky;
+  /* stylelint-disable-next-line primer/spacing */
+  top: calc(var(--base-sticky-header-height, 0px) + var(--header-height, 58px) + var(--header-sticky-offset, 0px) + var(--toolbar-offset, 0px));
+  z-index: 5;
+  border-top-left-radius: var(--borderRadius-medium);
+  border-top-right-radius: var(--borderRadius-medium);
+
+  /* backgroundColor, pl, pr, ml, mr values are being used here to hide the actionbar element behind right side of the DiffFileHeaderListView
+  when it intersects with the DiffFileHeaderListView on the right side of the DiffEntry */
+  background-color: var(--bgColor-default);
+
+  /* :before is used to cover up scrolling content behind the sticky header rounded corners
+  it also needs to go beyond the parent border to cover box shadow from the parent */
+  &::before {
+    position: absolute;
+    display: block;
+    height: 100%;
+    margin-right: calc(var(--base-size-16) * -1);
+
+    /* Need to use a magic variable to make sure negative margin does not overlap with resizable sidebar from the navigation */
+    /* stylelint-disable-next-line primer/spacing */
+    margin-left: -14px;
+    content: "";
+    background-color: var(--bgColor-default);
+  }
+}
+
+.diffHeaderWrapperWithMiniHeaderAndToolbar {
+  /* Corner masks on sticky diff file headers: small pseudo-elements shaped with
+    a radial-gradient mask fill the gap between the rounded border-radius curve
+    and the rectangular bounding box, preventing colored diff content from
+    flashing through the corners when the header sticks below the toolbar. */
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    /* stylelint-disable-next-line primer/spacing */
+    top: -1px;
+    width: var(--borderRadius-medium);
+    height: var(--borderRadius-medium);
+    /* Reset margins inherited from the base ::before in Diff.module.css */
+    margin: 0;
+    background-color: var(--bgColor-default);
+  }
+
+  &::before {
+    left: 0;
+    /* black is used intentionally — mask-image only reads the alpha channel, so the color is not visible.
+        Primer tokens may contain alpha transparency which would break the mask. */
+    /* stylelint-disable-next-line color-named */
+    mask-image: radial-gradient(circle at 100% 100%, transparent var(--borderRadius-medium), black var(--borderRadius-medium));
+  }
+
+  &::after {
+    right: 0;
+    /* stylelint-disable-next-line color-named */
+    mask-image: radial-gradient(circle at 0% 100%, transparent var(--borderRadius-medium), black var(--borderRadius-medium));
+  }
+
+  /* Hide corner masks when the diff is focused so they don't cover the focus ring */
+  [data-targeted='true'] > & {
+    &::before,
+    &::after {
+      display: none;
+    }
+  }
+
+  /* Cover the 1px gap between the toolbar and the sticky diff header
+     that flashes during scroll in Chrome due to the toolbar-offset.
+     Only when the parent diff is not focused so the focus outline is not cut off. */
+  :not([data-targeted='true']) > & {
+    /* stylelint-disable-next-line primer/box-shadow */
+    box-shadow: 0 -1px 0 0 var(--bgColor-default);
+  }
+
+}
+
+@media (max-width: 1011px) {
+  .diffHeaderWrapper {
+    /* stylelint-disable-next-line primer/spacing */
+    top: calc(var(--base-sticky-header-height, 0px) + var(--header-height-mobile, var(--header-height, 58px)) + var(--header-sticky-offset, 0px));
+  }
+}
+
+.diffAddFileThread {
+  max-width: 760px;
+  width: 100%;
+}
+
+.diffFooter {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: var(--base-size-8);
+  padding: var(--base-size-16);
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+}
+
+.hideOnNarrowContainer {
+  @media (max-width: 767px) {
+    display: none !important;
+  }
+}

@@ -1,0 +1,111 @@
+/*
+ * New: rules for the global class names the legacy diff rows use (`diff-line-row`,
+ * `new-diff-line-number`, `diff-text-cell`, `diff-text-marker`, `diff-hunk-cell`,
+ * `hunk-kebab-icon`, ...). In the legacy app they came from the Rails stylesheets, which were
+ * not recovered; re-written here with Primer tokens, scoped to `.diffTable`, following the
+ * legacy look (12px monospace rows, 20px compact line height, muted context line numbers).
+ */
+.diffTable {
+  width: 100%;
+  border-spacing: 0;
+  border-collapse: separate;
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-codeBlock-size, 12px);
+  line-height: var(--diff-line-height, 20px);
+  tab-size: 8;
+
+  :global(.diff-line-row) {
+    height: var(--diff-line-minimum-height, 20px);
+  }
+
+  :global(.new-diff-line-number) {
+    padding: 0 var(--base-size-8) 0 var(--base-size-8);
+    color: var(--fgColor-default);
+    text-align: right;
+    white-space: nowrap;
+    vertical-align: top;
+    cursor: pointer;
+    user-select: none;
+
+    &:hover {
+      color: var(--fgColor-default);
+    }
+  }
+
+  :global(.new-diff-line-number.diff-line-number-neutral) {
+    color: var(--fgColor-muted);
+
+    &:hover {
+      color: var(--fgColor-default);
+    }
+  }
+
+  :global(.empty-diff-line) {
+    cursor: default;
+  }
+
+  :global(.diff-line-row[data-row-selected='true']) td {
+    background-color: var(--bgColor-attention-muted);
+  }
+
+  :global(.diff-text-cell) {
+    position: relative;
+    padding-top: 0;
+    padding-left: var(--base-size-24);
+    vertical-align: top;
+  }
+
+  :global(.diff-text) {
+    display: inline;
+    padding: 0;
+    font: inherit;
+    color: var(--fgColor-default);
+    white-space: pre-wrap;
+    background: transparent;
+  }
+
+  :global(.diff-text-marker) {
+    position: absolute;
+    top: 0;
+    left: var(--base-size-8);
+    padding-right: var(--base-size-8);
+    user-select: none;
+  }
+
+  :global(.diff-text-inner) {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  :global(.diff-hunk-cell) {
+    padding: 0;
+  }
+
+  :global(.diff-text-cell.hunk) {
+    display: flex;
+    padding: var(--base-size-4) var(--base-size-24) var(--base-size-4) var(--base-size-24);
+    font-family: var(--fontStack-monospace);
+    color: var(--fgColor-muted);
+    align-items: center;
+    user-select: none;
+  }
+
+  :global(.hunk-kebab-icon) {
+    display: flex;
+    width: var(--line-number-cell-width-unified);
+    padding-top: var(--base-size-4);
+    color: var(--diffBlob-hunkNum-fgColor-rest, var(--fgColor-muted));
+    background-color: var(--diffBlob-hunkNum-bgColor-rest, var(--bgColor-accent-muted));
+    justify-content: center;
+    flex-shrink: 0;
+  }
+}
+
+/* The box under the file header (the header has the top border and radius). */
+.diffBody {
+  overflow: hidden;
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-bottom-right-radius: var(--borderRadius-medium);
+  border-bottom-left-radius: var(--borderRadius-medium);
+  background-color: var(--bgColor-default);
+}
