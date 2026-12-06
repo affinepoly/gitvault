@@ -1,0 +1,11 @@
+# Fundamental 03: one schema domain, one keyspace, one owner.
+owner = "checks"
+keyspace = "repositories_actions_checks"
+sharding_key = "repository_id"   # legacy keyspace is sharded on hash(repository_id) (db/vschema/repositories-actions-checks.json)
+source = "db/repositories-actions-checks-structure.sql"
+# Only the tables the checks adapter needs. Per db/schema-domains.yml,
+# `deployments` and `deployment_statuses` belong to `issues_pull_requests`
+# and `environments` to `actions_environments`; they are not baselined here.
+# The `*_id_keyspace_idx` lookup vindex tables and `*_id_seq` sequences are
+# regenerated from this file, not baselined (docs/parity/schema.md).
+tables = ["statuses", "check_suites", "check_runs", "check_annotations"]
