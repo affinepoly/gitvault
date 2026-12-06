@@ -1,0 +1,97 @@
+/* Legacy source: packages/layout-primitives/src/CollapsibleNavList/CollapsibleNavList.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+/* Lays out the standardized expanded group heading as leading icon + title text
+ * on one line. The trailing action is positioned by Primer's GroupHeadingWrap. */
+.expandedGroupHeadingLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--control-medium-gap);
+}
+
+/* Primer's group margin adds inter-group spacing that the collapsed item trigger
+ * does not have. The surrounding divider owns this spacing, so remove the margin
+ * to keep the group in the same vertical position across expansion states. */
+.collapsibleGroup {
+  margin-block-start: 0;
+}
+
+/* Match the heading's horizontal inset to the list items below it so the heading
+ * (and its trailing action) line up with the item rows. Primer insets the group
+ * heading wrap by --base-size-16, but item rows use the condensed control inline
+ * padding (8px), leaving the heading visibly narrower on both sides.
+ *
+ * Also pin the row to the same height as the collapsed rail trigger (and all item
+ * rows), --control-medium-size / 32px, so toggling the sidebar doesn't shift the
+ * group vertically. Primer sizes this flex row to its tallest child — the small
+ * (28px) trailing-action button — plus 6px block padding top and bottom
+ * (28 + 12 = 40px), which is 8px taller than the 32px item rows. Zero the block
+ * padding and let the centered content settle the row at 32px so the 28px button
+ * still fits without clipping. */
+.expandedGroup [data-component='GroupHeadingWrap'] {
+  padding-right: var(--base-size-8);
+  padding-block: 0;
+  min-height: var(--control-medium-size);
+}
+
+/* The heading renders taller than its single line of text (its box is 22px while
+ * the label line-box is 18px), so the default block flow pins the label — and its
+ * leading icon — to the top of the heading. That leaves the icon centered ~2px
+ * above the row's vertical center, which reads as a small jump when toggling to
+ * the collapsed rail (whose icon is centered in the 32px trigger). Center the
+ * label within the heading so the icon lines up with the collapsed trigger. */
+.expandedGroup [data-component='NavList.GroupHeading'] {
+  display: flex;
+  align-items: center;
+}
+
+/* Restores the horizontal inset the overlay lacks (the rail normally gets it
+ * from the sidebar container) so item backgrounds don't bleed to the edges. */
+.popover {
+  padding-inline: var(--base-size-8);
+}
+
+
+.popover [data-component='GroupHeadingWrap'] {
+  padding-inline: var(--base-size-8);
+  padding-block: 0 var(--base-size-2);
+}
+
+/* Right-pointing caret marking the rail trigger as a submenu opener. Anchored
+ * to the icon content so it sits just beside the icon. */
+.trigger [class*='prc-ActionList-ActionListContent'] {
+  position: relative;
+  align-items: center;
+}
+
+.trigger [class*='prc-ActionList-ItemLabel'] {
+  color: var(--fgColor-muted);
+  font-size: var(--text-body-size-small);
+  font-weight: var(--base-text-weight-semibold);
+  /** This is needed to visually align states */
+  /* stylelint-disable-next-line primer/typography */
+  line-height: calc(var(--text-body-size-small) * 1.5);
+}
+
+.trigger [class*='prc-ActionList-ActionListContent']::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: 100%;
+  top: 50%;
+  margin-inline-start: var(--base-size-4);
+  width: 0;
+  height: 0;
+  /* Primer reuses this pseudo-element for its selected-state active indicator; reset
+   * that background so it does not fill the caret. */
+  background: transparent;
+  border-block-start: var(--borderWidth-thicker) solid transparent;
+  border-block-end: var(--borderWidth-thicker) solid transparent;
+  border-inline-start: var(--borderWidth-thicker) solid var(--fgColor-muted);
+  transform: translateY(-50%);
+  pointer-events: none;
+}

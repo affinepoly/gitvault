@@ -1,0 +1,212 @@
+/* Legacy source: packages/layout-primitives/src/CollapsibleSidebar/CollapsibleSidebar.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 0;
+  height: calc(100vh - var(--sidebar-page-layout-top-offset, 0px)); /* fallback; footer uses sticky bottom to stay in viewport */
+  align-self: flex-start;
+  overflow: clip;
+  border-right: var(--borderWidth-thin) solid var(--borderColor-default);
+  background-color: var(--bgColor-default);
+  box-sizing: border-box;
+  /*
+   * Inset content from the sidebar edges. In condensed mode this is what
+   * keeps the 64px rail tight enough that auto-sized ActionList content
+   * tracks (`minmax(0, auto)`) collapse to 0 around the icon, instead of
+   * leaving a sliver of trailing whitespace next to the active-state pill.
+   */
+  padding: var(--base-size-8);
+  transition:
+    width var(--motion-transition-stateChange),
+    min-width var(--motion-transition-stateChange);
+}
+
+.bodyScrollable {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  margin-inline-end: var(--base-size-negative-8);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-inline-end: var(--base-size-8);
+  scrollbar-gutter: stable;
+}
+
+/**
+ * Matches `prc-PageLayout-PageLayoutWrapper-` styling
+ * Both the layout wrapper and the sidebar are full-height, so the wrapper's
+ * content can stretch to fill the available height. We have the offset to ensure
+ * it doesn't unnecessarily grow larger than the page (until the content fills
+ * the viewport).
+ *
+ * This is needed as we do not have full control of the PageLayout wrapper and
+ * we need to ensure that the sidebar is always full height.
+ */
+@supports (height: 100dvh) {
+  .sidebar {
+    height: calc(100dvh - var(--sidebar-page-layout-top-offset, 0px));
+  }
+}
+
+/*
+ * Collapsed width. Items keep the same left-aligned position so icons
+ * never move. The sidebar's `overflow-x: clip` hides labels naturally
+ * as the width shrinks during the transition.
+ */
+.condensed {
+  width: var(--base-size-64);
+  min-width: var(--base-size-64);
+}
+
+.condensed:not([data-transitioning]) [data-component='ActionList.Item'] {
+  inline-size: var(--control-medium-size);
+}
+
+/*
+ * Prevent ActionList labels *and group headings* from wrapping while the
+ * sidebar width is transitioning in either direction. Scoped to ActionList
+ * content and group headings so arbitrary consumer content in the sidebar is
+ * not affected. Group headings must be included: a Group renders its heading
+ * only when expanded, so on expand the heading appears while the width is still
+ * animating and — without this — wraps onto multiple lines at the narrow
+ * intermediate widths, then unwraps once settled, which jumps the group's items
+ * vertically.
+ */
+.sidebar [class*='prc-ActionList-ActionListContent'],
+.sidebar [class*='prc-ActionList-GroupHeading'] {
+  white-space: nowrap;
+}
+
+/*
+ * Once expanded *and settled at full width*, let long ActionList labels and
+ * group headings wrap so they stay readable. `.bodyScrollable` clips horizontal
+ * overflow (to avoid a stray scrollbar as the sidebar collapses), so without
+ * this an over-long label at narrow widths or high zoom would be clipped with no
+ * way to read it — and expanded items intentionally have no tooltip. Gated on
+ * `data-allow-wrap` (set only after the width transition settles) rather than
+ * `data-expanded` so content doesn't wrap/unwrap through the intermediate widths
+ * during the animation, which would make the rows jump. Collapsed/animating
+ * keeps `nowrap` (above).
+ */
+.sidebar[data-allow-wrap] [class*='prc-ActionList-ActionListContent'],
+.sidebar[data-allow-wrap] [class*='prc-ActionList-GroupHeading'] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * Animate everything after the icon (label, trailing visual, etc.).
+ * Uses the sibling combinator from VisualWrap so it works regardless
+ * of what Primer names the inner slots — any content after the icon
+ * is covered automatically.
+ */
+.sidebar [class*='prc-ActionList-VisualWrap'] ~ *,
+.sidebar [data-collapse-content] {
+  opacity: 1;
+  transition: opacity var(--motion-duration-micro) var(--motion-easing-linear);
+}
+
+/*
+ * Collapsed target values — text fades out during
+ * sidebar width collapse.
+ */
+.condensed [class*='prc-ActionList-VisualWrap'] ~ *,
+.condensed [data-collapse-content] {
+  opacity: 0;
+}
+
+.sidebar [data-component='ActionList.Item'] {
+  min-inline-size: var(--control-medium-size);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar {
+    transition: none;
+  }
+
+  .sidebar [class*='prc-ActionList-VisualWrap'] ~ *,
+  .sidebar [data-collapse-content] {
+    transition: none;
+  }
+}
+
+.expandedSmall {
+  width: 256px;
+  min-width: 256px;
+}
+
+.expandedMedium {
+  width: 296px;
+  min-width: 296px;
+}
+
+.expandedLarge {
+  width: 320px;
+  min-width: 320px;
+}
+
+.resizable {
+  width: min(var(--sidebar-width, 256px), var(--pane-max-width, var(--sidebar-max-width, 100vw)));
+  min-width: min(var(--sidebar-width, 256px), var(--pane-max-width, var(--sidebar-max-width, 100vw)));
+}
+
+.sidebar[data-dragging='true'] {
+  transition: none;
+}
+
+.toggleList {
+  padding-top: 0;
+}
+
+/*
+ * Footer pinned to the bottom of the sidebar. The parent `.sidebar` already
+ * applies `padding: var(--base-size-8)` so we don't add inline padding here;
+ * `padding-top` only adds the visual gap above the footer content.
+ */
+.footer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--base-size-4);
+  margin-top: auto;
+  width: 100%;
+  position: sticky;
+  bottom: 0;
+  background-color: var(--bgColor-default);
+  padding-top: var(--base-size-8);
+  box-sizing: border-box;
+  /**
+  * Match Primer nested-item layering so this sticky footer paints above
+  * scrolling ActionList content when subitems set their own z-index.
+  * see: https://gitvault.com/primer/react/blob/68f06988f91d84a1bd1ebbd8af2b84285d396ddf/packages/react/src/ActionList/ActionList.module.css#L323
+  */
+  z-index: 1;
+}
+
+/* Zero-height sentinel placed before the footer to detect content clipping. */
+.sentinel {
+  height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Fade gradient shown when sidebar content is clipped behind the footer. */
+.footerClipping::before {
+  content: '';
+  position: absolute;
+  top: calc(-1 * var(--base-size-24));
+  left: 0;
+  right: 0;
+  height: var(--base-size-24);
+  background: linear-gradient(to bottom, transparent, var(--bgColor-default));
+  pointer-events: none;
+}

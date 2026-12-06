@@ -1,0 +1,61 @@
+/* Legacy source: packages/layout-primitives/src/SidebarTooltip/SidebarTooltip.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+/*
+ * Custom sidebar tooltip — replaces Primer's Tooltip to avoid the
+ * flash-on-hover bug caused by the Tooltip popover's ::after bridge
+ * pseudo-element intercepting pointer events on the trigger.
+ *
+ * Uses popover="auto" so the tooltip renders in the top layer
+ * (escaping overflow:clip on the sidebar) with native Escape
+ * dismissal and without a bridge pseudo-element.
+ */
+.sidebarTooltip {
+  /* Override popover UA styles */
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border: none;
+  overflow: visible;
+  /* Key fix: tooltip never intercepts pointer events */
+  pointer-events: none;
+  /* Match Primer tooltip visual styling */
+  max-width: 250px;
+  width: max-content;
+  padding: var(--base-size-4) var(--base-size-8);
+  background: var(--tooltip-bgColor, var(--bgColor-emphasis));
+  color: var(--tooltip-fgColor, var(--fgColor-onEmphasis));
+  font: var(--text-body-shorthand-small);
+  text-align: center;
+  overflow-wrap: break-word;
+  white-space: nowrap;
+  border-radius: var(--borderRadius-medium);
+  z-index: 1000000;
+  opacity: 0;
+}
+
+.sidebarTooltip:popover-open {
+  animation: sidebar-tooltip-appear var(--base-duration-100) var(--base-easing-easeIn) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebarTooltip:popover-open {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+@keyframes sidebar-tooltip-appear {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}

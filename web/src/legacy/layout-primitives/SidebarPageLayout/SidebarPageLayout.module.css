@@ -1,0 +1,178 @@
+/* Legacy source: packages/layout-primitives/src/SidebarPageLayout/SidebarPageLayout.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.Root {
+  display: contents;
+}
+
+/*
+ * Make the PageLayout content pane just taller than the viewport when a
+ * sticky sidebar is present. position: sticky only activates inside a
+ * flex/scroll parent that's taller than the sticky element — without
+ * this rule, on pages where the page content is shorter than the
+ * viewport the sidebar would scroll off with the page instead of
+ * pinning to the top. Mirrors the `hasStickySidebar` pattern from
+ * ThreePanesLayout.
+ *
+ * Excluded for `fitViewport` layouts: those size the wrapper to the usable
+ * viewport (below chrome), so forcing the content pane past the viewport here
+ * would re-introduce the overflow that `fitViewport` exists to prevent.
+ */
+.Root:not([data-fit-viewport]) [class*='prc-PageLayout-Content-'] {
+  min-height: calc(100vh + 1px);
+}
+
+/*
+ * `fitViewport` (opt-in) sizes the layout to the *usable* viewport — the space
+ * below any chrome above it (global header, staffbar, banners) — rather than a
+ * naive 100vh that would overflow. `--sidebar-page-layout-top-offset` is
+ * measured imperatively by `LayoutTopOffsetTracker` (see the component); it
+ * defaults to 0px when the offset isn't tracked. Content is packed to the top
+ * (`align-content: flex-start`) by default; `fillHeight` (below) opts into
+ * stretching it to fill the height instead.
+ */
+.Root[data-fit-viewport] > .PageLayoutRoot > [class*='prc-PageLayout-PageLayoutWrapper-'] {
+  min-height: calc(100vh - var(--sidebar-page-layout-top-offset, 0px));
+  align-content: flex-start;
+}
+
+@supports (height: 100dvh) {
+  .Root[data-fit-viewport] > .PageLayoutRoot > [class*='prc-PageLayout-PageLayoutWrapper-'] {
+    min-height: calc(100dvh - var(--sidebar-page-layout-top-offset, 0px));
+  }
+}
+
+/*
+ * `fillHeight` (opt-in) stretches content to fill the wrapper's height
+ * (`align-content: normal`, the flex default that behaves as `stretch`) instead
+ * of packing it to the top — so surfaces like a chat pane fill the height. This
+ * is independent of `fitViewport`: it only changes alignment, so it needs a
+ * wrapper taller than its content (typically from `fitViewport`) to have a
+ * visible effect. Declared after the `fitViewport` rule so it overrides that
+ * rule's `align-content: flex-start` when both are set.
+ */
+.Root[data-fill-height] > .PageLayoutRoot > [class*='prc-PageLayout-PageLayoutWrapper-'] {
+  align-content: normal;
+}
+
+/*
+ * When a SidebarPageLayout.Header is rendered, tighten Content's top padding
+ * to 8px so it sits snug under the header. PageLayout.Content's `padding` prop
+ * is symmetric — it applies the same value to all four sides — so we override
+ * only padding-block-start here.
+ *
+ * PageLayout renders the header slot and the content as siblings inside its
+ * internal wrapper, so we target the content from the header with a
+ * general-sibling combinator. This is a synchronous, structural match —
+ * correct on first paint — so it avoids both `:has()` (and its CSS perf
+ * budget) and the layout shift we'd get from a React-state-driven
+ * `data-has-header` attribute (which only lands in an effect after Content has
+ * already painted with the default padding).
+ *
+ * Anchored on the hashed `.Header` module class (which is applied to the same
+ * element as `data-component="PageLayout.Header"`), so the rule is inherently
+ * scoped to SidebarPageLayout and stays within stylelint's compound-selector
+ * budget.
+ */
+.Header ~ * [class*='prc-PageLayout-Content-'] {
+  padding-block-start: var(--base-size-8);
+}
+
+/* Hide sidebar on narrow viewports — content shows in Dialog instead */
+@media (max-width: 767.98px) {
+  .Sidebar {
+    display: none;
+  }
+}
+
+.SidebarTrigger {
+  display: inline-flex;
+}
+
+@media (min-width: 768px) {
+  .SidebarTrigger {
+    display: none;
+  }
+}
+
+/* Strip PageHeader's natural padding-block-end so the Header sits flush
+   against the Content slot. Primer's PageHeader has a default 8px
+   padding-block-end that makes sense in standalone usage, but the
+   SidebarPageLayout filter-list template wants the title row directly
+   above the search/filter row with no breathing space. */
+.Header > * {
+  padding-block-end: 0;
+}
+
+/* `PageLayout.Header`'s `padding` prop is symmetric (one value for all
+   four sides), but we want `.HeaderInner` to own the horizontal inset
+   so it can align the title with `PageLayout.Content`'s padded inner
+   edges even when HeaderInner reaches its max-width and centers inside
+   the slot. Zero out only the inline padding on the slot wrapper — the
+   block padding stays whatever PageLayout.Header chose. */
+.Header > [class*='prc-PageLayout-HeaderContent-'] {
+  padding-inline: 0;
+}
+
+/* Center the header content inside the slot and own the horizontal inset
+   so it aligns with PageLayout.Content's padded inner edges at every
+   viewport when both use the same padding. The data-padding values mirror
+   PageLayout's scale: normal is 16px below 1012px (Primer's `lg` breakpoint)
+   and 24px at and above it; condensed stays 16px; none stays 0. The data-width
+   values mirror PageLayout.Content's width tiers so the title aligns
+   horizontally with the content column below. */
+.HeaderInner {
+  margin-inline: auto;
+  width: 100%;
+}
+
+.HeaderInner[data-padding='none'] {
+  padding-inline: 0;
+}
+
+.HeaderInner[data-padding='condensed'],
+.HeaderInner[data-padding='normal'] {
+  padding-inline: var(--base-size-16);
+}
+
+@media (min-width: 1012px) {
+  .HeaderInner[data-padding='normal'] {
+    padding-inline: var(--base-size-24);
+  }
+}
+
+.HeaderInner[data-width='medium'] {
+  max-width: 768px;
+}
+
+.HeaderInner[data-width='large'] {
+  max-width: 1012px;
+}
+
+.HeaderInner[data-width='xlarge'] {
+  max-width: 1280px;
+}
+
+.HeaderInner[data-width='full'] {
+  max-width: 100%;
+}
+
+.DialogBody {
+  padding: var(--base-size-8);
+}
+
+/* Primer owns the dialog footer's divider/padding; keep the extra bottom
+   inset for touch devices with a home indicator or gesture bar. */
+.DialogFooter {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  gap: var(--base-size-8);
+  padding-block-end: var(--base-size-8);
+}

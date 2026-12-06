@@ -1,0 +1,80 @@
+/* Legacy source: packages/layout-primitives/src/FilteredListPageLayout/FilteredListPageLayout.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+/*
+ * Standard vertical rhythm between the filter row and the results region.
+ * Kept in CSS (rather than a Stack with gap) so consumers can opt to render
+ * additional content between FilterBar and Results without losing the
+ * spacing contract.
+ */
+.FilterBar {
+  margin-block-end: var(--base-size-16);
+}
+
+/*
+ * Visibility helpers for the responsive HeaderActions slot. These mirror
+ * Primer's `<Hidden>` semantics but live on plain wrappers so the slot can
+ * stay in a single ancestor inside `PageHeader.Actions` (Hidden would force
+ * us to nest, which breaks PageHeader's child-detection logic in some
+ * configurations).
+ *
+ * Breakpoint values match Primer's `viewportRanges` exactly:
+ *   narrow:  max-width 767.98px
+ *   regular: min-width 768px
+ *   wide:    min-width 1400px
+ *
+ * Naming convention:
+ *   .HiddenAtNarrow      hidden at narrow only → visible at regular + wide
+ *   .HiddenAboveNarrow   hidden above narrow   → visible at narrow only
+ *   .HiddenBelowWide     hidden below wide     → visible at wide only
+ *   .HiddenAtWide        hidden at wide only   → visible at narrow + regular
+ *
+ * The `narrow` pair backs `collapseAt='narrow'` (default); the wide pair
+ * backs `collapseAt='regular'` (inline collapses earlier into the menu).
+ *
+ * Keep these in sync if @primer/primitives ships new breakpoints.
+ */
+.HiddenAtNarrow {
+  display: contents;
+}
+
+@media (max-width: 767.98px) {
+  .HiddenAtNarrow {
+    display: none;
+  }
+}
+
+.HiddenAboveNarrow {
+  display: none;
+}
+
+@media (max-width: 767.98px) {
+  .HiddenAboveNarrow {
+    display: contents;
+  }
+}
+
+.HiddenBelowWide {
+  display: none;
+}
+
+@media (min-width: 1400px) {
+  .HiddenBelowWide {
+    display: contents;
+  }
+}
+
+.HiddenAtWide {
+  display: contents;
+}
+
+@media (min-width: 1400px) {
+  .HiddenAtWide {
+    display: none;
+  }
+}
