@@ -124,7 +124,9 @@ The server prints this list at startup. Every legacy keyspace is one database: e
 | classic branch protections | `protection_rows::MysqlProtectionRows` | `AnyProtections` |
 | rulesets, pulls, reviews, review and commit comments, checks, apps, webhooks, notifications, releases, gists, repo admin, and every other domain | in memory (EPHEMERAL) | none yet |
 
-The collab outbox (`gitvault_app::mount::collab::outbox`) stays in process.
+The collab outbox (`gitvault_app::mount::collab::outbox`) stays in process. On MySQL, the ref-update envelopes are the worker's to relay, so the in-process relay sees none of them, and push activity events and search updates from pushes are not produced by the server alone. The repository settings store (`has_discussions`, merge settings) is still in memory.
+
+Apps in classic protections are a deliberate deviation. Legacy stores an app's installation (`IntegrationInstallation` allowances, and for push restrictions a `permissions` row on `ProtectedBranch/contents`), while the API model carries the app id. `protection_rows` stores apps as `actor_type = 'Integration'` rows holding the app id, in the same tables. The push rule engine reads `User` rows only, so these rows grant nothing at push time.
 
 ## 5. MySQL integration tests
 
