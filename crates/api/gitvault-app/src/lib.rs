@@ -19,7 +19,8 @@
 //! Partly mounted: `gitvault-api-actions` (see `mount::repo::actions`).
 //!
 //! Not mounted (see `mount` docs): `gitvault-api-security` and
-//! `gitvault-git-http`.
+//! `gitvault-git-http`, and the crates a group module holds back
+//! (`mount::repo`: wikis, pages, actions, lfs).
 
 pub mod avatars;
 pub mod headers;

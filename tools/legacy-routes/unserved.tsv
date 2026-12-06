@@ -117,7 +117,6 @@ DELETE	/organizations/:organization_id/custom-repository-roles/:role_id
 DELETE	/organizations/:organization_id/custom_roles/:role_id
 DELETE	/organizations/:organization_id/dependabot/secrets/:name
 DELETE	/organizations/:organization_id/dependabot/secrets/:name/repositories/:repository_id
-DELETE	/organizations/:organization_id/hooks/:hook_id
 DELETE	/organizations/:organization_id/invitations/:invitation_id
 DELETE	/organizations/:organization_id/issue-fields/:issue_field_id
 DELETE	/organizations/:organization_id/issue-types/:issue_type_id
@@ -160,7 +159,6 @@ DELETE	/repositories/:repository_id/environments/:environment/deployment-branch-
 DELETE	/repositories/:repository_id/environments/:environment/secrets/:name
 DELETE	/repositories/:repository_id/environments/:environment/variables/:name
 DELETE	/repositories/:repository_id/environments/:environment_name/deployment_protection_rules/:protection_rule_id
-DELETE	/repositories/:repository_id/hooks/:hook_id
 DELETE	/repositories/:repository_id/immutable-releases
 DELETE	/repositories/:repository_id/import
 DELETE	/repositories/:repository_id/interaction-limits/pulls/bypass-list
@@ -651,11 +649,6 @@ GET	/organizations/:organization_id/external-group/:group_id
 GET	/organizations/:organization_id/external-groups
 GET	/organizations/:organization_id/failed_invitations
 GET	/organizations/:organization_id/fine_grained_permissions
-GET	/organizations/:organization_id/hooks
-GET	/organizations/:organization_id/hooks/:hook_id
-GET	/organizations/:organization_id/hooks/:hook_id/config
-GET	/organizations/:organization_id/hooks/:hook_id/deliveries
-GET	/organizations/:organization_id/hooks/:hook_id/deliveries/:delivery_id
 GET	/organizations/:organization_id/insights/api/route-stats/:actor_type/:actor_id
 GET	/organizations/:organization_id/insights/api/subject-stats
 GET	/organizations/:organization_id/insights/api/summary-stats
@@ -850,11 +843,6 @@ GET	/repositories/:repository_id/environments/:environment_name/deployment_prote
 GET	/repositories/:repository_id/git
 GET	/repositories/:repository_id/git/tree-file-list/*
 GET	/repositories/:repository_id/hash-algorithm
-GET	/repositories/:repository_id/hooks
-GET	/repositories/:repository_id/hooks/:hook_id
-GET	/repositories/:repository_id/hooks/:hook_id/config
-GET	/repositories/:repository_id/hooks/:hook_id/deliveries
-GET	/repositories/:repository_id/hooks/:hook_id/deliveries/:delivery_id
 GET	/repositories/:repository_id/immutable-actions/migration-status
 GET	/repositories/:repository_id/immutable-releases
 GET	/repositories/:repository_id/immutable-releases/migration-status
@@ -1064,8 +1052,6 @@ PATCH	/organizations/:organization_id/custom-repository-roles/:role_id
 PATCH	/organizations/:organization_id/custom_roles/:role_id
 PATCH	/organizations/:organization_id/dependabot/repository-access
 PATCH	/organizations/:organization_id/gei/archive/:guid
-PATCH	/organizations/:organization_id/hooks/:hook_id
-PATCH	/organizations/:organization_id/hooks/:hook_id/config
 PATCH	/organizations/:organization_id/interaction-limits/pulls/creation-cap
 PATCH	/organizations/:organization_id/issue-fields/:issue_field_id
 PATCH	/organizations/:organization_id/org-properties/values
@@ -1100,8 +1086,6 @@ PATCH	/repositories/:repository_id/dismissal-requests/code-scanning/:alert_numbe
 PATCH	/repositories/:repository_id/dismissal-requests/dependabot/:alert_number
 PATCH	/repositories/:repository_id/dismissal-requests/secret-scanning/:alert_number
 PATCH	/repositories/:repository_id/environments/:environment/variables/:name
-PATCH	/repositories/:repository_id/hooks/:hook_id
-PATCH	/repositories/:repository_id/hooks/:hook_id/config
 PATCH	/repositories/:repository_id/import
 PATCH	/repositories/:repository_id/import/authors/:author_id
 PATCH	/repositories/:repository_id/import/lfs
@@ -1379,10 +1363,6 @@ POST	/organizations/:organization_id/credential-authorizations/revoke-credential
 POST	/organizations/:organization_id/custom-repository-roles
 POST	/organizations/:organization_id/custom_roles
 POST	/organizations/:organization_id/gei/archive/policies
-POST	/organizations/:organization_id/hooks
-POST	/organizations/:organization_id/hooks/:hook_id/config
-POST	/organizations/:organization_id/hooks/:hook_id/deliveries/:delivery_id/attempts
-POST	/organizations/:organization_id/hooks/:hook_id/pings
 POST	/organizations/:organization_id/invitations
 POST	/organizations/:organization_id/issue-fields
 POST	/organizations/:organization_id/issue-types
@@ -1435,13 +1415,6 @@ POST	/repositories/:repository_id/duplicate/issues
 POST	/repositories/:repository_id/environments/:environment/deployment-branch-policies
 POST	/repositories/:repository_id/environments/:environment/deployment_protection_rules
 POST	/repositories/:repository_id/environments/:environment/variables
-POST	/repositories/:repository_id/hooks
-POST	/repositories/:repository_id/hooks/:hook_id
-POST	/repositories/:repository_id/hooks/:hook_id/config
-POST	/repositories/:repository_id/hooks/:hook_id/deliveries/:delivery_id/attempts
-POST	/repositories/:repository_id/hooks/:hook_id/pings
-POST	/repositories/:repository_id/hooks/:hook_id/test
-POST	/repositories/:repository_id/hooks/:hook_id/tests
 POST	/repositories/:repository_id/immutable-actions/migrate-semver-releases
 POST	/repositories/:repository_id/immutable-releases/migrations
 POST	/repositories/:repository_id/import/issues
@@ -1646,7 +1619,6 @@ PUT	/repositories/:repository_id/dependabot/secrets/:name
 PUT	/repositories/:repository_id/environments/:environment
 PUT	/repositories/:repository_id/environments/:environment/deployment-branch-policies/:branch_policy_id
 PUT	/repositories/:repository_id/environments/:environment/secrets/:name
-PUT	/repositories/:repository_id/hooks/:hook_id/config
 PUT	/repositories/:repository_id/immutable-releases
 PUT	/repositories/:repository_id/import
 PUT	/repositories/:repository_id/interaction-limits/pulls/bypass-list

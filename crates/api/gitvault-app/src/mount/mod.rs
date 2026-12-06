@@ -7,8 +7,8 @@
 //!   core protection and ruleset stores).
 //! - [`collab`]: issues, pull requests, discussions and what hangs off them.
 //! - [`repo`]: repository features (checks, contents, assets, admin,
-//!   Actions, ...); `gitvault-api-actions` without the routes that need
-//!   Launch, the runner token signer, the results service or the
+//!   Actions, webhooks, ...); `gitvault-api-actions` without the routes that
+//!   need Launch, the runner token signer, the results service or the
 //!   `environments` permission.
 //! - [`people`]: accounts, apps, credentials and site-wide endpoints.
 //!

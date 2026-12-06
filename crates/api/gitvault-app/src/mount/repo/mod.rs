@@ -7,7 +7,8 @@
 //! (plus the release hooks), [`repo_admin`] (without create-fork and
 //! transfer), [`dependency_graph`], [`packages`], [`migrations`] (exports
 //! only), [`actions`] (store routes: no dispatch, run mutations, runner
-//! tokens, log downloads or environment secrets and variables).
+//! tokens, log downloads or environment secrets and variables),
+//! [`webhooks`] (repository and organization hooks).
 //!
 //! Not mounted:
 //! - `gitvault-api-wikis`: its one route, `POST /internal/wikis/audits`,
@@ -16,11 +17,6 @@
 //!   `WriteRef` (contents) where legacy needs `pages: read/write`
 //!   (`roles.rb:728-756`), CNAME commits need the object writer, and the
 //!   build, deploy and OIDC ports have only in-memory fakes.
-//! - `gitvault-api-webhooks`: repository hooks are `AdminRepo`, which a
-//!   classic `public_repo`/`repo` token passes, where legacy needs the
-//!   `read/write/admin:repo_hook` scopes (`roles.rb:1030-1052`); the
-//!   organization hooks would conflict with `/organizations/{organization_id}`
-//!   (they take `{id}`) and accept sessions only.
 //! - `gitvault-lfs`: served on the git host (`/{owner}/{repo}.git/info/lfs`,
 //!   its hrefs point there); `gitvault_api::rewrite` has no rule for that
 //!   form, so the API host cannot reach it.
@@ -49,11 +45,11 @@ pub mod migrations;
 pub mod packages;
 pub mod release_assets;
 pub mod repo_admin;
+pub mod webhooks;
 
 // Crates of this group not mounted yet (remove each line when mounting).
 use gitvault_api_wikis as _;
 use gitvault_api_pages as _;
-use gitvault_api_webhooks as _;
 use gitvault_lfs as _;
 
 pub struct Stores {
@@ -66,6 +62,7 @@ pub struct Stores {
     pub packages: packages::Stores,
     pub migrations: migrations::Stores,
     pub actions: actions::Stores,
+    pub webhooks: webhooks::Stores,
 }
 
 impl Stores {
@@ -80,6 +77,7 @@ impl Stores {
             packages: packages::Stores::new(core),
             migrations: migrations::Stores::new(core),
             actions: actions::Stores::default(),
+            webhooks: webhooks::Stores::default(),
         }
     }
 }
@@ -97,6 +95,7 @@ pub fn routes() -> Router<Arc<Full>> {
         .merge(gitvault_api_migrations::export_routes::<Full>())
         // Store routes only: see `actions` for what is held back.
         .merge(gitvault_api_actions::store_routes::<Full>())
+        .merge(gitvault_api_webhooks::routes::<Full>())
 }
 
 /// Polls a future once. The in-memory stores answer without waiting; a
