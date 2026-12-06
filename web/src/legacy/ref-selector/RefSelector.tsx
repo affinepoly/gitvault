@@ -2,8 +2,8 @@
  * Imported from the legacy frontend: packages/ref-selector/RefSelector.tsx
  * (+ RefSelector.module.css, unchanged). Changes: the props keep the interface of our interim
  * selector (refs come in as `RepoRefs`, `getHref` returns a router path) instead of
- * `owner`/`repo`/`cacheKey` for the Rails refs endpoint; `canCreate`, `canCreateTag`,
- * `onCreateError`, `onBeforeCreate` (branch/tag creation, no write API), `hotKey` and
+ * `owner`/`repo`/`cacheKey` for the Rails refs endpoint; `canCreateTag`, `onBeforeCreate`
+ * (tag creation), `hotKey` and
  * `uiCommandId` (no hotkey/command system) are dropped; `branchesHref`/`tagsHref` are added for
  * the "View all" footer. `LoadingFailed` (Flash) is dropped: refs arrive already loaded.
  * The component body lives in RefSelectorV1.tsx, as in the legacy package.
@@ -40,6 +40,14 @@ export interface RefSelectorProps {
   selectedRefType?: RefType | 'tree';
   /** Router path to open for a ref. */
   getHref: (ref: string) => string;
+  /**
+   * Offer "Create branch {filter} from {current}" when the filter matches no branch (legacy
+   * `canCreate`, the viewer's push permission). Creates the branch with `POST …/git/refs` in the
+   * current repository and opens `getHref(name)`.
+   */
+  canCreate?: boolean;
+  /** Called with the server's message when branch creation fails (default: shown in the picker; legacy: a toast). */
+  onCreateError?: (message: string) => void;
   /** Size of the button to render. */
   size?: ButtonProps['size'];
   /** A className to pass to the button that opens the ref selector. */

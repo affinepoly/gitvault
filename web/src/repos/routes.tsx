@@ -1,6 +1,7 @@
 import type { RouteObject } from 'react-router-dom';
 import { BranchesView } from '../views/BranchesView';
 import { CodeView } from '../code-view/CodeView';
+import { BlobEditView } from '../code-view/edit/BlobEditView';
 import { CompareView } from '../views/CompareView';
 import { RefsView } from '../views/RefsView';
 import { ReleasesView } from '../views/ReleasesView';
@@ -35,6 +36,8 @@ export const repoChildRoutes: RouteObject[] = [
   { index: true, element: <CodeView /> },
   { path: 'tree/*', element: <CodeView /> },
   { path: 'blob/*', element: <CodeView /> },
+  { path: 'edit/*', element: <BlobEditView /> },
+  { path: 'new/*', element: <BlobEditView /> },
   { path: 'branches/:view?', element: <BranchesView /> },
   { path: 'refs', element: <RefsView /> },
   { path: 'compare/*', element: <CompareView /> },

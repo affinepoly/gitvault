@@ -1,0 +1,71 @@
+/* Legacy packages/web-commit-dialog/WebCommitDialog.module.css (Copilot rules dropped). */
+.commitFileIcon {
+  margin-right: var(--base-size-8);
+}
+
+.WebCommitDialogDialog {
+  overflow-y: auto;
+}
+
+.WebCommitDialogFooterActions {
+  border-top: var(--borderWidth-thin) solid;
+  border-color: var(--borderColor-default);
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap-reverse;
+  gap: var(--stack-gap-condensed);
+  padding: var(--base-size-16);
+}
+
+.commitMessageInput {
+  width: 100%;
+  margin-bottom: var(--base-size-16);
+}
+
+.commitDescriptionInput {
+  width: 100%;
+}
+
+.commitDescription {
+  margin-bottom: var(--base-size-16);
+}
+
+.commitMessageLabel {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.commitOptionLabel {
+  font-weight: var(--base-text-weight-normal);
+}
+
+.branchNamePre {
+  display: inline;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.FormControl_Label {
+  font-weight: var(--base-text-weight-normal);
+}
+
+.pullRequestHelpLink {
+  font-size: var(--text-body-size-small);
+}
+
+.quickPullBranchInputContainer {
+  margin-top: var(--base-size-16);
+  margin-left: var(--base-size-16);
+  margin-right: var(--base-size-16);
+}
+
+.branchNameInput {
+  width: 100%;
+}
+
+/* Legacy FlashError (packages/web-commit-dialog uses @gitvault-ui/flash-error): a danger Flash above the form. */
+.flashError {
+  margin-bottom: var(--base-size-16);
+}

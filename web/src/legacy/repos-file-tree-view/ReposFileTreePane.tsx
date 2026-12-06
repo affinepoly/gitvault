@@ -8,7 +8,8 @@
  * - Data: the root directory is read with `git/trees/{rootSha}` and directories load lazily
  *   (see ReposFileTreeView); no Rails payload, `foldersToFetch` or known-folders reducer.
  * - The ref selector is our <RefSelector> (legacy ReposHeaderRefSelector); the "View file on
- *   default branch" button group and the "Add file" button are dropped (no editing here).
+ *   default branch" button group and the "Add file" button are dropped ("Add file" sits in the
+ *   content header, code-view/edit/AddFileButton). The selector offers "Create branch" to pushers.
  * - The "Go to file" query lives here (legacy FileQueryContext); while it is set, the results
  *   replace the tree. The `t` shortcut is mounted even while the tree is collapsed so it can
  *   reopen it.
@@ -18,6 +19,8 @@
 import { Overlay, SplitPageLayout } from '@primer/react';
 import { clsx } from 'clsx';
 import React from 'react';
+
+import { RepoCtx } from '../../repos/RepoContext';
 
 import { useApi } from '../../app/ApiContext';
 import { blobPath, repositoryTreePath, treePath, type RepoLoc } from '../../app/paths';
@@ -93,6 +96,7 @@ export function ReposFileTreePane({
   showRefSelectorRow = true,
   paneResizable = true,
 }: ReposFileTreePaneProps) {
+  const currentRepo = React.use(RepoCtx);
   const { api } = useApi();
   const [query, setQuery] = React.useState('');
   const scrollingRef = React.useRef<HTMLDivElement | null>(null);
@@ -187,6 +191,7 @@ export function ReposFileTreePane({
                 getHref={getRefHref}
                 buttonClassName="react-repos-tree-pane-ref-selector width-full ref-selector-class"
                 idEnding="repos-file-tree"
+                canCreate={!!currentRepo?.repo.permissions?.push}
               />
             </div>
             <div className={styles.Box_4}>

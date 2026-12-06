@@ -1,19 +1,24 @@
 /*
  * Imported from the legacy frontend: packages/ref-selector/RefSelectorV1.tsx
  * (+ RefSelectorV1.module.css, unchanged). Changes: refs are filtered from the `refs` prop
- * (local use-refs.ts) instead of fetched, so the loading/failed states are gone; branch and
- * tag creation (CreateRefAction, CheckTagNameDialog, CreateTagDialog, "Create new tag", pending
- * tag) is dropped, there is no write API; the "View all" links are router `Link`s to
+ * (local use-refs.ts) instead of fetched, so the loading/failed states are gone; branch creation
+ * (CreateRefAction) posts `…/git/refs` through the API client and shows the server's error in the
+ * picker (legacy: a toast); tag creation (CheckTagNameDialog, CreateTagDialog, "Create new tag",
+ * pending tag) is dropped; the "View all" links are router `Link`s to
  * `branchesHref`/`tagsHref` (default: branches/refs page of the current repository) instead of
  * `repositoryPath(...)` hrefs; Primer `Heading` -> plain `h2`; `@gitvault-ui/aria-live` -> local
  * shim; `useFocusZone` and `closeOnSelect` default to true (navigation no longer reloads).
  */
-import { SearchIcon, XIcon } from '@primer/octicons-react';
-import { ActionList, IconButton, TextInput } from '@primer/react';
+import { GitBranchIcon, SearchIcon, XIcon } from '@primer/octicons-react';
+import { ActionList, Flash, IconButton, TextInput } from '@primer/react';
 import { useFeatureFlag } from '@primer/react/experimental';
 import { clsx } from 'clsx';
 import { startTransition, use, useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+
+import { ApiError } from '../../api';
+import { createBranch } from '../../api/contents';
+import { useApi } from '../../app/ApiContext';
 
 import { branchesPath, refsPath } from '../../app/paths';
 import { RepoCtx } from '../../repos/RepoContext';
@@ -53,6 +58,9 @@ export function RefSelectorV1(props: RefSelectorProps) {
     anchoredOverlayProps,
     renderAnchor,
     actionListDescription,
+    canCreate = false,
+    onCreateError,
+    getHref,
   } = props;
   const [filterText, setFilterText] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -65,7 +73,32 @@ export function RefSelectorV1(props: RefSelectorProps) {
   const [refType, setRefType] = useState<RefType>(normalizedSelectedRefType ?? (types ?? defaultTypes)[0] ?? 'branch');
   const descriptionId = useId();
 
-  const refsState = useRefs(repoRefs, refType, filterText);
+  const refsState = useRefs(repoRefs, refType, filterText, canCreate);
+  const currentRepo = use(RepoCtx);
+  const { api } = useApi();
+  const navigate = useNavigate();
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const newRefName = filterText;
+
+  const createAndGoToBranch = useCallback(async () => {
+    if (!currentRepo || creating) return;
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const base = await api.commit(currentRepo.loc, currentCommitish);
+      await createBranch(api, currentRepo.loc, newRefName, base.sha);
+      setOverlayOpen(false);
+      setFilterText('');
+      navigate(getHref(newRefName));
+    } catch (e) {
+      const message = e instanceof ApiError || e instanceof Error ? e.message : 'Something went wrong.';
+      if (onCreateError) onCreateError(message);
+      else setCreateError(message);
+    } finally {
+      setCreating(false);
+    }
+  }, [api, currentRepo, creating, currentCommitish, newRefName, navigate, getHref, onCreateError]);
 
   const changeRefType = useCallback(
     (newRefType: RefType) => {
@@ -117,6 +150,10 @@ export function RefSelectorV1(props: RefSelectorProps) {
         selectedRefType={normalizedSelectedRefType ?? refType}
         descriptionId={descriptionId}
         controlledPanelsEnabled={controlledPanelsEnabled}
+        displayCommitish={displayCommitish}
+        onCreateRef={() => void createAndGoToBranch()}
+        creating={creating}
+        createError={createError}
       />
     </RefSelectorAnchoredOverlay>
   );
@@ -133,6 +170,10 @@ interface RefSelectorActionListProps extends RefSelectorProps {
   inputRef?: React.RefObject<HTMLInputElement | null>;
   descriptionId: string;
   controlledPanelsEnabled: boolean;
+  displayCommitish: string;
+  onCreateRef: () => void;
+  creating: boolean;
+  createError: string | null;
 }
 
 function RefSelectorActionList({
@@ -159,8 +200,13 @@ function RefSelectorActionList({
   controlledPanelsEnabled,
   branchesHref,
   tagsHref,
+  canCreate = false,
+  displayCommitish,
+  onCreateRef,
+  creating,
+  createError,
 }: RefSelectorActionListProps) {
-  const { refs: displayRefs } = refsState;
+  const { refs: displayRefs, showCreateAction } = refsState;
   const currentRepo = use(RepoCtx);
   const viewAllHref = refType === 'branch' ? (branchesHref ?? (currentRepo ? branchesPath(currentRepo.loc) : undefined)) : (tagsHref ?? (currentRepo ? refsPath(currentRepo.loc) : undefined));
   const showViewAll = !hideShowAll && viewAllHref !== undefined;
@@ -186,7 +232,7 @@ function RefSelectorActionList({
   }, [displayRefs, refType]);
 
   const refResults =
-    displayRefs.length === 0 ? (
+    displayRefs.length === 0 && (!showCreateAction || refType === 'tag') ? (
       <RefsZeroState />
     ) : (
       <RefsList
@@ -217,9 +263,14 @@ function RefSelectorActionList({
           </p>
         )}
 
-        <RefTextFilter defaultText={filterText} refType={refType} onFilterChange={onFilterChange} ref={inputRef} />
+        <RefTextFilter defaultText={filterText} refType={refType} canCreate={canCreate} onFilterChange={onFilterChange} ref={inputRef} />
+        {createError ? (
+          <Flash variant="danger" className="mx-2 mt-2 f6" role="alert">
+            {createError}
+          </Flash>
+        ) : null}
       </div>
-      <div style={{ paddingBottom: 2, flex: 1, minHeight: 0 }}>
+      <div style={{ paddingBottom: showCreateAction && displayRefs.length === 0 ? 0 : 2, flex: 1, minHeight: 0 }}>
         {(types ?? defaultTypes).length <= 1 ? (
           refResults
         ) : controlledPanelsEnabled ? (
@@ -236,7 +287,14 @@ function RefSelectorActionList({
         )}
       </div>
       <ActionList className="p-0">
-        {(showViewAll || customFooterItemProps) && <ActionList.Divider className={clsx('d-block mt-0', styles.Divider)} />}
+        {showCreateAction && refType === 'branch' && (
+          <>
+            {displayRefs.length > 0 && <ActionList.Divider className={clsx('d-block mt-0', styles.Divider)} />}
+            <CreateRefAction displayCommitish={displayCommitish} newRefName={filterText} onCreateRef={onCreateRef} creating={creating} />
+          </>
+        )}
+
+        {(showViewAll || customFooterItemProps) && <ActionList.Divider className={clsx(`d-block ${showCreateAction && refType === 'branch' ? 'mt-2' : 'mt-0'}`, styles.Divider)} />}
 
         {showViewAll && <ViewAllRefsAction justify={viewAllJustify} refType={refType} href={viewAllHref} onClick={closeRefSelector} />}
 
@@ -248,12 +306,13 @@ function RefSelectorActionList({
 
 interface RefTextFilterProps {
   refType: RefType;
+  canCreate: boolean;
   onFilterChange: (filterText: string) => void;
   defaultText: string;
   ref?: React.Ref<HTMLInputElement>;
 }
 
-function RefTextFilter({ refType, onFilterChange, defaultText, ref }: RefTextFilterProps) {
+function RefTextFilter({ refType, canCreate, onFilterChange, defaultText, ref }: RefTextFilterProps) {
   const [localText, setLocalText] = useState(defaultText);
   const [previousDefaultText, setPreviousDefaultText] = useState(defaultText);
   // Sync from parent when controlled value changes (e.g., cleared externally)
@@ -262,7 +321,7 @@ function RefTextFilter({ refType, onFilterChange, defaultText, ref }: RefTextFil
     setPreviousDefaultText(defaultText);
   }
 
-  const placeholder = refType === 'tag' ? 'Search' : 'Find a branch...';
+  const placeholder = refType === 'tag' ? 'Search' : canCreate ? 'Find or create a branch...' : 'Find a branch...';
   const ariaLabel = refType === 'tag' ? 'Filter tags' : 'Filter branches';
   return (
     <div className={styles.RefSelectorFilterContainer}>
@@ -314,5 +373,24 @@ function ViewAllRefsAction({ refType, href, onClick, justify = 'start' }: ViewAl
         View all {type}
       </div>
     </ActionList.LinkItem>
+  );
+}
+
+interface CreateRefActionProps {
+  displayCommitish: string;
+  newRefName: string;
+  onCreateRef: () => void;
+  creating: boolean;
+}
+
+function CreateRefAction({ displayCommitish, newRefName, onCreateRef, creating }: CreateRefActionProps) {
+  return (
+    <ActionList.Item role="button" onSelect={onCreateRef} disabled={creating} aria-busy={creating || undefined}>
+      <GitBranchIcon className={styles.BranchOcticon} />
+      <span>Create branch&nbsp;</span>
+      <span className={styles.RefActionText}>{newRefName}</span>
+      <span>&nbsp;from&nbsp;</span>
+      <span className={styles.RefActionText}>{displayCommitish}</span>
+    </ActionList.Item>
   );
 }

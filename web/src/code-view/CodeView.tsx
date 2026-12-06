@@ -12,6 +12,7 @@ import { useTreePane } from '../legacy/repos-file-tree-view/hooks/use-tree-pane'
 import { ReposFileTreePane } from '../legacy/repos-file-tree-view/ReposFileTreePane';
 import { useCurrentRepo } from '../repos/RepoContext';
 import { BlobView } from './BlobView';
+import { AddFileButton } from './edit/AddFileButton';
 import { loadCode, type CodePayload } from './data';
 import { DirectoryContent } from './DirectoryContent';
 import { LatestCommitSingleLine } from './LatestCommit';
@@ -115,18 +116,19 @@ function CodeViewFileTreeLayout({ data, state }: { data: CodePayload; state: Asy
             {!isTreeExpanded ? (
               <div className={styles.collapsedHeader}>
                 <div className={styles.collapsedTreeToggle}>{treeToggleElement}</div>
-                <RefSelector currentCommitish={ref} defaultBranch={repo.default_branch} refs={data.refs} selectedRefType={data.refType} getHref={getHref} idEnding="repos-header-ref-selector-wide" />
+                <RefSelector currentCommitish={ref} defaultBranch={repo.default_branch} refs={data.refs} selectedRefType={data.refType} getHref={getHref} canCreate={!!repo.permissions?.push} idEnding="repos-header-ref-selector-wide" />
               </div>
             ) : null}
             <div className={styles.breadcrumb}>
               <Breadcrumb repo={loc} commitish={ref} path={path} isFolder={!blob} />
             </div>
+            {!blob ? <AddFileButton loc={loc} refName={ref} path={path} canEdit={data.refType === 'branch' && !!repo.permissions?.push} /> : null}
           </div>
           {state.status === 'ok' ? (
             <>
               <LatestCommitSingleLine loc={loc} refName={ref} path={path} />
               {blob ? (
-                <BlobView loc={loc} refName={ref} path={path} entry={blob.entry} blob={blob.blob} text={blob.text} />
+                <BlobView loc={loc} refName={ref} refType={data.refType} canPush={repo.permissions?.push ?? false} path={path} entry={blob.entry} blob={blob.blob} text={blob.text} />
               ) : (
                 <>
                   <DirectoryContent key={`${ref}:${path}`} loc={loc} refName={ref} path={path} entries={data.tree.tree} />

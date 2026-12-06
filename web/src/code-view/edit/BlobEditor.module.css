@@ -1,0 +1,175 @@
+/*
+ * Legacy packages/code-view/components/blob-edit/BlobEditor.module.css (page bar, EditBreadcrumb)
+ * and BlobEditHeader.module.css (Edit / Preview header). The CodeMirror rules are replaced by
+ * the textarea editor below; the gitignore / license pickers and spacing controls are dropped.
+ */
+.Box {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: var(--base-size-16);
+  flex-wrap: wrap;
+  row-gap: var(--stack-gap-normal);
+  max-width: 100%;
+}
+
+.Box_1 {
+  align-items: center;
+  display: flex;
+  flex-direction: row;
+}
+
+.Button {
+  margin-left: var(--base-size-8);
+}
+
+.Box_5 {
+  display: flex;
+  align-self: self-start;
+  align-items: center;
+  flex: 1;
+  padding-right: var(--base-size-16);
+  max-width: 100%;
+}
+
+.Box_7 {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  flex-wrap: wrap;
+}
+
+.Box_8 {
+  display: flex;
+  align-items: center;
+}
+
+.TextInput {
+  min-width: 100px;
+}
+
+.Box_9 {
+  flex-shrink: 0;
+  padding-left: var(--base-size-4);
+  padding-right: var(--base-size-4);
+}
+
+.Button_1 {
+  &:hover:not([disabled]),
+  &:focus:not([disabled]),
+  &:active:not([disabled]) {
+    text-decoration: none;
+  }
+}
+
+/* The editor box (legacy BlobEditor: bordered, rounded, header on the muted background). */
+.Editor {
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  background-color: var(--bgColor-default);
+}
+
+.Header {
+  background-color: var(--bgColor-muted);
+  border-bottom: var(--borderWidth-thin) solid;
+  border-color: var(--borderColor-default);
+  padding: var(--base-size-8);
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--stack-gap-condensed);
+  border-top-left-radius: var(--borderRadius-medium);
+  border-top-right-radius: var(--borderRadius-medium);
+}
+
+.SegmentedControl {
+  font-size: var(--text-body-size-medium);
+  min-height: 30px;
+}
+
+.FormControl_Label {
+  font-weight: var(--base-text-weight-normal);
+}
+
+.Textarea {
+  display: block;
+  width: 100%;
+  min-height: 480px;
+  padding: var(--base-size-8) var(--base-size-16);
+  border: 0;
+  border-bottom-left-radius: var(--borderRadius-medium);
+  border-bottom-right-radius: var(--borderRadius-medium);
+  background: transparent;
+  color: var(--fgColor-default);
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-codeBlock-size, 12px);
+  /* stylelint-disable-next-line primer/typography */
+  line-height: 20px;
+  tab-size: 4;
+  resize: vertical;
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+
+  &:focus {
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--focus-outlineColor);
+  }
+}
+
+/* Legacy EditorPreview.module.css */
+.Preview {
+  padding: var(--base-size-32);
+  position: relative;
+}
+
+.PreviewMessage {
+  padding: var(--base-size-32);
+  color: var(--fgColor-muted);
+  text-align: center;
+}
+
+.Diff {
+  overflow-x: auto;
+}
+
+.DiffTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-codeBlock-size, 12px);
+  /* stylelint-disable-next-line primer/typography */
+  line-height: 20px;
+}
+
+.DiffNum {
+  width: 1%;
+  min-width: 50px;
+  padding: 0 var(--base-size-8);
+  color: var(--fgColor-muted);
+  text-align: right;
+  user-select: none;
+  vertical-align: top;
+}
+
+.DiffCode {
+  padding: 0 var(--base-size-8);
+  white-space: pre;
+}
+
+.add {
+  background-color: var(--diffBlob-additionLine-bgColor);
+
+  .DiffNum {
+    background-color: var(--diffBlob-additionNum-bgColor);
+  }
+}
+
+.del {
+  background-color: var(--diffBlob-deletionLine-bgColor);
+
+  .DiffNum {
+    background-color: var(--diffBlob-deletionNum-bgColor);
+  }
+}

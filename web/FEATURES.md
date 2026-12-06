@@ -27,8 +27,9 @@ Status: **done**, **next** (backend exists, UI not built), **needs backend**,
 | Settings | Rulesets list and editor, branch protection rules, tag protection | done | legacy-import (repos-rules, bypass-actors, repos-rules-types) | `rulesets`, `branches/{b}/protection` (mocked until mounted) |
 | Settings | Webhooks (form, recent deliveries, redeliver), deploy keys, autolink references | done | new (legacy look, `views/hooks`, `hook_deliveries`, `deploy_keys`, `key_links`) | `hooks`, `keys`, `autolinks` (mocked until mounted) |
 | Settings | Actions secrets and variables, environments, Pages | done | legacy-import (actions-secrets-variables-list, encryption sealed box) | `actions/secrets` (sealed box), `actions/variables`, `environments`, `pages` (mocked until mounted) |
-| Code | Ref selector (branches/tags, filter), tree browsing, breadcrumbs, latest commit, per-file last commit | done | legacy-import (ref-selector, repos-breadcrumb, LatestCommit, directory) | `git/trees`, `commits?path=` |
-| Code | Blob view: Preview/Code, line numbers, lines/loc/size, copy, download (Raw, Blame, edit are stubs) | done | legacy-import (BlobViewContent) | `git/blobs/{sha}` |
+| Code | Ref selector (branches/tags, filter, create branch), tree browsing, breadcrumbs, latest commit, per-file last commit | done | legacy-import (ref-selector, repos-breadcrumb, LatestCommit, directory) | `git/trees`, `commits?path=`, `POST git/refs` |
+| Code | Blob view: Preview/Code, line numbers, lines/loc/size, copy, download, edit (Raw, Blame are stubs) | done | legacy-import (BlobViewContent) | `git/blobs/{sha}` |
+| Code | Web editor: edit / new file, Preview (rendered Markdown, line diff), commit to the branch or a new branch and propose a pull request, "Add file" | done | legacy port (blob-edit, web-commit-dialog, AddFileDropdownButton) | `PUT`/`DELETE contents/{path}`, `POST git/refs`; textarea instead of CodeMirror, rename is two commits, no upload |
 | Code | Browse by tag or commit SHA | done | new | longest known ref wins in the URL |
 | Code | README rendering (GFM, relative links; relative images are placeholders) | done | legacy-import (Readme box) | from the tree, no `/readme` |
 | Code | Syntax highlighting | next | - | client-only |

@@ -4,7 +4,8 @@
  * About sidebar the legacy server rendered around it. Kept: title row (owner avatar, name,
  * visibility label, Watch/Fork/Star with counts), the control row (ref selector, Branches and
  * Tags counts, "Go to file", Code button), the file table with the latest commit bar, the README
- * box and the About/Releases sidebar. Stubs (no backend yet): Watch/Fork/Star actions, Add file,
+ * box and the About/Releases sidebar. "Add file" offers "Create new file" (the web editor).
+ * Stubs (no backend yet): Watch/Fork/Star actions, upload,
  * the Code button's clone panel only shows the clone URL, Languages.
  */
 import { BookIcon, CodeIcon, EyeIcon, GitBranchIcon, KebabHorizontalIcon, LawIcon, PulseIcon, RepoForkedIcon, SearchIcon, StarIcon, TagIcon, TriangleDownIcon, CopyIcon } from '@primer/octicons-react';
@@ -15,6 +16,7 @@ import { Link, useNavigate } from 'react-router-dom';
 
 import type { Release, Repo } from '../api';
 import { useApi } from '../app/ApiContext';
+import { AddFileButton } from './edit/AddFileButton';
 import { branchesPath, ownerPath, refsPath, releasesPath, repoPath, treePath, type RepoLoc } from '../app/paths';
 import { useAsync } from '../components/common';
 import { RefSelector } from '../legacy/ref-selector/RefSelector';
@@ -81,6 +83,7 @@ export function RepoOverview({ loc, repo, data }: { loc: RepoLoc; repo: Repo; da
                 selectedRefType={data.refType}
                 getHref={(r) => (r === repo.default_branch ? repoPath(loc) : treePath(loc, r))}
                 buttonClassName="overview-ref-selector"
+                canCreate={!!repo.permissions?.push}
                 idEnding="overview"
               />
               <div className={styles.Counts}>
@@ -112,6 +115,7 @@ export function RepoOverview({ loc, repo, data }: { loc: RepoLoc; repo: Repo; da
               <Button className={styles.GoToFileButton} onClick={goToFile}>
                 Go to file
               </Button>
+              <AddFileButton loc={loc} refName={ref} path="" canEdit={data.refType === 'branch' && !!repo.permissions?.push} />
               <CodeButton loc={loc} />
               <div className={styles.More}>
                 <ActionMenu>

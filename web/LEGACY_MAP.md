@@ -51,6 +51,7 @@ round), **needs backend**, **out of scope**.
 | repo header, tabs | `packages/repo-layout`, `packages/code-view-header`, `packages/repos-overview/components/header` | Repository header: title, visibility label, description, underline tabs | import now (look only) |
 | `/:owner/:repo/tree/:branch/*` | `packages/code-view/pages/CodeViewTreeEntrypoint.tsx`, `packages/code-view-shared/components/directory`, `packages/repos-file-tree-view` | Directory listing, breadcrumbs, latest-commit bar | import now (look only) |
 | `/:owner/:repo/blob/:branch/*` | `packages/code-view/pages/CodeViewBlobEntrypoint.tsx`, `packages/code-view/components/BlobViewContent.tsx`, `packages/file-renderer-blob` | Blob view with file header and size | import now (look only) |
+| `/:owner/:repo/edit/:branch/*`, `/:owner/:repo/new/:branch/*` | `packages/code-view/pages/CodeViewEditEntrypoint.tsx`, `CodeViewNewEntrypoint.tsx`, `packages/code-view/components/blob-edit`, `packages/web-commit-dialog`, `packages/code-view-shared/components/AddFileDropdownButton.tsx` | Web editor and commit dialog (`src/code-view/edit`) | ported (textarea editor) |
 | breadcrumbs | `packages/repos-breadcrumb/Breadcrumb.tsx` | Path breadcrumbs | import now |
 | ref selector | `packages/code-view-shared/components/ReposHeaderRefSelector.tsx`, `packages/item-picker-branch` | Ref selector | ported (`packages/ref-selector`) |
 | latest commit | `packages/code-view-shared/components/LatestCommit.tsx`, `packages/use-latest-commit` | Commit bar above the tree | import now (look only) |

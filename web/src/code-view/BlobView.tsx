@@ -3,14 +3,16 @@
  * header (packages/code-view/components/headers): a bordered box with a header (Code/Preview
  * segmented control, line count and size, Raw / copy / download / edit buttons) and the file in
  * a table with line numbers (legacy react-code-lines). Stubs: Blame and Raw need backend
- * support (no blame API, raw host not served); editing is not available.
+ * support (no blame API, raw host not served). The pencil opens the web editor (`edit/{ref}/{path}`)
+ * on a branch the viewer can push to; otherwise it is disabled with legacy's `editTooltip`.
  */
 import { CopyIcon, DownloadIcon, PencilIcon } from '@primer/octicons-react';
 import { Button, ButtonGroup, IconButton, SegmentedControl, Tooltip } from '@primer/react';
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 
 import type { Blob, TreeEntry } from '../api';
-import type { RepoLoc } from '../app/paths';
+import { repoPath, segs, type RepoLoc } from '../app/paths';
 import { isMarkdown } from './data';
 import { RenderedFile } from './Readme';
 import styles from './BlobView.module.css';
@@ -21,7 +23,34 @@ export function formatBytes(n: number): string {
   return `${(n / 1024 / 1024).toFixed(2).replace(/\.?0+$/, '')} MB`;
 }
 
-export function BlobView({ loc, refName, path, entry, blob, text }: { loc: RepoLoc; refName: string; path: string; entry: TreeEntry; blob: Blob; text: string | null }) {
+/** Legacy headerInfo.editTooltip and whether the edit button is enabled. */
+export function editState(refType: 'branch' | 'tag' | 'tree', canPush: boolean, binary: boolean): { canEdit: boolean; tooltip: string } {
+  if (refType !== 'branch') return { canEdit: false, tooltip: 'You must be on a branch to make or propose changes to this file' };
+  if (!canPush) return { canEdit: false, tooltip: 'You need write access to edit this file' };
+  if (binary) return { canEdit: false, tooltip: 'Binary files cannot be edited in the browser' };
+  return { canEdit: true, tooltip: 'Edit this file' };
+}
+
+export function BlobView({
+  loc,
+  refName,
+  refType,
+  canPush,
+  path,
+  entry,
+  blob,
+  text,
+}: {
+  loc: RepoLoc;
+  refName: string;
+  refType: 'branch' | 'tag' | 'tree';
+  canPush: boolean;
+  path: string;
+  entry: TreeEntry;
+  blob: Blob;
+  text: string | null;
+}) {
+  const edit = editState(refType, canPush, text === null);
   const name = path.split('/').pop() ?? path;
   const dir = path.split('/').slice(0, -1).join('/');
   const renderable = text !== null && isMarkdown(name);
@@ -73,7 +102,11 @@ export function BlobView({ loc, refName, path, entry, blob, text }: { loc: RepoL
               <IconButton size="small" icon={DownloadIcon} aria-label="Download raw content" disabled={text === null} onClick={download} />
             </Tooltip>
           </ButtonGroup>
-          <IconButton size="small" variant="invisible" icon={PencilIcon} aria-label="Editing is not available yet" disabled />
+          {edit.canEdit ? (
+            <IconButton as={Link} to={`${repoPath(loc)}/edit/${segs(refName)}/${segs(path)}`} size="small" variant="invisible" icon={PencilIcon} aria-label={edit.tooltip} tooltipDirection="nw" data-testid="edit-button" />
+          ) : (
+            <IconButton size="small" variant="invisible" icon={PencilIcon} aria-label={edit.tooltip} disabled />
+          )}
         </div>
       </div>
       {text === null ? (
