@@ -1129,6 +1129,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-lfs"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64",
+ "bytes",
+ "gitvault-api",
+ "gitvault-auth",
+ "gitvault-blobs",
+ "gitvault-core",
+ "gitvault-git-http",
+ "hex",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "gitvault-moderation"
 version = "0.1.0"
 dependencies = [
