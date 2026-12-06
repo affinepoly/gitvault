@@ -37,7 +37,8 @@ const DOC_UPDATE: &str = "/rest/releases/releases#update-a-release";
 
 // ------------------------------------------------------------- JSON
 
-/// `release_hash`, without assets, reactions, mentions and discussions.
+/// `release_hash`, without reactions, mentions and discussions. `assets`
+/// come from [`ReleasesBackend::assets_json`].
 #[derive(Serialize)]
 struct ReleaseBody {
     url: String,
@@ -62,7 +63,8 @@ struct ReleaseBody {
     body: Option<String>,
 }
 
-fn release_body<B: ReleasesBackend>(b: &B, repo: &RepoInfo, r: &Release) -> ReleaseBody {
+async fn release_body<B: ReleasesBackend>(b: &B, repo: &RepoInfo, r: &Release) -> ReleaseBody {
+    let assets = b.assets_json(repo, r).await;
     let cfg = b.config();
     let repo_api = format!("{}/repos/{}", cfg.api_base, repo_path(repo));
     let path = format!("/repos/{}/releases/{}", repo_path(repo), r.id);
@@ -89,7 +91,7 @@ fn release_body<B: ReleasesBackend>(b: &B, repo: &RepoInfo, r: &Release) -> Rele
         created_at: time(r.created_at as i64),
         updated_at: time(r.updated_at as i64),
         published_at: r.published_at.map(|t| time(t as i64)),
-        assets: Vec::new(),
+        assets,
         tarball_url: published.then(|| format!("{repo_api}/tarball/{}", r.tag_name)),
         zipball_url: published.then(|| format!("{repo_api}/zipball/{}", r.tag_name)),
         body: r.body.clone(),
@@ -150,8 +152,8 @@ async fn latest_release<B: ReleasesBackend>(b: &B, repo: &RepoInfo) -> Result<Op
 
 // ------------------------------------------------------------- handlers
 
-fn ok<B: ReleasesBackend>(b: &B, repo: &RepoInfo, r: &Release, status: StatusCode) -> Response {
-    json_response(status, &release_body(b, repo, r))
+async fn ok<B: ReleasesBackend>(b: &B, repo: &RepoInfo, r: &Release, status: StatusCode) -> Response {
+    json_response(status, &release_body(b, repo, r).await)
 }
 
 /// repos/list-releases (`repository_releases.rb:19`).
@@ -183,12 +185,10 @@ pub async fn list<B: ReleasesBackend>(
         let mut pager =
             Paginator::new(query.get("page").map(String::as_str), query.get("per_page").map(String::as_str));
         pager.collection_size = Some(rows.len() as u64);
-        let body: Vec<_> = rows
-            .iter()
-            .skip(pager.offset() as usize)
-            .take(pager.per_page as usize)
-            .map(|r| release_body(&*b, &repo, r))
-            .collect();
+        let mut body = Vec::new();
+        for r in rows.iter().skip(pager.offset() as usize).take(pager.per_page as usize) {
+            body.push(release_body(&*b, &repo, r).await);
+        }
         let mut res = json_response(StatusCode::OK, &body);
         let mut links =
             LinkCollection::new(format!("{}/repositories/{}/releases", cfg.api_base, id), raw.as_deref());
@@ -215,7 +215,7 @@ pub async fn latest<B: ReleasesBackend>(
         let repo = find_repo(&*b, &id).await?;
         control_access(&*b, &principal, &repo, Action::ReadRefs)?;
         let r = latest_release(&*b, &repo).await?.ok_or_else(ApiError::not_found)?;
-        Ok(ok(&*b, &repo, &r, StatusCode::OK))
+        Ok(ok(&*b, &repo, &r, StatusCode::OK).await)
     })
     .await
 }
@@ -252,7 +252,7 @@ pub async fn by_tag<B: ReleasesBackend>(
             .find(|r| r.tag_name == tag && (include_drafts || !r.draft))
             .ok_or_else(ApiError::not_found)?;
         can_get(&*b, &principal, &repo, &r)?;
-        Ok(ok(&*b, &repo, &r, StatusCode::OK))
+        Ok(ok(&*b, &repo, &r, StatusCode::OK).await)
     })
     .await
 }
@@ -280,7 +280,7 @@ pub async fn get_one<B: ReleasesBackend>(
         let repo = find_repo(&*b, &id).await?;
         let r = find_release(&*b, &repo, &release_id).await?;
         can_get(&*b, &principal, &repo, &r)?;
-        Ok(ok(&*b, &repo, &r, StatusCode::OK))
+        Ok(ok(&*b, &repo, &r, StatusCode::OK).await)
     })
     .await
 }
@@ -300,6 +300,9 @@ pub async fn delete<B: ReleasesBackend>(
         let r = find_release(&*b, &repo, &release_id).await?;
         control_access(&*b, &principal, &repo, Action::WriteRef)?;
         ensure_repo_writable(&repo)?;
+        // `has_many :release_assets, dependent: :destroy`: assets go first,
+        // and a failure keeps the release.
+        b.release_deleting(&repo, &r).await.map_err(|e| internal(StorageError::Other(e)))?;
         b.releases().delete(repo.id, r.id).await.map_err(internal)?;
         Ok(StatusCode::NO_CONTENT.into_response())
     })
@@ -354,7 +357,7 @@ pub async fn create<B: ReleasesBackend>(
                 if data.get("make_latest").and_then(Value::as_str) == Some("legacy") {
                     b.releases().set_latest_id(repo.id, None).await.map_err(internal)?;
                 }
-                Ok(ok(&*b, &repo, &saved, StatusCode::CREATED))
+                Ok(ok(&*b, &repo, &saved, StatusCode::CREATED).await)
             }
             Err(errors) => Ok(validation_failed(&cfg, &errors, DOC_CREATE)),
         }
@@ -390,7 +393,7 @@ pub async fn update<B: ReleasesBackend>(
                 if data.get("make_latest").and_then(Value::as_str) == Some("legacy") {
                     b.releases().set_latest_id(repo.id, None).await.map_err(internal)?;
                 }
-                Ok(ok(&*b, &repo, &saved, StatusCode::OK))
+                Ok(ok(&*b, &repo, &saved, StatusCode::OK).await)
             }
             Err(errors) => Ok(validation_failed(&cfg, &errors, DOC_UPDATE)),
         }

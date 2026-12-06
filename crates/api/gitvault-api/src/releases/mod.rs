@@ -24,6 +24,7 @@ use serde_json::Value;
 
 use gitvault_core::error::StorageError;
 use gitvault_core::ids::RepoId;
+use gitvault_core::ports::RepoInfo;
 use gitvault_git::compare::CompareReader;
 
 use crate::branches::BranchesBackend;
@@ -202,6 +203,27 @@ pub trait ReleasesBackend: BranchesBackend {
     /// crate, so the default is `null`.
     fn author_json(&self, _author_id: u64) -> Value {
         Value::Null
+    }
+
+    /// `release_hash`'s `assets` (`release_asset_hash` of each uploaded
+    /// asset). Release assets are another crate; the default is none.
+    fn assets_json<'a>(
+        &'a self,
+        _repo: &'a RepoInfo,
+        _release: &'a Release,
+    ) -> impl std::future::Future<Output = Vec<Value>> + Send + 'a {
+        std::future::ready(Vec::new())
+    }
+
+    /// Called before a release row is deleted, to delete what depends on it
+    /// (legacy `has_many :release_assets, dependent: :destroy`). An error
+    /// keeps the release and answers 500.
+    fn release_deleting<'a>(
+        &'a self,
+        _repo: &'a RepoInfo,
+        _release: &'a Release,
+    ) -> impl std::future::Future<Output = Result<(), String>> + Send + 'a {
+        std::future::ready(Ok(()))
     }
 
     /// `GitVault.api_upload_prefix`. Defaults to the API base with `api.`
