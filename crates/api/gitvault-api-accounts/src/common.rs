@@ -116,9 +116,20 @@ pub async fn this_user<B: AccountsBackend>(b: &B, login: &str) -> Res<User> {
     user_by_login(b, login).await?.ok_or_else(RError::not_found)
 }
 
-/// `find_org!`: the account row with type `Organization`, then its aggregate.
-pub async fn find_org<B: AccountsBackend>(b: &B, login: &str) -> Res<(User, Organization)> {
-    let account = user_by_login(b, login).await?.ok_or_else(RError::not_found)?;
+/// A numeric path id; `0` (an unknown natural key) and non-numbers are 404.
+pub fn path_id(s: &str) -> Res<u64> {
+    s.parse::<u64>().ok().filter(|&i| i != 0).ok_or_else(RError::not_found)
+}
+
+/// `find_user!` on `:user_id` (the router rewrote `/users/:username`).
+pub async fn find_user<B: AccountsBackend>(b: &B, id: &str) -> Res<User> {
+    user_by_id(b, path_id(id)?).await?.ok_or_else(RError::not_found)
+}
+
+/// `find_org!` on `:organization_id` (the router rewrote `/orgs/:org`): the
+/// account row with type `Organization`, then its aggregate.
+pub async fn find_org<B: AccountsBackend>(b: &B, id: &str) -> Res<(User, Organization)> {
+    let account = user_by_id(b, path_id(id)?).await?.ok_or_else(RError::not_found)?;
     if !account.account_type.is_organization() {
         return Err(RError::not_found());
     }

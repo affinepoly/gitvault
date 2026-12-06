@@ -8,6 +8,8 @@ use http_body_util::BodyExt;
 use serde_json::Value;
 use tower::ServiceExt;
 
+use gitvault_api::rewrite::{self, KeyAccount, NaturalKeys};
+use gitvault_api::ApiConfig;
 use gitvault_api_accounts::memory::MemAccounts;
 use gitvault_api_accounts::{routes, Plan, Profile};
 use gitvault_authz::{OrgRole, Owner, RepoFacts, Visibility};
@@ -130,8 +132,37 @@ pub struct Res {
     pub json: Value,
 }
 
+/// The router's natural-key lookups over the in-memory accounts, so the
+/// tests use the public URLs (`/orgs/acme/teams/ops`) as clients do.
+struct Keys(Arc<MemAccounts>);
+
+impl NaturalKeys for Keys {
+    async fn account(&self, login: &str) -> Option<KeyAccount> {
+        let u = self.0.users.store.find_by_login(login).await.ok()??;
+        Some(KeyAccount { id: u.id.0, is_user: !u.account_type.is_organization() })
+    }
+    async fn organization(&self, login: &str) -> Option<u64> {
+        let u = self.0.users.store.find_by_login(login).await.ok()??;
+        u.account_type.is_organization().then_some(u.id.0)
+    }
+    async fn repository(&self, _owner: &str, _name: &str) -> Option<RepoId> {
+        None
+    }
+    async fn repository_exists(&self, _id: RepoId) -> bool {
+        false
+    }
+    async fn branch_sha(&self, _repo: RepoId, _name: &str) -> Option<String> {
+        None
+    }
+    async fn team_by_slug(&self, org: u64, slug: &str) -> Option<u64> {
+        let teams = self.0.orgs.list_teams(OrgId(org)).await.ok()?;
+        teams.into_iter().find(|t| t.slug.eq_ignore_ascii_case(slug)).map(|t| t.id.0)
+    }
+}
+
 pub async fn call(w: &World, method: Method, uri: &str, token: Option<&str>, body: Option<&str>) -> Res {
-    let app = routes::<MemAccounts>().with_state(w.b.clone());
+    let api = ApiConfig { api_base: API.into(), docs_base: DOCS.into() };
+    let app = rewrite::wrap(routes::<MemAccounts>().with_state(w.b.clone()), Arc::new(Keys(w.b.clone())), api);
     let mut req = Request::builder().method(method).uri(uri);
     if let Some(t) = token {
         req = req.header("authorization", format!("token {t}"));

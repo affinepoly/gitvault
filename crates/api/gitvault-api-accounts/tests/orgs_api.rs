@@ -66,7 +66,7 @@ async fn list_members() {
     assert_eq!(r.json.as_array().unwrap().len(), 1);
     assert_eq!(
         link(&r),
-        format!("<{API}/orgs/acme/members?per_page=1&page=2>; rel=\"next\", <{API}/orgs/acme/members?per_page=1&page=2>; rel=\"last\"")
+        format!("<{API}/organizations/{0}/members?per_page=1&page=2>; rel=\"next\", <{API}/organizations/{0}/members?per_page=1&page=2>; rel=\"last\"", w.acme.id.0)
     );
 
     // public membership is not modelled: outsiders see nobody
@@ -93,7 +93,7 @@ async fn check_membership() {
     assert_eq!(r.json["message"], "User does not exist or is not a member of the organization");
     let r = get(&w, "/orgs/acme/members/octocat", Some("stranger")).await;
     assert_eq!(r.status, StatusCode::FOUND);
-    assert_eq!(r.headers["location"], format!("{API}/orgs/acme/public_members/octocat"));
+    assert_eq!(r.headers["location"], format!("{API}/organizations/{}/public_members/octocat", w.acme.id.0));
     assert_eq!(get(&w, "/orgs/acme/members/ghost", Some("member")).await.status, StatusCode::NOT_FOUND);
 }
 

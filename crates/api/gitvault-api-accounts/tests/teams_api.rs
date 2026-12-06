@@ -109,7 +109,8 @@ async fn list_visibility_and_pagination() {
     assert_eq!(
         link(&r),
         format!(
-            "<{API}/orgs/acme/teams?per_page=1&page=1>; rel=\"prev\", <{API}/orgs/acme/teams?per_page=1&page=3>; rel=\"next\", <{API}/orgs/acme/teams?per_page=1&page=3>; rel=\"last\", <{API}/orgs/acme/teams?per_page=1&page=1>; rel=\"first\""
+            "<{API}/organizations/{0}/teams?per_page=1&page=1>; rel=\"prev\", <{API}/organizations/{0}/teams?per_page=1&page=3>; rel=\"next\", <{API}/organizations/{0}/teams?per_page=1&page=3>; rel=\"last\", <{API}/organizations/{0}/teams?per_page=1&page=1>; rel=\"first\"",
+            w.acme.id.0
         )
     );
 

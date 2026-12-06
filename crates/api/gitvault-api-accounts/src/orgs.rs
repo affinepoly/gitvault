@@ -115,7 +115,7 @@ pub async fn list_members<B: AccountsBackend>(
         }
         let cfg = &b.config().urls;
         let items: Vec<Obj> = users.iter().map(|u| simple_user(cfg, u)).collect();
-        let (page, link) = paginate(&items, &q, format!("{}/orgs/{}/members", cfg.api_base, login), raw.as_deref());
+        let (page, link) = paginate(&items, &q, format!("{}/organizations/{}/members", cfg.api_base, login), raw.as_deref());
         Ok(with_link(json_list(StatusCode::OK, &page), link))
     })
     .await
@@ -140,7 +140,7 @@ pub async fn check_member<B: AccountsBackend>(
         // `get_member`: the user themself or an org member.
         let can_view_private = subject == Some(user.id.0) || is_member(&org, subject);
         if !can_view_private {
-            let url = format!("{}/orgs/{}/public_members/{}", b.config().urls.api_base, login, username);
+            let url = format!("{}/organizations/{}/public_members/{}", b.config().urls.api_base, login, username);
             let mut res = empty(StatusCode::FOUND);
             if let Ok(v) = HeaderValue::from_str(&url) {
                 res.headers_mut().insert(header::LOCATION, v);

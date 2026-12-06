@@ -60,7 +60,7 @@ pub async fn get_by_login<B: AccountsBackend>(
 ) -> Response {
     respond(&*b, async {
         let p = caller(&*b, &auth, &headers)?;
-        let user = this_user(&*b, &login).await?;
+        let user = find_user(&*b, &login).await?;
         let viewer = match p.actor_id() {
             Some(id) => user_by_id(&*b, id).await?,
             None => None,

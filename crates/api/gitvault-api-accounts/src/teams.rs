@@ -94,8 +94,10 @@ impl Ctx {
     fn live(&self) -> impl Iterator<Item = &Team> {
         self.teams.iter().filter(|t| !t.deleted)
     }
-    fn by_slug(&self, slug: &str) -> Res<Team> {
-        self.live().find(|t| t.slug == slug).cloned().ok_or_else(RError::not_found)
+    /// `find_team!` on `:team_id` (the router rewrote `/orgs/:org/teams/:slug`).
+    fn by_id(&self, id: &str) -> Res<Team> {
+        let id = path_id(id)?;
+        self.live().find(|t| t.id.0 == id).cloned().ok_or_else(RError::not_found)
     }
     fn parent_of(&self, t: &Team) -> Option<&Team> {
         t.parent.and_then(|p| self.teams.iter().find(|x| x.id == p))
@@ -151,7 +153,7 @@ pub async fn list<B: AccountsBackend>(
         let mut teams: Vec<&Team> = c.live().filter(|t| c.visible(t)).collect();
         teams.sort_by(|a, b| a.slug.cmp(&b.slug));
         let items: Vec<Obj> = teams.iter().map(|t| body(&*b, &c, t, false)).collect();
-        let url = format!("{}/orgs/{}/teams", b.config().urls.api_base, login);
+        let url = format!("{}/organizations/{}/teams", b.config().urls.api_base, login);
         let (page, link) = paginate(&items, &q, url, raw.as_deref());
         Ok(with_link(json_list(StatusCode::OK, &page), link))
     })
@@ -167,7 +169,7 @@ pub async fn get<B: AccountsBackend>(
 ) -> Response {
     respond(&*b, async {
         let c = ctx(&*b, &auth, &headers, &login).await?;
-        let team = c.by_slug(&slug)?;
+        let team = c.by_id(&slug)?;
         if !c.visible(&team) {
             return Err(deny(&c.p, false, credential_message(&c.p)));
         }
@@ -290,7 +292,7 @@ pub async fn update<B: AccountsBackend>(
 ) -> Response {
     respond(&*b, async {
         let mut c = ctx(&*b, &auth, &headers, &login).await?;
-        let mut team = c.by_slug(&slug)?;
+        let mut team = c.by_id(&slug)?;
         require_team_admin(&c)?;
         let data = parse_object(&raw_body)?;
         if data.contains_key("parent_team_id") {
@@ -345,7 +347,7 @@ pub async fn delete<B: AccountsBackend>(
     respond(&*b, async {
         parse_body(&raw_body)?;
         let c = ctx(&*b, &auth, &headers, &login).await?;
-        let mut team = c.by_slug(&slug)?;
+        let mut team = c.by_id(&slug)?;
         require_team_admin(&c)?;
         team.deleted = true;
         b.orgs().update_team(team).await.map_err(|e| match e {
@@ -371,7 +373,7 @@ pub async fn children<B: AccountsBackend>(
 ) -> Response {
     respond(&*b, async {
         let c = ctx(&*b, &auth, &headers, &login).await?;
-        let team = c.by_slug(&slug)?;
+        let team = c.by_id(&slug)?;
         refuse_credential(&c.p)?;
         if !c.visible(&team) {
             return Err(deny(&c.p, true, Some(FORBID)));
@@ -379,7 +381,7 @@ pub async fn children<B: AccountsBackend>(
         let mut kids: Vec<&Team> = c.live().filter(|t| t.parent == Some(team.id)).collect();
         kids.sort_by_key(|t| t.id);
         let items: Vec<Obj> = kids.iter().map(|t| body(&*b, &c, t, false)).collect();
-        let url = format!("{}/orgs/{}/teams/{}/teams", b.config().urls.api_base, login, slug);
+        let url = format!("{}/organizations/{}/team/{}/teams", b.config().urls.api_base, login, slug);
         let (page, link) = paginate(&items, &q, url, raw.as_deref());
         Ok(with_link(json_list(StatusCode::OK, &page), link))
     })
@@ -398,7 +400,7 @@ pub async fn check_repo<B: AccountsBackend>(
 ) -> Response {
     respond(&*b, async {
         let c = ctx(&*b, &auth, &headers, &login).await?;
-        let team = c.by_slug(&slug)?;
+        let team = c.by_id(&slug)?;
         let repo = parse_repo_id(&id)?;
         // `team_repo_reader`: the caller sees the team and can read the repository.
         let readable = b.authz().decide(&c.p, Action::ReadRefs, repo) == Decision::Allow;

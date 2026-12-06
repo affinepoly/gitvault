@@ -6,13 +6,12 @@
 //! `organization_outside_collaborators.rb`, `organization_teams.rb`,
 //! `organization_team_repositories.rb`, `repository_collaborators.rb`.
 //!
-//! Paths follow the public, login-based form already used by
-//! `gitvault_api::repos` (`/users/{user}`, `/orgs/{org}`); the legacy
-//! internal routes are `/user/:user_id` and `/organizations/:organization_id`
-//! and the edge rewrites one to the other (`lib/api_routes/ast_endpoint.rb:129,142`).
-//! Teams are addressed by slug (`/orgs/{org}/teams/{team_slug}`), as the
-//! public API does. Repository collaborators use `/repositories/{id}` like
-//! every other repository module.
+//! Paths are the legacy internal routes (`/user/:user_id`,
+//! `/organizations/:organization_id`, `/organizations/:org_id/team/:team_id`,
+//! `/repositories/:repository_id`); handlers take ids. Public URLs
+//! (`/users/{user}`, `/orgs/{org}`, `/orgs/{org}/teams/{team_slug}`) reach
+//! them through `gitvault_api::rewrite`, as legacy `GitVault::Routers::Api`
+//! rewrites them. Member and collaborator usernames stay logins, as in legacy.
 //!
 //! Authorization:
 //! - identity comes from the shared `Principal` (`shared::request::principal`);
@@ -94,7 +93,7 @@ pub fn routes<B: AccountsBackend>() -> Router<Arc<B>> {
         // users/get-authenticated (users.rb:19)
         .route("/user", get(users::get_authenticated::<B>))
         // users/get-by-username (users.rb:230)
-        .route("/users/{user}", get(users::get_by_login::<B>))
+        .route("/user/{user_id}", get(users::get_by_login::<B>))
         // users/list-emails, users/add-email, users/delete-email (user_emails.rb:8, 53, 110)
         .route(
             "/user/emails",
@@ -103,38 +102,38 @@ pub fn routes<B: AccountsBackend>() -> Router<Arc<B>> {
         // users/set-primary-email-visibility (user_emails.rb:158)
         .route("/user/email/visibility", patch(emails::visibility::<B>))
         // orgs/get (organizations.rb:182)
-        .route("/orgs/{org}", get(orgs::get::<B>))
+        .route("/organizations/{organization_id}", get(orgs::get::<B>))
         // orgs/list-members (organization_members.rb:10)
-        .route("/orgs/{org}/members", get(orgs::list_members::<B>))
+        .route("/organizations/{organization_id}/members", get(orgs::list_members::<B>))
         // orgs/check-membership-for-user, orgs/remove-member (organization_members.rb:71, 179)
         .route(
-            "/orgs/{org}/members/{user}",
+            "/organizations/{organization_id}/members/{username}",
             get(orgs::check_member::<B>).delete(orgs::remove_member::<B>),
         )
         // orgs/get-membership-for-user, set, remove (organization_members.rb:394, 239, 413)
         .route(
-            "/orgs/{org}/memberships/{user}",
+            "/organizations/{organization_id}/memberships/{username}",
             get(orgs::get_membership::<B>)
                 .put(orgs::set_membership::<B>)
                 .delete(orgs::remove_membership::<B>),
         )
         // orgs/convert-member-to-outside-collaborator, orgs/remove-outside-collaborator (:29, :85)
         .route(
-            "/orgs/{org}/outside_collaborators/{user}",
+            "/organizations/{organization_id}/outside_collaborators/{username}",
             put(orgs::convert_outside::<B>).delete(orgs::remove_outside::<B>),
         )
         // teams/list, teams/create (organization_teams.rb:28, 103)
-        .route("/orgs/{org}/teams", get(teams::list::<B>).post(teams::create::<B>))
+        .route("/organizations/{organization_id}/teams", get(teams::list::<B>).post(teams::create::<B>))
         // teams/get-by-name, teams/update-in-org, teams/delete-in-org (:256, :273, :413)
         .route(
-            "/orgs/{org}/teams/{team_slug}",
+            "/organizations/{organization_id}/team/{team_id}",
             get(teams::get::<B>).patch(teams::update::<B>).delete(teams::delete::<B>),
         )
         // teams/list-child-in-org (organization_teams.rb:469)
-        .route("/orgs/{org}/teams/{team_slug}/teams", get(teams::children::<B>))
+        .route("/organizations/{organization_id}/team/{team_id}/teams", get(teams::children::<B>))
         // teams/check-permissions-for-repo-in-org (organization_team_repositories.rb:91)
         .route(
-            "/orgs/{org}/teams/{team_slug}/repositories/{id}",
+            "/organizations/{organization_id}/team/{team_id}/repositories/{id}",
             get(teams::check_repo::<B>),
         )
         // repos/check-collaborator (repository_collaborators.rb:112)
