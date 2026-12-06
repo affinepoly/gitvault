@@ -20,7 +20,13 @@ Status: **done**, **next** (backend exists, UI not built), **needs backend**,
 | Accounts | Home dashboard: Top repositories, pull request and issue lists, feed, explore | done | legacy-import (dashboard-repositories, dashboard-lists); feed new (legacy look) | `/user/repos`, `/search/issues`, `/users/{u}/received_events`, `/search/repositories` |
 | Accounts | User profile: vcard, popular repositories, activity, repositories, stars, followers, following | done | new (legacy look), repos-list, profile-reference | `/users/{u}` and below; Follow / Edit profile are stubs |
 | Accounts | Organisation: header, overview, repositories with type sidebar, people, teams | done | new (legacy look), org-repos-list | `/orgs/{o}` and below; team pages next |
-| Repo | Create repository, edit settings | next | - | `POST /user/repos`, `PATCH /repositories/{id}` (writes not safe to expose yet) |
+| Repo | Create repository | next | - | `POST /user/repos` |
+| Settings | Repository settings frame and navigation (`#/{o}/{r}/settings/...`) | done | new (legacy look, `navigation/_edit_repository.html.erb`) | Copilot, Codespaces, Models omitted |
+| Settings | General: rename, template, default branch, features, merge settings, sign-off, danger zone (visibility, transfer, archive, delete dialogs) | done | new (legacy look, `edit_repositories/pages/options.html.erb`) | `PATCH`/`DELETE /repos/{o}/{r}` (served), `POST .../transfer`, `POST .../branches/{b}/rename` |
+| Settings | Collaborators and teams, email notifications | done | new (legacy look, `managed_access.html.erb`, `notifications.html.erb`) | `collaborators`, `invitations`, `teams`, `notifications/email` (mocked until mounted) |
+| Settings | Rulesets list and editor, branch protection rules, tag protection | done | legacy-import (repos-rules, bypass-actors, repos-rules-types) | `rulesets`, `branches/{b}/protection` (mocked until mounted) |
+| Settings | Webhooks (form, recent deliveries, redeliver), deploy keys, autolink references | done | new (legacy look, `views/hooks`, `hook_deliveries`, `deploy_keys`, `key_links`) | `hooks`, `keys`, `autolinks` (mocked until mounted) |
+| Settings | Actions secrets and variables, environments, Pages | done | legacy-import (actions-secrets-variables-list, encryption sealed box) | `actions/secrets` (sealed box), `actions/variables`, `environments`, `pages` (mocked until mounted) |
 | Code | Ref selector (branches/tags, filter), tree browsing, breadcrumbs, latest commit, per-file last commit | done | legacy-import (ref-selector, repos-breadcrumb, LatestCommit, directory) | `git/trees`, `commits?path=` |
 | Code | Blob view: Preview/Code, line numbers, lines/loc/size, copy, download (Raw, Blame, edit are stubs) | done | legacy-import (BlobViewContent) | `git/blobs/{sha}` |
 | Code | Browse by tag or commit SHA | done | new | longest known ref wins in the URL |
@@ -40,7 +46,7 @@ Status: **done**, **next** (backend exists, UI not built), **needs backend**,
 | Releases | Create / edit release, assets | needs backend | - | writes unsafe; asset storage missing |
 | Collaboration | Issues, pull requests, reviews, timeline | needs backend | - | domain crates without API |
 | Collaboration | Notifications inbox: filters, group by repository/date, mark read/done, unsubscribe, watch menu | done | new (legacy list-item CSS), notifications-subscriptions-menu | `/notifications` and thread / repo subscription endpoints (mocked until mounted); Saved needs backend |
-| Collaboration | Webhooks, checks UI | needs backend | - | in-memory stores only |
+| Collaboration | Checks UI | needs backend | - | in-memory stores only |
 | Search | Repository, issue, pull request and user search with type counts, sort, qualifier dropdowns | done | legacy-import (blackbird-search results, search-dropdown) | `/search/{repositories,issues,users}` (mocked until mounted) |
 | Search | Code search | needs backend | - | stub page |
 | Platform | Design system: @primer/react, @primer/primitives (light/dark), @primer/css in the lowest layer | done | legacy-import (same packages as legacy) | other themes next |
