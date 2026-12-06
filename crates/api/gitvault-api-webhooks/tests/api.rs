@@ -10,7 +10,8 @@ use tower::ServiceExt;
 use gitvault_api::{ApiConfig, Deps};
 use gitvault_api_webhooks::memory::{Dispatched, MemWebhooks};
 use gitvault_api_webhooks::{routes, Delivery, DeliveryError};
-use gitvault_core::auth::{Action, CredentialGrant, CredentialKind, Principal, RepoFacts};
+use gitvault_core::auth::account::AccountLevel;
+use gitvault_core::auth::{AccountFacts, AccountScope, Action, CredentialGrant, CredentialKind, Grant, Principal, RepoFacts};
 use gitvault_core::ids::RepoId;
 use gitvault_core::memory::{MemDb, MemDirectory, MemGrants, MemHooks, MemProtections, MemReconcile, MemRefs, MemTokens};
 use gitvault_core::ports::RepoInfo;
@@ -201,7 +202,8 @@ async fn access_control() {
         (Some("pat"), "/repositories/1/hooks/1", StatusCode::FORBIDDEN),
         (Some("reader"), "/organizations/100/hooks", StatusCode::NOT_FOUND),
         (Some("admin"), "/organizations/101/hooks", StatusCode::NOT_FOUND),
-        (Some("pat"), "/organizations/100/hooks", StatusCode::FORBIDDEN),
+        // A credential that does not disclose the organization: 404.
+        (Some("pat"), "/organizations/100/hooks", StatusCode::NOT_FOUND),
     ] {
         let (s, _, body) = call(&app, "GET", path, token, None).await;
         assert_eq!(s, want, "{token:?} {path}: {body}");
@@ -433,4 +435,70 @@ async fn org_hooks() {
     assert_eq!(s, StatusCode::NO_CONTENT);
     let (s, _, _) = call(&app, "GET", "/organizations/100/hooks/1/config", Some("admin"), None).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+/// An installation on organization `org` with `organization_hooks` at
+/// `level` (`None`: no hook permission).
+#[derive(Debug)]
+struct OrgInstallation {
+    org: u64,
+    level: Option<AccountLevel>,
+}
+impl CredentialGrant for OrgInstallation {
+    fn kind(&self) -> CredentialKind {
+        CredentialKind::App
+    }
+    fn permits(&self, _: Action, _: &RepoFacts) -> bool {
+        false
+    }
+    fn permits_account(&self, scope: &AccountScope, account: &AccountFacts) -> bool {
+        let rank = |l: AccountLevel| match l {
+            AccountLevel::Read => 0,
+            AccountLevel::Write => 1,
+            AccountLevel::Admin => 2,
+        };
+        let Some(have) = self.level else { return false };
+        account.id == self.org
+            && matches!(scope.permission, Some(("organization_hooks", need)) if rank(have) >= rank(need))
+    }
+    fn discloses_account(&self, account: &AccountFacts) -> bool {
+        account.id == self.org
+    }
+}
+
+/// `organization_hooks` for installations: read passes the reads but
+/// `hooks.editable_by` hides every hook from it; write sees and changes
+/// them; no permission is a 403 with the app message; another
+/// organization's installation is a 404.
+#[tokio::test]
+async fn org_hooks_for_installations() {
+    let (b, app) = setup().await;
+    let install = |id: u64, org: u64, level: Option<AccountLevel>| Principal::Installation {
+        installation_id: id,
+        bot_id: 900 + id,
+        grant: Grant::new(OrgInstallation { org, level }),
+    };
+    b.api.authn.insert_principal("i-read", install(1, 100, Some(AccountLevel::Read)));
+    b.api.authn.insert_principal("i-write", install(2, 100, Some(AccountLevel::Write)));
+    b.api.authn.insert_principal("i-none", install(3, 100, None));
+    b.api.authn.insert_principal("i-other", install(4, 555, Some(AccountLevel::Write)));
+    let hook = json!({"name": "web", "config": {"url": "https://e.com"}});
+    let (s, _, body) = call(&app, "POST", "/organizations/100/hooks", Some("i-write"), Some(hook.clone())).await;
+    assert_eq!(s, StatusCode::CREATED, "{body}");
+
+    let (s, _, body) = call(&app, "GET", "/organizations/100/hooks", Some("i-write"), None).await;
+    assert_eq!((s, j(&body).as_array().unwrap().len()), (StatusCode::OK, 1));
+    let (s, _, body) = call(&app, "GET", "/organizations/100/hooks", Some("i-read"), None).await;
+    assert_eq!((s, j(&body)), (StatusCode::OK, json!([])));
+    let (s, _, _) = call(&app, "GET", "/organizations/100/hooks/1", Some("i-read"), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let forbidden = json!("Resource not accessible by integration");
+    let (s, _, body) = call(&app, "POST", "/organizations/100/hooks", Some("i-read"), Some(hook)).await;
+    assert_eq!((s, j(&body)["message"].clone()), (StatusCode::FORBIDDEN, forbidden.clone()));
+    let (s, _, body) = call(&app, "GET", "/organizations/100/hooks", Some("i-none"), None).await;
+    assert_eq!((s, j(&body)["message"].clone()), (StatusCode::FORBIDDEN, forbidden));
+    let (s, _, _) = call(&app, "GET", "/organizations/100/hooks", Some("i-other"), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _, _) = call(&app, "DELETE", "/organizations/100/hooks/1", Some("i-write"), None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
 }

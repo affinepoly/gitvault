@@ -15,7 +15,7 @@ use gitvault_api::platform::pagination::{LinkCollection, Paginator, DEFAULT_PER_
 use gitvault_api::response::json_response;
 use gitvault_api::shared::request::{allowed, find_repo, principal, Authed};
 use gitvault_api::Backend;
-use gitvault_core::auth::{Action, Credential, Principal};
+use gitvault_core::auth::{account, AccountFacts, Action, Credential, Principal};
 use gitvault_core::error::StorageError;
 use gitvault_core::ports::RepoInfo;
 use gitvault_orgs::{MemberRole, OrgError, OrgId, OrgStore, Organization, UserId};
@@ -51,14 +51,16 @@ fn ok(body: &impl serde::Serialize) -> Response {
 
 enum Scope {
     Repo(RepoInfo),
-    Org(Organization),
+    /// `editable`: `hooks.editable_by(current_user)` (O:296) keeps the hooks;
+    /// otherwise the scope shows none.
+    Org { org: Organization, editable: bool },
 }
 
 impl Scope {
     fn target(&self) -> HookTarget {
         match self {
             Scope::Repo(r) => HookTarget { kind: TargetKind::Repository, id: r.id.get() },
-            Scope::Org(o) => HookTarget { kind: TargetKind::Organization, id: o.id.0 },
+            Scope::Org { org: o, .. } => HookTarget { kind: TargetKind::Organization, id: o.id.0 },
         }
     }
 
@@ -66,7 +68,7 @@ impl Scope {
     fn path(&self) -> String {
         match self {
             Scope::Repo(r) => format!("/repositories/{}/hooks", r.id.get()),
-            Scope::Org(o) => format!("/organizations/{}/hooks", o.id.0),
+            Scope::Org { org: o, .. } => format!("/organizations/{}/hooks", o.id.0),
         }
     }
 
@@ -74,12 +76,17 @@ impl Scope {
         let fwd = &b.settings().webhook_forwarder_url;
         match self {
             Scope::Repo(r) => serial::repo_hook_hash(b.api().config(), fwd, r, h),
-            Scope::Org(o) => serial::org_hook_hash(b.api().config(), fwd, &o.login, h),
+            Scope::Org { org: o, .. } => serial::org_hook_hash(b.api().config(), fwd, &o.login, h),
         }
     }
 
     fn is_repo(&self) -> bool {
         matches!(self, Scope::Repo(_))
+    }
+
+    /// Whether the scope shows its hooks at all (see [`Scope::Org`]).
+    fn shows_hooks(&self) -> bool {
+        !matches!(self, Scope::Org { editable: false, .. })
     }
 }
 
@@ -95,14 +102,43 @@ fn credential_denied(p: &Principal, user_allowed: impl Fn(u64) -> bool) -> Fail 
     }
 }
 
-/// `find_repo!` then `control_access :*_repo_hook` (R:10,27,...). Every
-/// repository hook ability needs admin on the repository; anything less is
-/// a 404. `integrations: false` is the deprecated test route (R:52).
+/// The repository hook abilities (`hooks_access.rb`). Each allows
+/// `repo_admin` (`roles.rb:833`: `oauth_allows_access?`, so a classic `repo`
+/// token, or `public_repo` on a public repository, and admin on the
+/// repository) or the ability's hook role: `repo_hook_reader`
+/// (`read:repo_hook`), `repo_hook_writer` (`write:repo_hook`) or
+/// `repo_hook_admin` (`admin:repo_hook`), `roles.rb:1028-1052`, which are
+/// `Action::ReadRepoHooks` / `WriteRepoHooks` / `AdminRepoHooks`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RepoAbility {
+    /// `list_repo_hooks`, `read_repo_hook`, `test_repo_hook`.
+    Read,
+    /// `create_repo_hook`, `update_repo_hook`.
+    Write,
+    /// `delete_repo_hook`.
+    Delete,
+}
+
+impl RepoAbility {
+    fn hook_action(self) -> Action {
+        match self {
+            RepoAbility::Read => Action::ReadRepoHooks,
+            RepoAbility::Write => Action::WriteRepoHooks,
+            RepoAbility::Delete => Action::AdminRepoHooks,
+        }
+    }
+}
+
+/// `find_repo!` then `control_access :*_repo_hook` (R:10,25,...): the
+/// `repo_admin` role or the ability's hook role. Anything less is a 404, or
+/// a 403 with the credential's message when only the credential is short.
+/// `integrations: false` is the deprecated test route (R:55).
 async fn repo_scope<B: WebhooksBackend>(
     b: &B,
     authed: &Authed,
     headers: &HeaderMap,
     id: &str,
+    ability: RepoAbility,
     integrations: bool,
 ) -> R<Scope> {
     let api = b.api();
@@ -113,18 +149,26 @@ async fn repo_scope<B: WebhooksBackend>(
             return Err(Fail::new(403, grant.0.kind().forbidden_message()));
         }
     }
-    if allowed(api, &p, Action::ReadRefs, repo.id) && allowed(api, &p, Action::AdminRepo, repo.id) {
+    let passes = |who: &Principal| {
+        let repo_admin = allowed(api, who, Action::ReadRefs, repo.id) && allowed(api, who, Action::AdminRepo, repo.id);
+        repo_admin || allowed(api, who, ability.hook_action(), repo.id)
+    };
+    if passes(&p) {
         return Ok(Scope::Repo(repo));
     }
-    Err(credential_denied(&p, |uid| {
-        let user = Principal::actor(uid);
-        allowed(api, &user, Action::ReadRefs, repo.id) && allowed(api, &user, Action::AdminRepo, repo.id)
-    }))
+    Err(credential_denied(&p, |uid| passes(&Principal::actor(uid))))
 }
 
-/// `find_org!` then `control_access :*_org_hook` (O:9,...) and
-/// `hooks.editable_by(current_user)` (O:273): organization owners only.
-async fn org_scope<B: WebhooksBackend>(b: &B, authed: &Authed, headers: &HeaderMap, id: &str) -> R<Scope> {
+/// `find_org!` then `control_access :*_org_hook` (O:10,...):
+/// `org_hook_reader` for the reads (`list_org_hooks`, `read_org_hook`),
+/// `org_hook_writer` for the rest (`roles.rb:1054-1068`, scope
+/// `admin:org_hook`; `organization_hooks: read` / `write` for fine-grained
+/// tokens and installations). People need to own the organization
+/// (`can_read/write_org_webhooks?`; custom organization roles are not
+/// modelled). Then `hooks.editable_by(current_user)` (O:296): an owner's
+/// hooks are editable; an installation's only with `organization_hooks:
+/// write`, so a read-only installation sees none.
+async fn org_scope<B: WebhooksBackend>(b: &B, authed: &Authed, headers: &HeaderMap, id: &str, write: bool) -> R<Scope> {
     let p = principal(authed, b.api().authn(), headers)?;
     let org_id = body::int_id(id).ok_or_else(Fail::not_found)?;
     let org = match b.orgs().get_org(OrgId(org_id)).await {
@@ -132,10 +176,17 @@ async fn org_scope<B: WebhooksBackend>(b: &B, authed: &Authed, headers: &HeaderM
         Err(OrgError::OrgNotFound(_)) => return Err(Fail::not_found()),
         Err(_) => return Err(Fail::status(500)),
     };
-    let owner = |uid: u64| org.member_role(UserId(uid)) == Some(MemberRole::Owner);
-    match &p {
-        Principal::Actor { id, credential: Credential::Full } if owner(*id) => Ok(Scope::Org(org)),
-        _ => Err(credential_denied(&p, owner)),
+    let facts = AccountFacts { id: org.id.0, is_org: true };
+    let scope = if write { &account::WRITE_ORG_HOOKS } else { &account::READ_ORG_HOOKS };
+    let editable = match &p {
+        Principal::Actor { id, .. } if org.member_role(UserId(*id)) == Some(MemberRole::Owner) => true,
+        Principal::Installation { .. } => p.has_account_scope(&account::WRITE_ORG_HOOKS, &facts),
+        _ => return Err(Fail::not_found()),
+    };
+    match p.account_credential(scope, &facts) {
+        Ok(()) => Ok(Scope::Org { org, editable }),
+        Err(Some(message)) => Err(Fail::new(403, message)),
+        Err(None) => Err(Fail::not_found()),
     }
 }
 
@@ -143,6 +194,9 @@ async fn org_scope<B: WebhooksBackend>(b: &B, authed: &Authed, headers: &HeaderM
 /// on a repository) and `find_hook!` (O:276). A missing hook is a 404.
 async fn find_hook<B: WebhooksBackend>(b: &B, scope: &Scope, hook_id: &str) -> R<StoredHook> {
     let id = body::int_id(hook_id).ok_or_else(Fail::not_found)?;
+    if !scope.shows_hooks() {
+        return Err(Fail::not_found());
+    }
     let h = b.hooks().get(scope.target(), id).await.map_err(storage)?.ok_or_else(Fail::not_found)?;
     if scope.is_repo() && !is_repo_listed(&h.hook) {
         return Err(Fail::not_found());
@@ -235,6 +289,9 @@ async fn save<B: WebhooksBackend>(b: &B, scope: &Scope, mut h: StoredHook, befor
 /// R:9-21, O:8-16.
 async fn list<B: WebhooksBackend>(b: &B, scope: Scope, raw: Option<String>) -> R {
     let mut hooks = b.hooks().list(scope.target()).await.map_err(storage)?;
+    if !scope.shows_hooks() {
+        hooks.clear();
+    }
     if scope.is_repo() {
         hooks.retain(|h| is_repo_listed(&h.hook));
     }
@@ -542,37 +599,37 @@ type P2 = Path<(String, String)>;
 type P3 = Path<(String, String, String)>;
 
 pub async fn repo_list<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path(id): P1, RawQuery(q): RawQuery) -> Response {
-    run(&*b, async { list(&*b, repo_scope(&*b, &a, &h, &id, true).await?, q).await }).await
+    run(&*b, async { list(&*b, repo_scope(&*b, &a, &h, &id, RepoAbility::Read, true).await?, q).await }).await
 }
 pub async fn repo_create<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path(id): P1, raw: Bytes) -> Response {
-    run(&*b, async { create(&*b, repo_scope(&*b, &a, &h, &id, true).await?, &raw).await }).await
+    run(&*b, async { create(&*b, repo_scope(&*b, &a, &h, &id, RepoAbility::Write, true).await?, &raw).await }).await
 }
 pub async fn repo_get<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path((id, hid)): P2) -> Response {
-    run(&*b, async { show(&*b, repo_scope(&*b, &a, &h, &id, true).await?, &hid).await }).await
+    run(&*b, async { show(&*b, repo_scope(&*b, &a, &h, &id, RepoAbility::Read, true).await?, &hid).await }).await
 }
 pub async fn repo_update<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path((id, hid)): P2, raw: Bytes) -> Response {
-    run(&*b, async { update(&*b, repo_scope(&*b, &a, &h, &id, true).await?, &hid, &raw).await }).await
+    run(&*b, async { update(&*b, repo_scope(&*b, &a, &h, &id, RepoAbility::Write, true).await?, &hid, &raw).await }).await
 }
 pub async fn repo_delete<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path((id, hid)): P2, raw: Bytes) -> Response {
-    run(&*b, async { delete(&*b, repo_scope(&*b, &a, &h, &id, true).await?, &hid, &raw).await }).await
+    run(&*b, async { delete(&*b, repo_scope(&*b, &a, &h, &id, RepoAbility::Delete, true).await?, &hid, &raw).await }).await
 }
 pub async fn repo_config_get<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path((id, hid)): P2) -> Response {
-    run(&*b, async { config_show(&*b, repo_scope(&*b, &a, &h, &id, true).await?, &hid).await }).await
+    run(&*b, async { config_show(&*b, repo_scope(&*b, &a, &h, &id, RepoAbility::Read, true).await?, &hid).await }).await
 }
 pub async fn repo_config_update<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path((id, hid)): P2, raw: Bytes) -> Response {
-    run(&*b, async { config_update(&*b, repo_scope(&*b, &a, &h, &id, true).await?, &hid, &raw).await }).await
+    run(&*b, async { config_update(&*b, repo_scope(&*b, &a, &h, &id, RepoAbility::Write, true).await?, &hid, &raw).await }).await
 }
 pub async fn repo_config_replace<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path((id, hid)): P2, raw: Bytes) -> Response {
-    run(&*b, async { config_replace(&*b, repo_scope(&*b, &a, &h, &id, true).await?, &hid, &raw).await }).await
+    run(&*b, async { config_replace(&*b, repo_scope(&*b, &a, &h, &id, RepoAbility::Write, true).await?, &hid, &raw).await }).await
 }
 pub async fn repo_test_deprecated<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path((id, hid)): P2) -> Response {
-    run(&*b, async { test(&*b, repo_scope(&*b, &a, &h, &id, false).await?, &hid).await }).await
+    run(&*b, async { test(&*b, repo_scope(&*b, &a, &h, &id, RepoAbility::Read, false).await?, &hid).await }).await
 }
 /// R:66 validates the body before access control.
 pub async fn repo_test<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path((id, hid)): P2, raw: Bytes) -> Response {
     run(&*b, async {
         empty_schema(&raw)?;
-        test(&*b, repo_scope(&*b, &a, &h, &id, true).await?, &hid).await
+        test(&*b, repo_scope(&*b, &a, &h, &id, RepoAbility::Read, true).await?, &hid).await
     })
     .await
 }
@@ -580,66 +637,66 @@ pub async fn repo_test<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: Header
 pub async fn repo_ping<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path((id, hid)): P2, raw: Bytes) -> Response {
     run(&*b, async {
         empty_schema(&raw)?;
-        ping(&*b, repo_scope(&*b, &a, &h, &id, true).await?, &hid).await
+        ping(&*b, repo_scope(&*b, &a, &h, &id, RepoAbility::Read, true).await?, &hid).await
     })
     .await
 }
 pub async fn repo_deliveries<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path((id, hid)): P2, RawQuery(q): RawQuery) -> Response {
-    run(&*b, async { deliveries(&*b, repo_scope(&*b, &a, &h, &id, true).await?, &hid, q).await }).await
+    run(&*b, async { deliveries(&*b, repo_scope(&*b, &a, &h, &id, RepoAbility::Read, true).await?, &hid, q).await }).await
 }
 /// R:318 checks the query after access control and before the hook lookup.
 pub async fn repo_delivery<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path((id, hid, did)): P3, RawQuery(q): RawQuery) -> Response {
     run(&*b, async {
-        let scope = repo_scope(&*b, &a, &h, &id, true).await?;
+        let scope = repo_scope(&*b, &a, &h, &id, RepoAbility::Read, true).await?;
         body::check_delivery_query(&body::query_pairs(q.as_deref()))?;
         delivery(&*b, scope, &hid, &did).await
     })
     .await
 }
 pub async fn repo_redeliver<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path((id, hid, did)): P3, raw: Bytes) -> Response {
-    run(&*b, async { redeliver(&*b, repo_scope(&*b, &a, &h, &id, true).await?, &hid, &did, &raw).await }).await
+    run(&*b, async { redeliver(&*b, repo_scope(&*b, &a, &h, &id, RepoAbility::Write, true).await?, &hid, &did, &raw).await }).await
 }
 
 pub async fn org_list<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path(id): P1, RawQuery(q): RawQuery) -> Response {
-    run(&*b, async { list(&*b, org_scope(&*b, &a, &h, &id).await?, q).await }).await
+    run(&*b, async { list(&*b, org_scope(&*b, &a, &h, &id, false).await?, q).await }).await
 }
 pub async fn org_create<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path(id): P1, raw: Bytes) -> Response {
-    run(&*b, async { create(&*b, org_scope(&*b, &a, &h, &id).await?, &raw).await }).await
+    run(&*b, async { create(&*b, org_scope(&*b, &a, &h, &id, true).await?, &raw).await }).await
 }
 pub async fn org_get<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path((id, hid)): P2) -> Response {
-    run(&*b, async { show(&*b, org_scope(&*b, &a, &h, &id).await?, &hid).await }).await
+    run(&*b, async { show(&*b, org_scope(&*b, &a, &h, &id, false).await?, &hid).await }).await
 }
 pub async fn org_update<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path((id, hid)): P2, raw: Bytes) -> Response {
-    run(&*b, async { update(&*b, org_scope(&*b, &a, &h, &id).await?, &hid, &raw).await }).await
+    run(&*b, async { update(&*b, org_scope(&*b, &a, &h, &id, true).await?, &hid, &raw).await }).await
 }
 pub async fn org_delete<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path((id, hid)): P2, raw: Bytes) -> Response {
-    run(&*b, async { delete(&*b, org_scope(&*b, &a, &h, &id).await?, &hid, &raw).await }).await
+    run(&*b, async { delete(&*b, org_scope(&*b, &a, &h, &id, true).await?, &hid, &raw).await }).await
 }
 pub async fn org_config_get<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path((id, hid)): P2) -> Response {
-    run(&*b, async { config_show(&*b, org_scope(&*b, &a, &h, &id).await?, &hid).await }).await
+    run(&*b, async { config_show(&*b, org_scope(&*b, &a, &h, &id, false).await?, &hid).await }).await
 }
 pub async fn org_config_update<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path((id, hid)): P2, raw: Bytes) -> Response {
-    run(&*b, async { config_update(&*b, org_scope(&*b, &a, &h, &id).await?, &hid, &raw).await }).await
+    run(&*b, async { config_update(&*b, org_scope(&*b, &a, &h, &id, true).await?, &hid, &raw).await }).await
 }
 /// O:30 validates the body before access control.
 pub async fn org_ping<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path((id, hid)): P2, raw: Bytes) -> Response {
     run(&*b, async {
         empty_schema(&raw)?;
-        ping(&*b, org_scope(&*b, &a, &h, &id).await?, &hid).await
+        ping(&*b, org_scope(&*b, &a, &h, &id, true).await?, &hid).await
     })
     .await
 }
 pub async fn org_deliveries<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path((id, hid)): P2, RawQuery(q): RawQuery) -> Response {
-    run(&*b, async { deliveries(&*b, org_scope(&*b, &a, &h, &id).await?, &hid, q).await }).await
+    run(&*b, async { deliveries(&*b, org_scope(&*b, &a, &h, &id, false).await?, &hid, q).await }).await
 }
 /// O:216 checks the query before anything else.
 pub async fn org_delivery<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path((id, hid, did)): P3, RawQuery(q): RawQuery) -> Response {
     run(&*b, async {
         body::check_delivery_query(&body::query_pairs(q.as_deref()))?;
-        delivery(&*b, org_scope(&*b, &a, &h, &id).await?, &hid, &did).await
+        delivery(&*b, org_scope(&*b, &a, &h, &id, false).await?, &hid, &did).await
     })
     .await
 }
 pub async fn org_redeliver<B: WebhooksBackend>(State(b): St<B>, a: Authed, h: HeaderMap, Path((id, hid, did)): P3, raw: Bytes) -> Response {
-    run(&*b, async { redeliver(&*b, org_scope(&*b, &a, &h, &id).await?, &hid, &did, &raw).await }).await
+    run(&*b, async { redeliver(&*b, org_scope(&*b, &a, &h, &id, true).await?, &hid, &did, &raw).await }).await
 }
