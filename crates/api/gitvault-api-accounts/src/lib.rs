@@ -136,11 +136,13 @@ pub fn routes<B: AccountsBackend>() -> Router<Arc<B>> {
             "/organizations/{organization_id}/team/{team_id}/repositories/{id}",
             get(teams::check_repo::<B>),
         )
-        // repos/check-collaborator (repository_collaborators.rb:112)
-        .route("/repositories/{id}/collaborators/{user}", get(collaborators::check::<B>))
+        // repos/check-collaborator (repository_collaborators.rb:112). The
+        // parameter is `username`, as legacy names it: repo-admin serves PUT
+        // on the same path, and axum merges the two method routers.
+        .route("/repositories/{id}/collaborators/{username}", get(collaborators::check::<B>))
         // repos/get-collaborator-permission-level (repository_collaborators.rb:147)
         .route(
-            "/repositories/{id}/collaborators/{user}/permission",
+            "/repositories/{id}/collaborators/{username}/permission",
             get(collaborators::permission::<B>),
         )
 }
