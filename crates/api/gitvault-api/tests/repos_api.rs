@@ -11,8 +11,10 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
+use gitvault_api::app::RepoAbilities;
 use gitvault_api::repos::{routes, ReposBackend, ReposConfig};
-use gitvault_authz::{MemAbilityStore, OrgRole, RepoRole, RoleRef};
+use gitvault_authz::{AbilityAuthorizer, MemAbilityStore, OrgRole, RepoRole, RoleRef};
+use gitvault_core::auth::CredentialAuthorizer;
 use gitvault_core::memory::MemTokens;
 use gitvault_core::RepoId;
 use gitvault_repos::model::{Account, NetworkId, Repository, Visibility};
@@ -34,10 +36,13 @@ struct Git {
     branches: Mutex<HashMap<RepoId, HashSet<String>>>,
 }
 
+type Authz = CredentialAuthorizer<AbilityAuthorizer<RepoAbilities<MemRepoStore>>, AbilityAuthorizer<RepoAbilities<MemRepoStore>>>;
+
 struct TestBackend {
-    repos: MemRepoStore,
+    repos: Arc<MemRepoStore>,
     tokens: MemTokens,
-    abilities: MemAbilityStore,
+    authz: Authz,
+    abilities: Arc<MemAbilityStore>,
     accounts: MemAccounts,
     git: Git,
     cfg: ReposConfig,
@@ -46,6 +51,7 @@ struct TestBackend {
 impl ReposBackend for TestBackend {
     type Store = MemRepoStore;
     type Authn = MemTokens;
+    type Authz = Authz;
     type Abilities = MemAbilityStore;
     type Accounts = MemAccounts;
     fn repos(&self) -> &MemRepoStore {
@@ -53,6 +59,9 @@ impl ReposBackend for TestBackend {
     }
     fn authn(&self) -> &MemTokens {
         &self.tokens
+    }
+    fn authz(&self) -> &Authz {
+        &self.authz
     }
     fn abilities(&self) -> &MemAbilityStore {
         &self.abilities
@@ -116,10 +125,14 @@ fn world() -> World {
     let mut acme = Account::org(ORG, "acme");
     acme.members_can_create_repositories = false;
     acme.members_can_delete_repositories = false;
+    let repos = Arc::new(MemRepoStore::new());
+    let abilities = Arc::new(MemAbilityStore::new());
+    let layer = || AbilityAuthorizer::new(RepoAbilities { repos: repos.clone(), abilities: abilities.clone() });
     let b = TestBackend {
-        repos: MemRepoStore::new(),
+        authz: CredentialAuthorizer::new(layer(), layer()),
+        repos,
         tokens: MemTokens::default(),
-        abilities: MemAbilityStore::new(),
+        abilities,
         accounts: MemAccounts::default(),
         git: Git::default(),
         cfg: ReposConfig {
@@ -368,7 +381,7 @@ async fn rename_creates_redirect() {
     assert_eq!(r.status, StatusCode::OK);
     assert_eq!(r.body["name"], "hello-2");
     let octo = Account::user(OCTO, "octo");
-    let found = service::find_by_nwo(&w.b.repos, &octo, "hello").await.unwrap().unwrap();
+    let found = service::find_by_nwo(&*w.b.repos, &octo, "hello").await.unwrap().unwrap();
     assert_eq!(found.id.get(), 10);
 
     let r = call(&w, "PATCH", "/repositories/10", Some("octo"), Some(r#"{"name":"zeta"}"#)).await;
@@ -544,5 +557,169 @@ fn futures_lite_block_on<F: Future>(f: F) -> F::Output {
     match f.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
         Poll::Ready(v) => v,
         Poll::Pending => panic!("in-memory future was pending"),
+    }
+}
+
+// ------------------------------------------------- narrowing credentials
+//
+// Credentials only narrow (fundamental 07, decision 5): a token gets the
+// intersection of its user's abilities and its grant. Legacy roles:
+// `repo_metadata_reader` (get), `repo_administration_writer` (update),
+// `repo_deleter` with scope `delete_repo` (delete), `repo_creator` /
+// `private_repo_creator` (create); config/access_control/roles.rb:110-128,
+// 662-667, 841-846, 981-985.
+
+mod narrowing {
+    use super::*;
+    use gitvault_apps::installation::{InstallationId, RepositorySelection as AppRepos};
+    use gitvault_apps::{AccessGrant, Account as AppAccount, Level};
+    use gitvault_auth::{FineGrantedAccess, Grant, PermissionLevel, RepositorySelection, Target, TokenGrant};
+    use gitvault_core::auth::{CredentialKind, Principal};
+
+    const PAT_MSG: &str = "Resource not accessible by personal access token";
+    const APP_MSG: &str = "Resource not accessible by integration";
+    const ADMIN_MSG: &str = "Must have admin rights to Repository.";
+
+    fn classic(w: &World, token: &str, user: u64, scopes: &[&str]) {
+        let g = TokenGrant::Classic {
+            kind: CredentialKind::PersonalAccessToken,
+            scopes: scopes.iter().map(|s| s.to_string()).collect(),
+        };
+        w.b.tokens.insert_principal(token, Principal::with_grant(user, Arc::new(g)));
+    }
+
+    fn fine_grained(w: &World, token: &str, user: u64, repos: &[u64], perms: &[(&str, PermissionLevel)]) {
+        let g = TokenGrant::FineGrained(FineGrantedAccess {
+            grants: vec![Grant {
+                target: Target::User(user),
+                repository_selection: RepositorySelection::Subset,
+                repository_ids: repos.to_vec(),
+                permissions: perms.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
+            }],
+        });
+        w.b.tokens.insert_principal(token, Principal::with_grant(user, Arc::new(g)));
+    }
+
+    fn installation(w: &World, token: &str, repos: &[u64], perms: &[(&str, Level)]) {
+        let grant = AccessGrant {
+            installation_id: InstallationId(7),
+            target: AppAccount::org(ORG),
+            permissions: perms.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
+            repositories: AppRepos::Selected(repos.iter().map(|&r| RepoId::new(r).unwrap()).collect()),
+            scoped: false,
+        };
+        w.b.tokens.insert_principal(token, gitvault_apps::authz::installation_principal(grant, 900));
+    }
+
+    const PATCH: Option<&str> = Some(r#"{"description":"changed"}"#);
+
+    #[tokio::test]
+    async fn scopeless_classic_pat_reads_only_public_repositories() {
+        let w = world();
+        classic(&w, "none", OCTO, &[]);
+        // Private: every verb is the masked 404 (no forbidden message for scopes).
+        assert_eq!(call(&w, "GET", "/repositories/11", Some("none"), None).await.body, err(404, "Not Found"));
+        assert_eq!(call(&w, "PATCH", "/repositories/11", Some("none"), PATCH).await.body, err(404, "Not Found"));
+        assert_eq!(call(&w, "DELETE", "/repositories/11", Some("none"), None).await.body, err(404, "Not Found"));
+        // Public: readable, but not editable without `public_repo`, and the
+        // delete is forbidden (`forbids_when_deleting_repo?` is true).
+        assert_eq!(call(&w, "GET", "/repositories/10", Some("none"), None).await.status, StatusCode::OK);
+        assert_eq!(call(&w, "PATCH", "/repositories/10", Some("none"), PATCH).await.body, err(404, "Not Found"));
+        assert_eq!(call(&w, "DELETE", "/repositories/10", Some("none"), None).await.body, err(403, ADMIN_MSG));
+        // repo_creator needs `public_repo`: logged in, so 404 (not 401).
+        let r = call(&w, "POST", "/user/repos", Some("none"), Some(r#"{"name":"new"}"#)).await;
+        assert_eq!(r.body, err(404, "Not Found"));
+        assert!(w.b.repos.get_sync(11).active);
+        assert!(w.b.repos.get_sync(10).active);
+    }
+
+    #[tokio::test]
+    async fn repo_scope_without_delete_repo_cannot_delete() {
+        let w = world();
+        classic(&w, "repo", OCTO, &["repo"]);
+        assert_eq!(call(&w, "GET", "/repositories/11", Some("repo"), None).await.status, StatusCode::OK);
+        assert_eq!(call(&w, "PATCH", "/repositories/11", Some("repo"), PATCH).await.status, StatusCode::OK);
+        // The user can see the repository, so legacy answers 403 (roles.rb:982).
+        assert_eq!(call(&w, "DELETE", "/repositories/11", Some("repo"), None).await.body, err(403, ADMIN_MSG));
+        assert!(w.b.repos.get_sync(11).active);
+        // With `delete_repo` it goes through.
+        classic(&w, "del", OCTO, &["repo", "delete_repo"]);
+        assert_eq!(call(&w, "DELETE", "/repositories/11", Some("del"), None).await.status, StatusCode::NO_CONTENT);
+        // `repo_deleter` checks the scope and the user's administration,
+        // not `oauth_allows_access?`, so `delete_repo` alone deletes.
+        classic(&w, "delonly", OCTO, &["delete_repo"]);
+        let r = call(&w, "DELETE", "/repositories/12", Some("delonly"), None).await;
+        assert_eq!(r.status, StatusCode::NO_CONTENT, "repo_deleter needs only the scope (roles.rb:982)");
+    }
+
+    #[tokio::test]
+    async fn public_repo_scope_cannot_create_private_repositories() {
+        let w = world();
+        classic(&w, "pub", OCTO, &["public_repo"]);
+        let r = call(&w, "POST", "/user/repos", Some("pub"), Some(r#"{"name":"open"}"#)).await;
+        assert_eq!(r.status, StatusCode::CREATED);
+        let r = call(&w, "POST", "/user/repos", Some("pub"), Some(r#"{"name":"closed","private":true}"#)).await;
+        assert_eq!(
+            r.body,
+            json!({
+                "message": "You'll need a different OAuth scope to create a private repository. Please see the documentation for full details.",
+                "documentation_url": format!("{DOCS}/rest/reference/repos#create-a-repository-for-the-authenticated-user"),
+                "status": "403"
+            })
+        );
+        // Neither may it touch the owner's private repository.
+        assert_eq!(call(&w, "PATCH", "/repositories/11", Some("pub"), PATCH).await.status, StatusCode::NOT_FOUND);
+        // `repo` creates private repositories.
+        classic(&w, "repo", OCTO, &["repo"]);
+        let r = call(&w, "POST", "/user/repos", Some("repo"), Some(r#"{"name":"closed","private":true}"#)).await;
+        assert_eq!(r.status, StatusCode::CREATED);
+    }
+
+    #[tokio::test]
+    async fn fine_grained_pat_limited_to_another_repository() {
+        let w = world();
+        let admin = [("administration", PermissionLevel::Write), ("contents", PermissionLevel::Write)];
+        fine_grained(&w, "fg", OCTO, &[12], &admin);
+        // Repository 11 is private and outside the grant: masked.
+        assert_eq!(call(&w, "GET", "/repositories/11", Some("fg"), None).await.body, err(404, "Not Found"));
+        assert_eq!(call(&w, "PATCH", "/repositories/11", Some("fg"), PATCH).await.body, err(404, "Not Found"));
+        assert_eq!(call(&w, "DELETE", "/repositories/11", Some("fg"), None).await.body, err(404, "Not Found"));
+        // Repository 10 is public: the token can see it but holds no grant on it.
+        assert_eq!(call(&w, "GET", "/repositories/10", Some("fg"), None).await.status, StatusCode::OK);
+        assert_eq!(call(&w, "PATCH", "/repositories/10", Some("fg"), PATCH).await.body, err(403, PAT_MSG));
+        assert_eq!(call(&w, "DELETE", "/repositories/10", Some("fg"), None).await.body, err(403, PAT_MSG));
+        // The granted repository works.
+        assert_eq!(call(&w, "PATCH", "/repositories/12", Some("fg"), PATCH).await.status, StatusCode::OK);
+
+        // Covered but without `administration: write`: 403, not 404.
+        fine_grained(&w, "fgread", OCTO, &[11], &[("contents", PermissionLevel::Write)]);
+        assert_eq!(call(&w, "GET", "/repositories/11", Some("fgread"), None).await.status, StatusCode::OK);
+        assert_eq!(call(&w, "PATCH", "/repositories/11", Some("fgread"), PATCH).await.body, err(403, PAT_MSG));
+        assert_eq!(call(&w, "DELETE", "/repositories/11", Some("fgread"), None).await.body, err(403, PAT_MSG));
+        let r = call(&w, "POST", "/user/repos", Some("fgread"), Some(r#"{"name":"new"}"#)).await;
+        assert_eq!(r.body, err(403, PAT_MSG));
+        let r = call(&w, "POST", "/user/repos", Some("fg"), Some(r#"{"name":"new"}"#)).await;
+        assert_eq!(r.status, StatusCode::CREATED);
+    }
+
+    #[tokio::test]
+    async fn installation_without_administration() {
+        let w = world();
+        installation(&w, "inst", &[21], &[("contents", Level::Write)]);
+        // Covered repository: readable, not administrable.
+        assert_eq!(call(&w, "GET", "/repositories/21", Some("inst"), None).await.status, StatusCode::OK);
+        assert_eq!(call(&w, "PATCH", "/repositories/21", Some("inst"), PATCH).await.body, err(403, APP_MSG));
+        assert_eq!(call(&w, "DELETE", "/repositories/21", Some("inst"), None).await.body, err(403, APP_MSG));
+        // Another owner's private repository is invisible.
+        assert_eq!(call(&w, "GET", "/repositories/11", Some("inst"), None).await.body, err(404, "Not Found"));
+        assert_eq!(call(&w, "DELETE", "/repositories/11", Some("inst"), None).await.body, err(404, "Not Found"));
+        // Creating in the target organization needs `administration: write`.
+        let r = call(&w, "POST", "/organizations/100/repos", Some("inst"), Some(r#"{"name":"bot"}"#)).await;
+        assert_eq!(r.body, err(403, APP_MSG));
+        // With administration it may edit, then create.
+        installation(&w, "admin", &[21], &[("administration", Level::Write)]);
+        assert_eq!(call(&w, "PATCH", "/repositories/21", Some("admin"), PATCH).await.status, StatusCode::OK);
+        let r = call(&w, "POST", "/organizations/100/repos", Some("admin"), Some(r#"{"name":"bot"}"#)).await;
+        assert_eq!(r.status, StatusCode::CREATED);
     }
 }

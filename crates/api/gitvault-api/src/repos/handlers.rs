@@ -10,7 +10,9 @@ use axum::response::{IntoResponse, Response};
 use serde_json::Value;
 
 use gitvault_authz::OrgRole;
-use gitvault_core::auth::Principal;
+use gitvault_core::auth::{
+    credential_permits_on_account, AccountAction, AccountFacts, Action, Authorizer, CredentialKind, Principal,
+};
 use gitvault_core::RepoId;
 use gitvault_repos::model::{Account, AccountKind, Repository, Visibility};
 use gitvault_repos::service::{self, CreateError, NewRepo, SaveError, CREATE_FAILURE_MESSAGE};
@@ -19,7 +21,7 @@ use gitvault_repos::FieldError;
 
 use super::body::{full_repository_hash, repository_hash, repository_with_custom_properties_hash, HashOptions};
 use super::{
-    access, authenticate, coerce_string, link_header, org_role, page_params, parse_bool, parse_json,
+    access, allowed, authenticate, coerce_string, control_access, link_header, org_role, page_params, parse_bool, parse_json,
     respond, truthy, validation_errors, Access, Authed, RError, ReposBackend, ReposConfig, Result,
 };
 use crate::response::json_response;
@@ -84,10 +86,8 @@ pub async fn get<B: ReposBackend>(
     respond(&cfg, async {
         let principal = authenticate(&*b, &auth, &headers)?;
         let repo = find_repo(&*b, &id).await?;
+        control_access(&*b, &principal, Action::ReadMetadata, repo.id)?;
         let acc = access(&*b, &principal, &repo);
-        if !acc.can_read() {
-            return Err(RError::not_found());
-        }
         full_body(&*b, &repo, hash_options(&acc, acc.view_merge_settings())).await
     })
     .await
@@ -109,15 +109,11 @@ pub async fn delete<B: ReposBackend>(
         // receive_with_schema("repository", "delete", skip_validation: true)
         parse_json(&body, false)?;
         let repo = find_repo(&*b, &id).await?;
-        // control_access :delete_repo, forbid: forbids_when_deleting_repo?
-        // (repositories.rb:2114-2124): a 403 when the caller can see the
-        // repository (or it is public), otherwise a 404.
-        let acc = access(&*b, &principal, &repo);
-        if !acc.is_admin() {
-            if repo.visibility.is_public() || acc.can_read() {
-                return Err(RError::new(403, "Must have admin rights to Repository."));
-            }
-            return Err(RError::not_found());
+        // control_access :delete_repo (role repo_deleter: scope
+        // `delete_repo`, administration write), forbid:
+        // forbids_when_deleting_repo? (repositories.rb:1237-1242, 2114-2124).
+        if !allowed(&*b, &principal, Action::DeleteRepo, repo.id) {
+            return Err(delete_denied(&*b, &principal, &repo));
         }
         // cannot_delete_repository_reason: :members_cant_delete_repositories
         if repo.owner_kind == AccountKind::Organization {
@@ -131,6 +127,72 @@ pub async fn delete<B: ReposBackend>(
         Ok(StatusCode::NO_CONTENT.into_response())
     })
     .await
+}
+
+/// The denial of `control_access :delete_repo, forbid: forbids_when_deleting_repo?(repo, user)`.
+///
+/// `forbids_when_deleting_repo?` (repositories.rb:2114-2124) is true for a
+/// public repository, or when the caller passes `:get_repo`; otherwise
+/// false for apps and fine-grained tokens, and for others true when the user
+/// can pull and the token has the `delete_repo` scope. Without `forbid` the
+/// answer is a 404. With it, the message is the granular authorizer's for
+/// fine-grained tokens (`user_via_granular_actor_authorizer.rb:96-99`), the
+/// server-to-server authorizer's for an installation that covers the
+/// repository (`server_to_server_authorizer.rb:28-37`), else
+/// `access_grant`'s default "Must have admin rights to Repository."
+/// (`app/platform/authorization.rb:1896-1900`).
+fn delete_denied<B: ReposBackend>(b: &B, principal: &Principal, repo: &Repository) -> RError {
+    const ADMIN: &str = "Must have admin rights to Repository.";
+    let reads = allowed(b, principal, Action::ReadMetadata, repo.id);
+    let kind = principal.grant().map(|g| g.kind());
+    let forbid = repo.visibility.is_public()
+        || reads
+        || match (principal, kind) {
+            (Principal::Installation { .. }, _) | (_, Some(CredentialKind::FineGrainedToken | CredentialKind::App)) => false,
+            (Principal::Actor { id, .. }, Some(_)) => {
+                // `repo.pullable_by?(user) && scope?(user, "delete_repo")`
+                let user_pulls = b.authz().decide(&Principal::actor(*id), Action::ReadMetadata, repo.id)
+                    == gitvault_core::auth::Decision::Allow;
+                user_pulls && principal.grant().is_some_and(|g| g.permits(Action::DeleteRepo, &core_facts(repo)))
+            }
+            _ => false,
+        };
+    if !forbid {
+        return RError::not_found();
+    }
+    let message = match principal {
+        Principal::Installation { .. } => b.authz().credential_denial(principal, repo.id).unwrap_or(ADMIN),
+        _ => match kind {
+            Some(k @ (CredentialKind::FineGrainedToken | CredentialKind::App)) => k.forbidden_message(),
+            _ => ADMIN,
+        },
+    };
+    RError::new(403, message)
+}
+
+/// The repository as the credential layer sees it.
+fn core_facts(repo: &Repository) -> gitvault_core::auth::RepoFacts {
+    gitvault_core::auth::RepoFacts {
+        id: repo.id,
+        public: repo.visibility.is_public(),
+        owner_id: repo.owner_id,
+        owner_is_org: repo.owner_kind == AccountKind::Organization,
+    }
+}
+
+/// The account as the credential layer sees it.
+fn account_facts(a: &Account) -> AccountFacts {
+    AccountFacts { id: a.id, is_org: a.is_org() }
+}
+
+/// `deliver_create_private_repo_denied!` (repositories.rb:2095-2101).
+fn private_repo_denied() -> RError {
+    RError::new(
+        403,
+        "You'll need a different OAuth scope to create a private repository. \
+         Please see the documentation for full details.",
+    )
+    .with_doc("/rest/reference/repos#create-a-repository-for-the-authenticated-user")
 }
 
 // ---------------------------------------------------------------- create
@@ -191,6 +253,11 @@ pub async fn create_for_user<B: ReposBackend>(
             Principal::Anonymous => return Err(RError::status(401)),
         };
         let owner = b.accounts().by_id(actor).ok_or_else(RError::not_found)?;
+        // role repo_creator (scope `public_repo`; fine-grained
+        // `administration: write`). Classic tokens get no forbidden message,
+        // so the logged-in caller sees a 404; granular actors a 403.
+        credential_permits_on_account(&principal, AccountAction::CreatePublicRepo, &account_facts(&owner))
+            .map_err(|m| m.map_or_else(RError::not_found, |m| RError::new(403, m)))?;
         // receive_with_schema(..., expected_type: Hash)
         let data = parse_json(&body, true)?;
         if data.get("public").is_some() && data.get("private").is_some() {
@@ -198,6 +265,13 @@ pub async fn create_for_user<B: ReposBackend>(
         }
         // This endpoint ignores `visibility`.
         let visibility = if requested_public(&data) { Visibility::Public } else { Visibility::Private };
+        // `access_allowed?(:create_private_repo, ...)` (repositories.rb:510-513):
+        // role private_repo_creator, scope `repo`.
+        if visibility == Visibility::Private
+            && credential_permits_on_account(&principal, AccountAction::CreatePrivateRepo, &account_facts(&owner)).is_err()
+        {
+            return Err(private_repo_denied());
+        }
         match service::create(b.repos(), &owner, new_repo(&data, visibility), b.now()).await {
             Ok(repo) => created(&*b, &principal, &repo).await,
             Err(CreateError::Invalid(errs)) => Err(invalid(&errs)),
@@ -236,17 +310,24 @@ pub async fn create_in_org<B: ReposBackend>(
         if principal == Principal::Anonymous {
             return Err(RError::status(401));
         }
-        let can_create = match org_role(&*b, &principal, org.id) {
-            Some(OrgRole::Owner) => true,
-            Some(OrgRole::Member) => org.members_can_create_repositories,
-            None => false,
+        const NEED_ADMIN: &str = "You need admin access to the organization before adding a repository to it.";
+        let facts = account_facts(&org);
+        // `org.can_create_repository?(user)`: an installation is decided by
+        // its grant alone; a user by the org role, then narrowed by the
+        // credential (scope `public_repo`, or `administration: write`).
+        let user_layer = match &principal {
+            Principal::Installation { .. } => true,
+            _ => match org_role(&*b, &principal, org.id) {
+                Some(OrgRole::Owner) => true,
+                Some(OrgRole::Member) => org.members_can_create_repositories,
+                None => false,
+            },
         };
-        if !can_create {
-            return Err(RError::new(
-                403,
-                "You need admin access to the organization before adding a repository to it.",
-            ));
+        if !user_layer {
+            return Err(RError::new(403, NEED_ADMIN));
         }
+        credential_permits_on_account(&principal, AccountAction::CreatePublicRepo, &facts)
+            .map_err(|m| RError::new(403, m.unwrap_or(NEED_ADMIN)))?;
         let data = parse_json(&body, false)?;
         if data.get("public").is_some() && data.get("private").is_some() {
             return Err(RError::new(422, "Cannot send public and private attributes. Pick one."));
@@ -262,6 +343,13 @@ pub async fn create_in_org<B: ReposBackend>(
                     ))
                 }
             }
+        }
+        // `creating_private_repo?(attributes) && !access_allowed?(:create_private_repo_for_org, ...)`
+        // (repositories.rb:671-675): role org_private_repo_creator, scope `repo`.
+        if visibility == Visibility::Private
+            && credential_permits_on_account(&principal, AccountAction::CreatePrivateRepo, &facts).is_err()
+        {
+            return Err(private_repo_denied());
         }
         match service::create(b.repos(), &org, new_repo(&data, visibility), b.now()).await {
             Ok(repo) => created(&*b, &principal, &repo).await,
@@ -485,12 +573,12 @@ pub async fn update<B: ReposBackend>(
         let principal = authenticate(&*b, &auth, &headers)?;
         // data = receive(Hash)
         let mut data = parse_json(&body, true)?;
-        // control_access :edit_repo (repo_administration_writer): 404 when denied.
+        // control_access :edit_repo (repo_administration_writer,
+        // repositories.rb:903): 404 when denied, 403 with the credential's
+        // message when only a granular credential lacks the permission.
         let stored = find_repo(&*b, &id).await?;
+        control_access(&*b, &principal, Action::EditRepo, stored.id)?;
         let acc = access(&*b, &principal, &stored);
-        if !acc.is_admin() {
-            return Err(RError::not_found());
-        }
         let now = b.now();
         let store = b.repos();
         let owner = b.accounts().by_id(stored.owner_id);

@@ -181,6 +181,54 @@ pub trait CredentialGrant: fmt::Debug + Send + Sync {
     /// Whether the credential permits `action` on the repository. For a user
     /// token this only narrows; for an installation it is the whole decision.
     fn permits(&self, action: Action, repo: &RepoFacts) -> bool;
+
+    /// Whether the credential can see the repository at all (legacy
+    /// `UserViaGranularActorAuthorizer#can_see_resource?`,
+    /// `ServerToServerAuthorizer#current_integration_installation_can_see_repo?`).
+    /// When it can, a denied action is a 403 with `kind().forbidden_message()`
+    /// instead of a 404. Classic scopes never set such a message
+    /// (`UserWithScopesAuthorizer`), so the default is `false`.
+    fn discloses(&self, _repo: &RepoFacts) -> bool {
+        false
+    }
+
+    /// Whether the credential permits `action` on the account. Fails closed.
+    fn permits_on_account(&self, _action: AccountAction, _account: &AccountFacts) -> bool {
+        false
+    }
+
+    /// Whether the credential can see the account (a fine-grained grant or an
+    /// installation targeting it), which turns a denial into a 403 with
+    /// `kind().forbidden_message()`. Fails closed (404 or the endpoint's own
+    /// message).
+    fn discloses_account(&self, _account: &AccountFacts) -> bool {
+        false
+    }
+}
+
+/// An account (user or organization) a credential may act on, for actions
+/// whose subject is an account rather than a repository.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AccountFacts {
+    pub id: u64,
+    pub is_org: bool,
+}
+
+/// Actions on an account (the subject is the owner, not a repository).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccountAction {
+    /// Create a public (or internal) repository owned by the account. Legacy
+    /// `:create_repo` / `:create_repo_for_org`
+    /// (`config/access_control/repos_access.rb:132-135,280-282`): roles
+    /// `repo_creator` / `org_repo_creator`, classic scope `public_repo`,
+    /// fine-grained and app `administration: write`
+    /// (`config/access_control/roles.rb:110-118,927-930`).
+    CreatePublicRepo,
+    /// Create a private repository owned by the account. Legacy
+    /// `:create_private_repo` / `:create_private_repo_for_org`: roles
+    /// `private_repo_creator` / `org_private_repo_creator`, classic scope
+    /// `repo` (`roles.rb:120-128,952-955`).
+    CreatePrivateRepo,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,8 +243,27 @@ pub enum Action {
     /// same ability as `WriteRef`; credentials need `workflow` scope or
     /// `workflows: write`.
     WriteWorkflowRef,
-    /// Administer the repository.
+    /// Administer the repository. Grants do not map it to one permission
+    /// (credentials fail closed); prefer a specific action.
     AdminRepo,
+    /// Read the repository itself (legacy `control_access :get_repo`,
+    /// `config/access_control/repos_access.rb:5-21`): everyone on a public
+    /// repository, else `repo_metadata_reader` (`roles.rb:841-846`): classic
+    /// `repo` scope (`oauth_allows_access?`), fine-grained and app
+    /// `metadata: read`. For a user, read access.
+    ReadMetadata,
+    /// Change repository settings (legacy `control_access :edit_repo`,
+    /// `repos_access.rb:326-329`, role `repo_administration_writer`,
+    /// `roles.rb:662-667`): `oauth_allows_access?` for classic scopes,
+    /// `administration: write` for fine-grained tokens and apps. For a user,
+    /// admin.
+    EditRepo,
+    /// Delete the repository (legacy `control_access :delete_repo`,
+    /// `repos_access.rb:306-309`, role `repo_deleter`, `roles.rb:981-985`):
+    /// classic scope `delete_repo` (with no `repo` requirement),
+    /// `administration: write` for fine-grained tokens and apps. For a user,
+    /// admin.
+    DeleteRepo,
     /// Bypass branch protection rules whose enforcement level is "non-admins"
     /// (legacy `bypass_branch_protection` fine-grained permission, checked by
     /// `ProtectedBranch#can_override_protection?`). Separate from `AdminRepo`:
@@ -214,6 +281,33 @@ pub enum Decision {
 /// A missing or unreadable answer is a deny (fundamental 07, decision 2).
 pub trait Authorizer: Send + Sync {
     fn decide(&self, principal: &Principal, action: Action, repo: RepoId) -> Decision;
+
+    /// After `decide` denied: the 403 message legacy answers with when the
+    /// denial comes from the credential and the credential may disclose the
+    /// repository. `None` means the endpoint's own rule (usually 404).
+    fn credential_denial(&self, _principal: &Principal, _repo: RepoId) -> Option<&'static str> {
+        None
+    }
+}
+
+/// The credential's verdict on an account action. `Ok` for principals
+/// without a grant (the endpoint decides the user layer itself);
+/// `Err(Some(message))` is a 403 with the credential's message, `Err(None)`
+/// the endpoint's own denial.
+pub fn credential_permits_on_account(
+    principal: &Principal,
+    action: AccountAction,
+    account: &AccountFacts,
+) -> Result<(), Option<&'static str>> {
+    let Some(grant) = principal.grant() else { return Ok(()) };
+    if grant.permits_on_account(action, account) {
+        return Ok(());
+    }
+    if grant.discloses_account(account) {
+        Err(Some(grant.kind().forbidden_message()))
+    } else {
+        Err(None)
+    }
 }
 
 /// "Credentials only narrow" (fundamental 07, decision 5).
@@ -247,6 +341,24 @@ impl<U: Authorizer, F: RepoFactsSource> Authorizer for CredentialAuthorizer<U, F
             Some(user) => self.users.decide(&user, action, repo),
             None => Decision::Allow,
         }
+    }
+
+    /// Legacy answers 403 "Resource not accessible by ..." when the
+    /// credential can see the repository, the user behind it may read it,
+    /// and only the credential lacks the permission
+    /// (`user_via_granular_actor_authorizer.rb:96-131`,
+    /// `server_to_server_authorizer.rb:25-41`).
+    fn credential_denial(&self, principal: &Principal, repo: RepoId) -> Option<&'static str> {
+        let grant = principal.grant()?;
+        let facts = self.facts.facts(repo)?;
+        if !grant.discloses(&facts) {
+            return None;
+        }
+        let user_reads = match principal.user_layer() {
+            Some(user) => self.users.decide(&user, Action::ReadMetadata, repo) == Decision::Allow,
+            None => true,
+        };
+        user_reads.then(|| grant.kind().forbidden_message())
     }
 }
 
@@ -298,12 +410,15 @@ mod tests {
         }
     }
 
-    const ALL: [Action; 5] = [
+    const ALL: [Action; 8] = [
         Action::ReadRefs,
         Action::WriteRef,
         Action::WriteWorkflowRef,
         Action::AdminRepo,
         Action::BypassBranchProtection,
+        Action::ReadMetadata,
+        Action::EditRepo,
+        Action::DeleteRepo,
     ];
 
     #[test]

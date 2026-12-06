@@ -6,7 +6,9 @@
 //! `ProtectedBranch#can_override_protection?` for bots
 //! (packages/branch_protections/app/models/protected_branch.rb:1676-1677).
 
-use gitvault_core::auth::{Action, CredentialGrant, CredentialKind, Decision, Grant, Principal, RepoFacts};
+use gitvault_core::auth::{
+    AccountAction, AccountFacts, Action, CredentialGrant, CredentialKind, Decision, Grant, Principal, RepoFacts,
+};
 use gitvault_core::RepoId;
 
 use crate::integration::Account;
@@ -18,14 +20,20 @@ use crate::token::AccessGrant;
 /// Only repository resources are returned: organization, user and
 /// enterprise resources never apply to a repository subject.
 pub fn repository_permission_levels(grant: &AccessGrant, repo: RepoId, repo_owner: Account) -> Permissions {
-    let reaches = match &grant.repositories {
-        crate::installation::RepositorySelection::All => repo_owner == grant.target,
-        crate::installation::RepositorySelection::Selected(ids) => ids.contains(&repo),
-    };
-    if !reaches || grant.target.kind == crate::integration::AccountKind::Business {
+    if !reaches(grant, repo, repo_owner) {
         return Permissions::new();
     }
     permissions::filter(&grant.permissions, ResourceGroup::Repository)
+}
+
+/// Whether the installation behind `grant` covers the repository (legacy
+/// `current_integration_installation_can_see_repo?`).
+pub fn reaches(grant: &AccessGrant, repo: RepoId, repo_owner: Account) -> bool {
+    let covered = match &grant.repositories {
+        crate::installation::RepositorySelection::All => repo_owner == grant.target,
+        crate::installation::RepositorySelection::Selected(ids) => ids.contains(&repo),
+    };
+    covered && grant.target.kind != crate::integration::AccountKind::Business
 }
 
 /// The resource and minimum level an action needs from an app, or `None`
@@ -41,8 +49,14 @@ pub fn repository_permission_levels(grant: &AccessGrant, repo: RepoId, repo_owne
 /// - `BypassBranchProtection`: `administration: write` (protected_branch.rb:1676-1677).
 /// - `AdminRepo`: `None`. Legacy `repo.adminable_by?(bot)` resolves through
 ///   abilities, not one fine-grained permission; this port fails closed.
+/// - `ReadMetadata`: `metadata: read`, which every installation holds on
+///   the repositories it covers (`decide` checks coverage).
+/// - `EditRepo`, `DeleteRepo`: `administration: write`
+///   (`repo_administration_writer`, `repo_deleter`: roles.rb:662-667, 981-985).
 pub fn required_permission(action: Action) -> Option<(&'static str, Level)> {
     match action {
+        Action::ReadMetadata => Some(("metadata", Level::Read)),
+        Action::EditRepo | Action::DeleteRepo => Some(("administration", Level::Write)),
         Action::ReadRefs => Some(("contents", Level::Read)),
         Action::WriteRef => Some(("contents", Level::Write)),
         Action::WriteWorkflowRef => Some(("workflows", Level::Write)),
@@ -61,8 +75,11 @@ pub fn decide(
     repo_owner: Account,
     repo_public: bool,
 ) -> Decision {
-    if action == Action::ReadRefs && repo_public {
+    if matches!(action, Action::ReadRefs | Action::ReadMetadata) && repo_public {
         return Decision::Allow;
+    }
+    if action == Action::ReadMetadata {
+        return if reaches(grant, repo, repo_owner) { Decision::Allow } else { Decision::Deny };
     }
     let Some((resource, min)) = required_permission(action) else {
         return Decision::Deny;
@@ -90,6 +107,24 @@ impl CredentialGrant for InstallationGrant {
     fn permits(&self, action: Action, repo: &RepoFacts) -> bool {
         let owner = if repo.owner_is_org { Account::org(repo.owner_id) } else { Account::user(repo.owner_id) };
         decide(&self.0, action, repo.id, owner, repo.public) == Decision::Allow
+    }
+
+    fn discloses(&self, repo: &RepoFacts) -> bool {
+        let owner = if repo.owner_is_org { Account::org(repo.owner_id) } else { Account::user(repo.owner_id) };
+        repo.public || reaches(&self.0, repo.id, owner)
+    }
+
+    /// `org.can_create_repository?(bot)` for an installation: the
+    /// installation targets the account and holds `administration: write`
+    /// (roles.rb:927-955).
+    fn permits_on_account(&self, _action: AccountAction, account: &AccountFacts) -> bool {
+        self.discloses_account(account)
+            && self.0.permissions.get("administration").is_some_and(|l| *l >= Level::Write)
+    }
+
+    fn discloses_account(&self, account: &AccountFacts) -> bool {
+        let target = if account.is_org { Account::org(account.id) } else { Account::user(account.id) };
+        self.0.target == target
     }
 }
 

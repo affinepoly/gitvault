@@ -24,6 +24,7 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 tempfile = "3"
+gitvault-apps = { path = "../../domain/gitvault-apps" }
 
 # repos endpoints (unit 2a)
 [dependencies.gitvault-repos]

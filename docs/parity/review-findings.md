@@ -58,6 +58,8 @@ Verified sound:
 
 ### 1.1 `[critical]` Repository endpoints ignore the credential: tokens get the user's full rights (mounted) (verified)
 
+> **Fixed.** `ReposBackend::authz()` (the app's `CredentialAuthorizer`) decides every repository endpoint with the new core actions `ReadMetadata`, `EditRepo` and `DeleteRepo` (classic `delete_repo` scope; fine-grained and app `administration: write`), and creation checks `AccountAction::CreatePublicRepo`/`CreatePrivateRepo` (`public_repo`/`repo`, or `administration: write`). Tests: `crates/api/gitvault-api/tests/repos_api.rs`, module `narrowing`.
+
 - **Rust:** `crates/api/gitvault-api/src/repos/mod.rs:282-300` decides on `effective_permission(user)` for `principal.actor_id()`. The comment at line 289 says "Credentials do not narrow here yet".
   - Every repos handler uses this `access()`: get `handlers.rs:87`, delete `:115`, update `:490`, the list endpoints `:374, :403, :443`, and create-in-org `:669`.
   - `create_for_user` (`handlers.rs:174-209`) accepts any `Principal::Actor`, whatever the token's scopes.

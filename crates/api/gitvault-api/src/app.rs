@@ -305,11 +305,15 @@ impl<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static> ReleasesBackend 
 impl<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static> ReposBackend for AppState<G, H> {
     type Store = MemRepoStore;
     type Authn = TokenAuthenticator<MemTokenStore>;
+    type Authz = AppAuthz;
     type Abilities = MemAbilityStore;
     type Accounts = MemAccounts;
 
     fn repos(&self) -> &MemRepoStore {
         &self.repos
+    }
+    fn authz(&self) -> &AppAuthz {
+        &self.authz
     }
     fn authn(&self) -> &Self::Authn {
         &self.tokens

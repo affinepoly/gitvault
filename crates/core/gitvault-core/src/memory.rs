@@ -358,9 +358,9 @@ enum ActionKey {
 impl From<Action> for ActionKey {
     fn from(a: Action) -> Self {
         match a {
-            Action::ReadRefs => Self::Read,
+            Action::ReadRefs | Action::ReadMetadata => Self::Read,
             Action::WriteRef | Action::WriteWorkflowRef => Self::Write,
-            Action::AdminRepo | Action::BypassBranchProtection => Self::Admin,
+            Action::AdminRepo | Action::BypassBranchProtection | Action::EditRepo | Action::DeleteRepo => Self::Admin,
         }
     }
 }
@@ -377,7 +377,7 @@ impl MemGrants {
 
 impl Authorizer for MemGrants {
     fn decide(&self, principal: &Principal, action: Action, repo: RepoId) -> Decision {
-        if action == Action::ReadRefs && self.public.lock().unwrap().contains(&repo) {
+        if matches!(action, Action::ReadRefs | Action::ReadMetadata) && self.public.lock().unwrap().contains(&repo) {
             return Decision::Allow;
         }
         // User layer only: a principal carrying a credential grant is denied
@@ -389,10 +389,14 @@ impl Authorizer for MemGrants {
                 let has = |k: ActionKey| grants.contains(&(id, k, repo));
                 // Admin implies write; write implies read.
                 match action {
-                    Action::ReadRefs => has(ActionKey::Read) || has(ActionKey::Write) || has(ActionKey::Admin),
+                    Action::ReadRefs | Action::ReadMetadata => {
+                        has(ActionKey::Read) || has(ActionKey::Write) || has(ActionKey::Admin)
+                    }
                     Action::WriteRef | Action::WriteWorkflowRef => has(ActionKey::Write) || has(ActionKey::Admin),
                     // The fake treats bypass as part of admin.
-                    Action::AdminRepo | Action::BypassBranchProtection => has(ActionKey::Admin),
+                    Action::AdminRepo | Action::BypassBranchProtection | Action::EditRepo | Action::DeleteRepo => {
+                        has(ActionKey::Admin)
+                    }
                 }
             }
         };

@@ -24,7 +24,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use gitvault_authz::{AbilityStore, CustomRole, OrgRole, RepoFacts, RepoRole, RoleRef, StoreError};
-use gitvault_core::auth::{Authenticator, Principal};
+use gitvault_core::auth::{Action, Authenticator, Authorizer, Decision, Principal};
 use gitvault_core::RepoId;
 use gitvault_repos::store::{AccountLookup, RepoStore};
 use gitvault_repos::FieldError;
@@ -48,11 +48,16 @@ pub struct ReposConfig {
 pub trait ReposBackend: Send + Sync + 'static {
     type Store: RepoStore;
     type Authn: Authenticator;
+    /// The user's abilities intersected with the credential's grant
+    /// (`gitvault_core::auth::CredentialAuthorizer`). Every repository
+    /// action is decided here, so tokens narrow (fundamental 07, decision 5).
+    type Authz: Authorizer;
     type Abilities: AbilityStore;
     type Accounts: AccountLookup;
 
     fn repos(&self) -> &Self::Store;
     fn authn(&self) -> &Self::Authn;
+    fn authz(&self) -> &Self::Authz;
     /// Grants, teams and org roles. Its `repo()` answer is ignored: repository
     /// facts come from the `RepoStore` row.
     fn abilities(&self) -> &Self::Abilities;
@@ -259,18 +264,18 @@ impl<S: AbilityStore + ?Sized> AbilityStore for Overlay<'_, S> {
 /// The caller's access to one repository.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Access {
-    /// Highest role (`role_based_access_level`); public repositories give
-    /// everyone at least read (ability_dependency.rb:616-657).
+    /// Highest role of the user behind the credential
+    /// (`role_based_access_level`); public repositories give everyone at
+    /// least read (ability_dependency.rb:616-657). Shown in `permissions`.
     pub role: Option<RepoRole>,
     pub logged_in: bool,
+    /// `control_access :get_repo` for this principal, credential included.
+    pub read: bool,
 }
 
 impl Access {
     pub fn can_read(&self) -> bool {
-        self.role.is_some()
-    }
-    pub fn is_admin(&self) -> bool {
-        self.role == Some(RepoRole::Admin)
+        self.read
     }
     /// `view_merge_settings`: administration or contents writer
     /// (config/access_control/repos_access.rb:343-347).
@@ -286,16 +291,36 @@ pub(crate) fn access<B: ReposBackend>(
 ) -> Access {
     let overlay = Overlay { inner: b.abilities(), id: repo.id, facts: repo.authz_facts() };
     let public_read = repo.visibility.is_public().then_some(RepoRole::Read);
-    // Credentials do not narrow here yet. An installation's bot has no
-    // grants of its own, so it reads public repositories only.
+    // Reading is decided with the credential (`allowed`); the role only
+    // feeds the `permissions` hash. An installation's bot has no grants of
+    // its own.
+    let read = allowed(b, principal, Action::ReadMetadata, repo.id);
     match principal.actor_id() {
-        None => Access { role: public_read, logged_in: false },
+        None => Access { role: public_read, logged_in: false, read },
         Some(id) => {
             let eff = gitvault_authz::effective_permission(&overlay, id, repo.id)
                 .map(|e| e.role)
                 .unwrap_or(None);
-            Access { role: eff.max(public_read), logged_in: true }
+            Access { role: eff.max(public_read), logged_in: true, read }
         }
+    }
+}
+
+/// The authorizer's answer, credential included.
+pub(crate) fn allowed<B: ReposBackend>(b: &B, principal: &Principal, action: Action, repo: RepoId) -> bool {
+    b.authz().decide(principal, action, repo) == Decision::Allow
+}
+
+/// `control_access` without `forbid:`: allowed; else a 403 with the
+/// credential's message when legacy's granular or server-to-server
+/// authorizer sets one; else 404.
+pub(crate) fn control_access<B: ReposBackend>(b: &B, principal: &Principal, action: Action, repo: RepoId) -> Result<()> {
+    if allowed(b, principal, action, repo) {
+        return Ok(());
+    }
+    match b.authz().credential_denial(principal, repo) {
+        Some(message) => Err(RError::new(403, message)),
+        None => Err(RError::not_found()),
     }
 }
 

@@ -16,7 +16,7 @@
 //! - Fine-grained refs permissions: `contents: read` / `contents: write`
 //!   (`config/access_control/programmatic_access.yaml:11538-11690`).
 
-use gitvault_core::auth::{Action, CredentialGrant, CredentialKind, RepoFacts};
+use gitvault_core::auth::{AccountAction, AccountFacts, Action, CredentialGrant, CredentialKind, RepoFacts};
 
 use crate::format::TokenKind;
 use crate::scopes;
@@ -67,7 +67,7 @@ impl CredentialGrant for TokenGrant {
     }
 
     fn permits(&self, action: Action, repo: &RepoFacts) -> bool {
-        if action == Action::ReadRefs && repo.public {
+        if matches!(action, Action::ReadRefs | Action::ReadMetadata) && repo.public {
             return true;
         }
         match self {
@@ -75,17 +75,25 @@ impl CredentialGrant for TokenGrant {
                 let base = oauth_allows_access(scopes, repo);
                 match action {
                     Action::WriteWorkflowRef => base && has(scopes, "workflow"),
-                    Action::ReadRefs | Action::WriteRef | Action::AdminRepo | Action::BypassBranchProtection => base,
+                    // `role :repo_deleter, scope: "delete_repo"` (roles.rb:982):
+                    // the scope alone, no `oauth_allows_access?`.
+                    Action::DeleteRepo => has(scopes, "delete_repo"),
+                    Action::ReadRefs
+                    | Action::ReadMetadata
+                    | Action::WriteRef
+                    | Action::AdminRepo
+                    | Action::EditRepo
+                    | Action::BypassBranchProtection => base,
                 }
             }
             TokenGrant::FineGrained(access) => {
-                let target = if repo.owner_is_org { Target::Organization(repo.owner_id) } else { Target::User(repo.owner_id) };
-                let Some(grant) = access.grant_for(target) else { return false };
-                if !grant.covers_repository(repo.id.get()) {
-                    return false;
-                }
+                let Some(grant) = fine_grained_grant(access, repo) else { return false };
                 match action {
                     Action::ReadRefs => grant.allows("contents", PermissionLevel::Read),
+                    // Every fine-grained token holds `metadata: read` on the
+                    // repositories it covers (legacy makes it mandatory).
+                    Action::ReadMetadata => true,
+                    Action::EditRepo | Action::DeleteRepo => grant.allows("administration", PermissionLevel::Write),
                     Action::WriteRef => grant.allows("contents", PermissionLevel::Write),
                     Action::WriteWorkflowRef => {
                         grant.allows("contents", PermissionLevel::Write) && grant.allows("workflows", PermissionLevel::Write)
@@ -98,6 +106,50 @@ impl CredentialGrant for TokenGrant {
             }
         }
     }
+
+    fn discloses(&self, repo: &RepoFacts) -> bool {
+        match self {
+            TokenGrant::Classic { .. } => false,
+            TokenGrant::FineGrained(access) => repo.public || fine_grained_grant(access, repo).is_some(),
+        }
+    }
+
+    fn permits_on_account(&self, action: AccountAction, account: &AccountFacts) -> bool {
+        match self {
+            // `role :repo_creator, scope: "public_repo"`, `:private_repo_creator, scope: "repo"`
+            // and their org counterparts (roles.rb:110-128, 927-955).
+            TokenGrant::Classic { scopes, .. } => match action {
+                AccountAction::CreatePublicRepo => has(scopes, "public_repo"),
+                AccountAction::CreatePrivateRepo => has(scopes, "repo"),
+            },
+            // `actor.permissions["administration"] == :write` on the grant
+            // for the owner (roles.rb:110-128).
+            TokenGrant::FineGrained(access) => access
+                .grant_for(account_target(account))
+                .is_some_and(|g| g.allows("administration", PermissionLevel::Write)),
+        }
+    }
+
+    fn discloses_account(&self, account: &AccountFacts) -> bool {
+        match self {
+            TokenGrant::Classic { .. } => false,
+            TokenGrant::FineGrained(access) => access.grant_for(account_target(account)).is_some(),
+        }
+    }
+}
+
+fn account_target(account: &AccountFacts) -> Target {
+    if account.is_org {
+        Target::Organization(account.id)
+    } else {
+        Target::User(account.id)
+    }
+}
+
+/// The grant for the repository's owner, when it covers the repository.
+fn fine_grained_grant<'a>(access: &'a FineGrantedAccess, repo: &RepoFacts) -> Option<&'a crate::token::Grant> {
+    let target = if repo.owner_is_org { Target::Organization(repo.owner_id) } else { Target::User(repo.owner_id) };
+    access.grant_for(target).filter(|g| g.covers_repository(repo.id.get()))
 }
 
 #[cfg(test)]

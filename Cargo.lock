@@ -430,6 +430,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "base64",
+ "gitvault-apps",
  "gitvault-auth",
  "gitvault-authz",
  "gitvault-core",
