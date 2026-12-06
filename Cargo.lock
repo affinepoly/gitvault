@@ -483,6 +483,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-api-pulls"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "gitvault-api",
+ "gitvault-core",
+ "gitvault-git",
+ "gitvault-issues",
+ "gitvault-pulls",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "gitvault-api-search"
 version = "0.1.0"
 dependencies = [
