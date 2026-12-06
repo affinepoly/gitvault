@@ -1,0 +1,21 @@
+[package]
+name = "gitvault-api-archives"
+description = "Archive links and a local codeload endpoint (tarball/zipball), plus readme and license, ported from app/api/repository_contents.rb."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-api = { path = "../gitvault-api" }
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-git = { path = "../../adapters/gitvault-git" }
+axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+tempfile = "3"
