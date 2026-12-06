@@ -1,0 +1,20 @@
+[package]
+name = "gitvault-sso"
+description = "Enterprise identity: SAML SSO configuration, external identities, SCIM user data and provisioning, credential authorizations and SSO enforcement."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-orgs = { path = "../gitvault-orgs" }
+gitvault-users = { path = "../gitvault-users" }
+serde = "1"
+serde_json = "1"
+url = "2"
+pem = "3"
+simple_asn1 = "0.6"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }

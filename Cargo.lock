@@ -1394,6 +1394,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-sso"
+version = "0.1.0"
+dependencies = [
+ "gitvault-core",
+ "gitvault-orgs",
+ "gitvault-users",
+ "pem",
+ "serde",
+ "serde_json",
+ "simple_asn1",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "gitvault-store-mysql"
 version = "0.1.0"
 dependencies = [
