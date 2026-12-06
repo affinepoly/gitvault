@@ -59,6 +59,11 @@ pub struct Organization {
 }
 
 impl Organization {
+    /// Billing managers, for storage adapters.
+    pub fn billing_managers(&self) -> &BTreeSet<UserId> {
+        &self.billing_managers
+    }
+
     /// A new organization with its first owner, so the invariant holds from creation.
     pub fn new(id: OrgId, login: impl Into<String>, owner: UserId) -> Self {
         Self {

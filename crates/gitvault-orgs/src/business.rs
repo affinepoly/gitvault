@@ -25,6 +25,11 @@ pub struct Business {
 }
 
 impl Business {
+    /// Billing managers, for storage adapters.
+    pub fn billing_managers(&self) -> &BTreeSet<UserId> {
+        &self.billing_managers
+    }
+
     /// A new enterprise with its first owner (`grant_initial_owners`,
     /// business.rb:494). Checks slug format and the denylist; uniqueness is
     /// the store's job.

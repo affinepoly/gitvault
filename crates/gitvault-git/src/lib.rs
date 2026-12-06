@@ -72,6 +72,7 @@ const SCRUBBED_ENV: &[&str] = &[
 ];
 
 pub mod hooks;
+pub mod objects;
 
 pub struct GitCli<L> {
     git: PathBuf,

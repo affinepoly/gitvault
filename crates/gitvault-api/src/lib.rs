@@ -7,6 +7,7 @@
 
 pub mod auth;
 pub mod encode;
+pub mod git_objects;
 mod extract_ref;
 pub mod platform;
 mod refs;
