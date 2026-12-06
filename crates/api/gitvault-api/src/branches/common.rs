@@ -114,6 +114,7 @@ pub(crate) fn service<B: Backend>(
         protections: b.protections(),
         hooks: b.hooks(),
         rulesets: b.rulesets(),
+        status_checks: &gitvault_core::memory::FailClosedStatusChecks,
     }
 }
 

@@ -150,6 +150,49 @@ pub struct UpdateRef {
     pub name: RefName,
     pub expected_old: Oid,
     pub new: Oid,
+    /// Where the write comes from. [`WriteOrigin::Direct`] unless trusted
+    /// domain code (pull request merging) says otherwise; HTTP input must
+    /// never set it.
+    pub origin: WriteOrigin,
+}
+
+/// Where a ref write comes from, for the rules that treat pull request
+/// merges differently (legacy `Git::Branch::Update#pull_request`, set by
+/// `PullRequest#merge`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum WriteOrigin {
+    /// A direct ref write (API or push).
+    #[default]
+    Direct,
+    /// The base branch update of a pull request merge.
+    PullRequestMerge(PullRequestMerge),
+}
+
+/// What the rules need to know about a pull request being merged. The
+/// pull request domain computes it (`gitvault-pulls` `reviews`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PullRequestMerge {
+    pub number: u64,
+    /// The pull request head commit. With the base tip it stands in for the
+    /// parents of legacy's test merge commit (`rule_commit`) when status
+    /// checks are evaluated.
+    pub head: Oid,
+    /// The review decision for the base branch's pull request policy
+    /// (legacy `PullRequestReviewRule#check_reviews`).
+    pub review: ReviewVerdict,
+    /// Every non-pending conversation thread is resolved (legacy
+    /// `ThreadResolutionRule#all_pull_request_review_threads_resolved?`).
+    pub threads_resolved: bool,
+}
+
+/// The pull request review decision as the `pull_request` rule sees it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReviewVerdict {
+    /// `rules_fulfilled?`: approved, or no approval required for a non-draft
+    /// pull request.
+    Fulfilled,
+    /// Not fulfilled; `message` is the decision's legacy reason message.
+    NotFulfilled { message: String },
 }
 
 impl UpdateRef {
@@ -158,7 +201,21 @@ impl UpdateRef {
         if expected_old == new {
             return Err(UpdateRefError::NoOp);
         }
-        Ok(Self { repo, name, expected_old, new })
+        Ok(Self { repo, name, expected_old, new, origin: WriteOrigin::Direct })
+    }
+
+    /// Sets where the write comes from.
+    pub fn with_origin(mut self, origin: WriteOrigin) -> Self {
+        self.origin = origin;
+        self
+    }
+
+    /// The pull request being merged, if this write is a merge.
+    pub fn pull_request_merge(&self) -> Option<&PullRequestMerge> {
+        match &self.origin {
+            WriteOrigin::PullRequestMerge(m) => Some(m),
+            WriteOrigin::Direct => None,
+        }
     }
 
     /// Creates a ref: the old value is the zero oid.

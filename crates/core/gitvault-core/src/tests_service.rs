@@ -30,7 +30,7 @@ mod tests {
         refs.set(repo(), &name(), oid(A));
         let (db, rec) = (MemDb::default(), MemReconcile::default());
         let (prot, hooks) = (MemProtections::default(), MemHooks::default());
-        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default() };
+        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default(), status_checks: &crate::memory::FailClosedStatusChecks };
 
         let out = svc.update_ref(&Principal::actor(7), update(A, B)).await.unwrap();
 
@@ -49,12 +49,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn forced_is_recorded_when_the_rules_computed_fast_forward() {
+        use crate::outbox::OutboxPayload;
+        use crate::protection::BranchProtection;
+        let refs = MemRefs::default();
+        refs.set(repo(), &name(), oid(A));
+        let (db, rec, hooks) = (MemDb::default(), MemReconcile::default(), MemHooks::default());
+        let prot = MemProtections::default();
+        // Force pushes blocked, but actor 7 may force push.
+        let mut p = BranchProtection::new(1, "main");
+        p.block_force_pushes = Some(std::collections::HashSet::from([7]));
+        prot.add(repo(), p);
+        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default(), status_checks: &crate::memory::FailClosedStatusChecks };
+
+        svc.update_ref(&Principal::actor(7), update(A, B)).await.unwrap();
+        let OutboxPayload::RefUpdated { forced, .. } = &db.outbox()[0].payload else { panic!() };
+        assert_eq!(*forced, Some(true), "B does not descend from A");
+    }
+
+    #[tokio::test]
     async fn denied_command_never_touches_git_or_db() {
         let refs = MemRefs::default();
         refs.set(repo(), &name(), oid(A));
         let (db, rec) = (MemDb::default(), MemReconcile::default());
         let (prot, hooks) = (MemProtections::default(), MemHooks::default());
-        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &DenyAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default() };
+        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &DenyAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default(), status_checks: &crate::memory::FailClosedStatusChecks };
 
         let err = svc.update_ref(&Principal::Anonymous, update(A, B)).await.unwrap_err();
 
@@ -69,7 +88,7 @@ mod tests {
         refs.set(repo(), &name(), oid(B)); // someone else moved it
         let (db, rec) = (MemDb::default(), MemReconcile::default());
         let (prot, hooks) = (MemProtections::default(), MemHooks::default());
-        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default() };
+        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default(), status_checks: &crate::memory::FailClosedStatusChecks };
 
         let err = svc.update_ref(&Principal::Anonymous, update(A, Z)).await.unwrap_err();
 
@@ -89,7 +108,7 @@ mod tests {
         db.fail_next(StorageError::Deadlock);
         let rec = MemReconcile::default();
         let (prot, hooks) = (MemProtections::default(), MemHooks::default());
-        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default() };
+        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default(), status_checks: &crate::memory::FailClosedStatusChecks };
 
         let err = svc.update_ref(&Principal::Anonymous, update(A, B)).await.unwrap_err();
 
@@ -105,7 +124,7 @@ mod tests {
         let refs = MemRefs::default();
         let (db, rec) = (MemDb::default(), MemReconcile::default());
         let (prot, hooks) = (MemProtections::default(), MemHooks::default());
-        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default() };
+        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default(), status_checks: &crate::memory::FailClosedStatusChecks };
 
         svc.update_ref(&Principal::Anonymous, update(Z, A)).await.unwrap();
 
@@ -123,7 +142,7 @@ mod tests {
         let mut p = BranchProtection::new(1, "main");
         p.block_force_pushes = Some(Default::default()); // A -> B is not a fast-forward here
         prot.add(repo(), p);
-        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default() };
+        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default(), status_checks: &crate::memory::FailClosedStatusChecks };
 
         let err = svc.update_ref(&Principal::Anonymous, update(A, B)).await.unwrap_err();
 
@@ -140,7 +159,7 @@ mod tests {
         refs.set(repo(), &name(), oid(A));
         let (db, rec, prot, hooks) = (MemDb::default(), MemReconcile::default(), MemProtections::default(), MemHooks::default());
         hooks.reject_when_name_contains("main", "no pushes to main\n");
-        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default() };
+        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default(), status_checks: &crate::memory::FailClosedStatusChecks };
 
         let err = svc.update_ref(&Principal::Anonymous, update(A, B)).await.unwrap_err();
 
@@ -154,7 +173,7 @@ mod tests {
         use crate::refs::RefName;
         let refs = MemRefs::default();
         let (db, rec, prot, hooks) = (MemDb::default(), MemReconcile::default(), MemProtections::default(), MemHooks::default());
-        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default() };
+        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default(), status_checks: &crate::memory::FailClosedStatusChecks };
         let cmd = UpdateRef::new(repo(), RefName::new("HEAD").unwrap(), oid(A), Oid::new(&"0".repeat(40)).unwrap()).unwrap();
         let err = svc.update_ref(&Principal::Anonymous, cmd).await.unwrap_err();
         assert_eq!(err, ServiceError::Rejected(Rejection::InvalidName("Refusing to write ref outside the refs/ namespace".into())));
@@ -190,7 +209,7 @@ mod tests {
         let rs = MemRulesets::default();
         rs.set_default_branch(repo(), "main");
         rs.add(repo(), ruleset(7, vec![Rule::NonFastForward]));
-        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &rs };
+        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &rs, status_checks: &crate::memory::FailClosedStatusChecks };
 
         let err = svc.update_ref(&Principal::Anonymous, update(A, B)).await.unwrap_err();
 
@@ -211,7 +230,7 @@ mod tests {
         let mut r = ruleset(1, vec![Rule::Update, Rule::NonFastForward]);
         r.enforcement = RulesetEnforcement::Evaluate;
         rs.add(repo(), r);
-        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &rs };
+        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &rs, status_checks: &crate::memory::FailClosedStatusChecks };
 
         svc.update_ref(&Principal::Anonymous, update(A, B)).await.unwrap();
         assert_eq!(refs.get(repo(), &name()), Some(oid(B)));
@@ -267,7 +286,7 @@ mod tests {
 
         async fn run(f: &Fx, p: &Principal, cmd: UpdateRef) -> Result<(), ServiceError> {
             let (db, rec, prot, hooks) = (MemDb::default(), MemReconcile::default(), MemProtections::default(), MemHooks::default());
-            let svc = UpdateRefService { refs: &f.refs, tx: &db, reconcile: &rec, authz: &f.authz, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default() };
+            let svc = UpdateRefService { refs: &f.refs, tx: &db, reconcile: &rec, authz: &f.authz, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default(), status_checks: &crate::memory::FailClosedStatusChecks };
             svc.update_ref(p, cmd).await.map(|_| ())
         }
 
@@ -326,5 +345,70 @@ mod tests {
             let f = fx();
             run(&f, &token(false, CredentialKind::FineGrainedToken), update(A, Z)).await.unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn status_checks_are_judged_on_the_commit_graph_and_pr_merges_use_the_head() {
+        use crate::error::Rejection;
+        use crate::memory::MemStatusChecks;
+        use crate::ports::{CommitInfo, StatusCheckCommits};
+        use crate::protection::{BranchProtection, Enforcement, StatusCheckVerdict};
+        use crate::refs::{PullRequestMerge, ReviewVerdict, WriteOrigin};
+        const C: &str = "3333333333333333333333333333333333333333";
+        const T1: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        const T2: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        let refs = MemRefs::default();
+        refs.set(repo(), &name(), oid(A));
+        refs.add_commit(oid(A), CommitInfo { tree: oid(T1), parents: vec![] });
+        // B: a squash commit on A, with the head C's tree.
+        refs.add_commit(oid(B), CommitInfo { tree: oid(T2), parents: vec![oid(A)] });
+        refs.add_commit(oid(C), CommitInfo { tree: oid(T2), parents: vec![oid(A)] });
+        let (db, rec, hooks) = (MemDb::default(), MemReconcile::default(), MemHooks::default());
+        let prot = MemProtections::default();
+        let mut p = BranchProtection::new(1, "main");
+        p.required_status_checks = Some((Enforcement::Everyone, vec!["ci".into()]));
+        prot.add(repo(), p);
+        let checks = MemStatusChecks::default();
+        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default(), status_checks: &checks };
+
+        let err = svc.update_ref(&Principal::Anonymous, update(A, B)).await.unwrap_err();
+        assert_eq!(err, ServiceError::Rejected(Rejection::ProtectedBranch { message: "Required status check \"ci\" is expected.".into() }));
+        assert_eq!(
+            checks.queries()[0],
+            StatusCheckCommits { after: oid(B), after_tree: oid(T2), parents: vec![(oid(A), oid(T1))], before: Some(oid(A)) }
+        );
+
+        // A pull request merge is judged with the base tip and the head as parents.
+        checks.set(&["ci"], StatusCheckVerdict::Fulfilled);
+        let merge = update(A, B).with_origin(WriteOrigin::PullRequestMerge(PullRequestMerge {
+            number: 1,
+            head: oid(C),
+            review: ReviewVerdict::Fulfilled,
+            threads_resolved: true,
+        }));
+        svc.update_ref(&Principal::Anonymous, merge).await.unwrap();
+        assert_eq!(checks.queries()[1].parents, vec![(oid(A), oid(T1)), (oid(C), oid(T2))]);
+        assert_eq!(refs.get(repo(), &name()), Some(oid(B)));
+    }
+
+    #[tokio::test]
+    async fn status_checks_fail_closed_without_commit_data() {
+        use crate::error::Rejection;
+        use crate::memory::MemStatusChecks;
+        use crate::protection::{BranchProtection, Enforcement, StatusCheckVerdict};
+        let refs = MemRefs::default();
+        refs.set(repo(), &name(), oid(A));
+        let (db, rec, hooks) = (MemDb::default(), MemReconcile::default(), MemHooks::default());
+        let prot = MemProtections::default();
+        let mut p = BranchProtection::new(1, "main");
+        p.required_status_checks = Some((Enforcement::Everyone, vec!["ci".into()]));
+        prot.add(repo(), p);
+        let checks = MemStatusChecks::default();
+        checks.set(&["ci"], StatusCheckVerdict::Fulfilled);
+        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default(), status_checks: &checks };
+
+        let err = svc.update_ref(&Principal::Anonymous, update(A, B)).await.unwrap_err();
+        assert_eq!(err, ServiceError::Rejected(Rejection::ProtectedBranch { message: "Required status check \"ci\" is expected.".into() }));
+        assert!(checks.queries().is_empty());
     }
 }

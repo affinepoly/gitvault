@@ -18,10 +18,11 @@ use crate::error::{Rejection, ServiceError};
 use crate::outbox::{OutboxPayload, UnixMillis};
 use crate::ports::{
     HookOutcome, OutboxEnvelope, PreReceiveHooks, ProtectionStore, PushRecord, ReconcileQueue, RefReader, RefStore,
-    RulesetStore, Transactional,
+    RulesetStore, StatusCheckCommits, StatusCheckOracle, StatusCheckQuery, Transactional,
 };
-use crate::protection::{self, Actor, Facts, Outcome, UpdateKind};
-use crate::rulesets::{self, BypassContext, Combined};
+use crate::memory::FailClosedStatusChecks;
+use crate::protection::{self, Actor, Facts, RuleData, UpdateKind};
+use crate::rulesets::{self, BypassContext, Combined, RuleSuite};
 use crate::refs::UpdateRef;
 
 /// Legacy `WorkflowUpdatesPolicy::WORKFLOW_DIRS`.
@@ -52,7 +53,9 @@ pub fn authorize<A: Authorizer>(
     }
 }
 
-pub struct UpdateRefService<'a, R, T, Q, A, P, H, S> {
+/// The ref write path. `C` answers required status checks; callers without
+/// status data pass `&FailClosedStatusChecks`, which fails those rules closed.
+pub struct UpdateRefService<'a, R, T, Q, A, P, H, S, C = FailClosedStatusChecks> {
     pub refs: &'a R,
     pub tx: &'a T,
     pub reconcile: &'a Q,
@@ -60,6 +63,7 @@ pub struct UpdateRefService<'a, R, T, Q, A, P, H, S> {
     pub protections: &'a P,
     pub hooks: &'a H,
     pub rulesets: &'a S,
+    pub status_checks: &'a C,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -69,7 +73,7 @@ pub struct Updated {
     pub after: crate::refs::Oid,
 }
 
-impl<R, T, Q, A, P, H, S> UpdateRefService<'_, R, T, Q, A, P, H, S>
+impl<R, T, Q, A, P, H, S, C> UpdateRefService<'_, R, T, Q, A, P, H, S, C>
 where
     R: RefStore + RefReader,
     T: Transactional,
@@ -78,6 +82,7 @@ where
     P: ProtectionStore,
     H: PreReceiveHooks,
     S: RulesetStore,
+    C: StatusCheckOracle,
 {
     pub async fn update_ref(&self, principal: &Principal, cmd: UpdateRef) -> Result<Updated, ServiceError> {
         // 1. authorize: no write yet.
@@ -87,7 +92,7 @@ where
         self.check_workflow_files(principal, &cmd).await?;
 
         // 2. rules: rulesets and classic branch protections.
-        self.check_rules(principal, &cmd).await?;
+        let forced = self.check_rules(principal, &cmd).await?;
 
         // 3. name guards (legacy `write_ref`). The namespace guard applies to
         // every write, deletions included; the rest skip deletions.
@@ -115,8 +120,8 @@ where
             before: cmd.expected_old.clone(),
             after: cmd.new.clone(),
         };
-        // `forced` stays `None`: the fast-forward fact is computed only when a
-        // rule needs it, and consumers that care can compute it from git.
+        // `forced` is known only when a rule needed the fast-forward fact;
+        // otherwise it stays `None` and consumers can compute it from git.
         let outbox = [OutboxEnvelope {
             repo: cmd.repo,
             occurred_at: UnixMillis::now(),
@@ -125,7 +130,7 @@ where
                 ref_name: cmd.name.clone(),
                 before: cmd.expected_old.clone(),
                 after: cmd.new.clone(),
-                forced: None,
+                forced,
             },
         }];
 
@@ -172,8 +177,32 @@ where
     /// Legacy `Git::Ref#check_rules` (`ref.rb:1299`): one rule suite with the
     /// `ref_ruleset` runs first and the `protected_branch` runs after. If any
     /// ruleset run failed the write fails with `RulesetViolation`, otherwise
-    /// with `ProtectedBranch`.
-    async fn check_rules(&self, principal: &Principal, cmd: &UpdateRef) -> Result<(), ServiceError> {
+    /// with `ProtectedBranch`. Returns whether the update is forced (not a
+    /// fast-forward) when the rules computed it.
+    async fn check_rules(&self, principal: &Principal, cmd: &UpdateRef) -> Result<Option<bool>, ServiceError> {
+        let (suite, forced) = self.evaluate_rules_and_forced(principal, cmd).await?;
+        match suite.combined() {
+            Combined::Allowed => Ok(forced),
+            Combined::ProtectedBranch(message) => Err(ServiceError::Rejected(Rejection::ProtectedBranch { message })),
+            Combined::RulesetViolation(message) => Err(ServiceError::Rejected(Rejection::RulesetViolation { message })),
+        }
+    }
+
+    /// Evaluates the rule suite for `cmd` as `principal` without writing
+    /// anything: the runs behind [`Self::update_ref`]'s rule check. Pull
+    /// request mergeability reads `RuleSuite::failed_rule_types` from it.
+    /// Authorization is not checked here.
+    pub async fn evaluate_rules(&self, principal: &Principal, cmd: &UpdateRef) -> Result<RuleSuite, ServiceError> {
+        Ok(self.evaluate_rules_and_forced(principal, cmd).await?.0)
+    }
+
+    /// [`Self::evaluate_rules`], plus `Some(forced)` for an update when the
+    /// fast-forward fact was looked up.
+    async fn evaluate_rules_and_forced(
+        &self,
+        principal: &Principal,
+        cmd: &UpdateRef,
+    ) -> Result<(RuleSuite, Option<bool>), ServiceError> {
         let all = self.protections.protections(cmd.repo).await?;
         let sets = self.rulesets.rulesets(cmd.repo).await?;
         let rule = protection::select(&all, cmd.name.as_str());
@@ -205,8 +234,35 @@ where
             false
         };
         let facts = Facts { kind, fast_forward, contains_merge_commit };
-        let actor_id = principal.actor_id();
 
+        // Status check verdicts for every required_status_checks configuration.
+        let mut requirements = rulesets::status_check_requirements(&sets, cmd.name.as_str(), kind);
+        if let Some(req) = rule.and_then(|r| protection::status_check_requirement(r, kind, ref_exists)) {
+            if !requirements.contains(&req) {
+                requirements.push(req);
+            }
+        }
+        let mut data = RuleData { origin: cmd.origin.clone(), status_checks: Vec::new() };
+        if !requirements.is_empty() {
+            // Without commit data the requirements get no verdict and fail closed.
+            if let Some(commits) = self.status_check_commits(cmd).await? {
+                let has_merge_queue =
+                    rule.is_some_and(|r| r.merge_queue.is_some()) || rulesets::has_merge_queue(&sets, cmd.name.as_str());
+                for req in requirements {
+                    let query = StatusCheckQuery {
+                        repo: cmd.repo,
+                        ref_name: &cmd.name,
+                        requirement: &req,
+                        has_merge_queue,
+                        commits: &commits,
+                    };
+                    let verdict = self.status_checks.evaluate(query).await?;
+                    data.status_checks.push((req, verdict));
+                }
+            }
+        }
+
+        let actor_id = principal.actor_id();
         let ruleset_eval = if sets.rulesets.is_empty() {
             rulesets::Evaluation::default()
         } else {
@@ -214,25 +270,45 @@ where
                 actor_id,
                 can_write: self.authz.decide(principal, Action::WriteRef, cmd.repo) == Decision::Allow,
                 is_admin: self.authz.decide(principal, Action::AdminRepo, cmd.repo) == Decision::Allow,
-                is_pull_request: false,
+                is_pull_request: cmd.pull_request_merge().is_some(),
             };
-            rulesets::evaluate(&sets, cmd.name.as_str(), facts, &ctx)
+            rulesets::evaluate_with(&sets, cmd.name.as_str(), facts, &ctx, &data)
         };
         let classic = match rule {
-            None => Outcome::Allowed,
+            None => Vec::new(),
             Some(rule) => {
                 let actor = Actor {
                     id: actor_id,
                     is_admin: self.authz.decide(principal, Action::BypassBranchProtection, cmd.repo) == Decision::Allow,
                 };
-                protection::evaluate(rule, facts, ref_exists, actor)
+                protection::evaluate_runs(rule, facts, &data, ref_exists, actor)
             }
         };
-        match rulesets::combine(&ruleset_eval, classic) {
-            Combined::Allowed => Ok(()),
-            Combined::ProtectedBranch(message) => Err(ServiceError::Rejected(Rejection::ProtectedBranch { message })),
-            Combined::RulesetViolation(message) => Err(ServiceError::Rejected(Rejection::RulesetViolation { message })),
+        let forced = (needed.fast_forward && kind == UpdateKind::Update).then_some(!fast_forward);
+        Ok((RuleSuite { rulesets: ruleset_eval, classic }, forced))
+    }
+
+    /// The commit graph status checks are judged on, or `None` when the ref
+    /// reader cannot describe the commits (fail closed).
+    async fn status_check_commits(&self, cmd: &UpdateRef) -> Result<Option<StatusCheckCommits>, ServiceError> {
+        let Some(after) = self.refs.commit_info(cmd.repo, &cmd.new).await? else {
+            return Ok(None);
+        };
+        let before = (!cmd.is_create()).then(|| cmd.expected_old.clone());
+        // A pull request merge is judged as legacy judges the test merge
+        // commit: parents are the base tip and the head.
+        let parent_oids = match (cmd.pull_request_merge(), &before) {
+            (Some(m), Some(base)) => vec![base.clone(), m.head.clone()],
+            _ => after.parents,
+        };
+        let mut parents = Vec::with_capacity(parent_oids.len());
+        for p in parent_oids {
+            let Some(info) = self.refs.commit_info(cmd.repo, &p).await? else {
+                return Ok(None);
+            };
+            parents.push((p, info.tree));
         }
+        Ok(Some(StatusCheckCommits { after: cmd.new.clone(), after_tree: after.tree, parents, before }))
     }
 }
 

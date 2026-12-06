@@ -26,5 +26,7 @@ mod tests_service;
 
 pub use error::{ErrorKind, GitError, ServiceError, StorageError};
 pub use ids::{shard_for, RepoId, RepoScope, Shard, ShardCount};
-pub use refs::{ObjectType, Oid, RefName, RefNameError, UpdateRef, UpdateRefError};
+pub use refs::{
+    ObjectType, Oid, PullRequestMerge, RefName, RefNameError, ReviewVerdict, UpdateRef, UpdateRefError, WriteOrigin,
+};
 pub use service::{authorize, Authorized, UpdateRefService, Updated};

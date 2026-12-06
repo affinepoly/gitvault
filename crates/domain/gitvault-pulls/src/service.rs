@@ -15,10 +15,11 @@ use gitvault_core::auth::Principal;
 use gitvault_core::error::{Rejection, ServiceError};
 use gitvault_core::ids::RepoId;
 use gitvault_core::ports::{
-    PreReceiveHooks, ProtectionStore, ReconcileQueue, RefReader, RefStore, RulesetStore,
+    PreReceiveHooks, ProtectionStore, ReconcileQueue, RefReader, RefStore, RulesetStore, StatusCheckOracle,
     Transactional,
 };
-use gitvault_core::refs::{Oid, RefName, UpdateRef};
+use gitvault_core::refs::{Oid, PullRequestMerge, RefName, ReviewVerdict, UpdateRef, WriteOrigin};
+use gitvault_core::protection::PULL_REQUEST_REQUIRED;
 use gitvault_core::{GitError, UpdateRefService, Updated};
 use gitvault_issues::ids::{IssueId, PullRequestId, UserId};
 
@@ -46,7 +47,7 @@ pub trait RefWriter: Send + Sync {
     ) -> impl Future<Output = Result<Updated, ServiceError>> + 'a;
 }
 
-impl<R, T, Q, A, P, H, S> RefWriter for UpdateRefService<'_, R, T, Q, A, P, H, S>
+impl<R, T, Q, A, P, H, S, C> RefWriter for UpdateRefService<'_, R, T, Q, A, P, H, S, C>
 where
     R: RefStore + RefReader + Sync,
     T: Transactional + Sync,
@@ -55,6 +56,7 @@ where
     P: ProtectionStore + Sync,
     H: PreReceiveHooks + Sync,
     S: RulesetStore + Sync,
+    C: StatusCheckOracle + Sync,
     Self: Send + Sync,
 {
     fn current<'a>(
@@ -146,6 +148,33 @@ pub struct MergeRequest<'a> {
     pub author: Signature,
     /// Legacy web committer for merge and squash; the actor for rebase.
     pub committer: Signature,
+    /// The review decision for the base branch's pull request policy
+    /// ([`reviews::evaluate_review_policy`] over
+    /// [`reviews::ReviewPolicy::most_restrictive`], or
+    /// [`reviews::decision_without_policy`]). The write path's `pull_request`
+    /// rule accepts the merge when it is fulfilled.
+    pub review: reviews::ReviewDecision,
+    /// Every conversation thread is resolved (legacy
+    /// `all_pull_request_review_threads_resolved?`), for the
+    /// `required_review_thread_resolution` rule.
+    pub threads_resolved: bool,
+}
+
+/// The write origin of a pull request merge: what the core rules need from
+/// the review decision (legacy `PullRequestReviewRule#check_reviews`,
+/// pull_request_review_rule.rb:551-733).
+pub fn merge_origin(pull: &PullRequest, review: &reviews::ReviewDecision, threads_resolved: bool) -> WriteOrigin {
+    let review = if review.fulfilled {
+        ReviewVerdict::Fulfilled
+    } else {
+        ReviewVerdict::NotFulfilled { message: review.message.clone().unwrap_or_else(|| PULL_REQUEST_REQUIRED.into()) }
+    };
+    WriteOrigin::PullRequestMerge(PullRequestMerge {
+        number: pull.number.0,
+        head: pull.head.sha.clone(),
+        review,
+        threads_resolved,
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -276,7 +305,8 @@ where
                 MergeFailCode::Rewrite,
                 "Could not re-write the merge commit for some reason",
             )
-        })?;
+        })?
+        .with_origin(merge_origin(pull, &req.review, req.threads_resolved));
     match writer.update_ref(principal, cmd).await {
         Ok(_) => {}
         Err(ServiceError::Rejected(Rejection::ProtectedBranch { message })) => {
@@ -451,7 +481,85 @@ mod tests {
             },
             author: sig(),
             committer: sig(),
+            review: reviews::decision_without_policy(&[]),
+            threads_resolved: true,
         }
+    }
+
+    #[tokio::test]
+    async fn merge_origin_satisfies_pull_request_rule() {
+        use gitvault_core::memory::MemStatusChecks;
+        use gitvault_core::protection::PullRequestRule;
+        use std::collections::HashSet;
+
+        let (store, issues, pull) = setup().await;
+        let refs = MemRefs::default();
+        refs.set(repo(1), &main_ref(), oid('a'));
+        let (db, rec, hooks, rules) = (
+            MemDb::default(),
+            MemReconcile::default(),
+            MemHooks::default(),
+            MemRulesets::default(),
+        );
+        let prot = MemProtections::default();
+        let mut bp = BranchProtection::new(1, "main");
+        bp.pull_request = Some(PullRequestRule {
+            enforcement: Enforcement::Everyone,
+            allowances: HashSet::new(),
+        });
+        bp.required_review_thread_resolution = Some(Enforcement::Everyone);
+        prot.add(repo(1), bp);
+        let checks = MemStatusChecks::default();
+        let svc = UpdateRefService {
+            refs: &refs,
+            tx: &db,
+            reconcile: &rec,
+            authz: &AllowAll,
+            protections: &prot,
+            hooks: &hooks,
+            rulesets: &rules,
+            status_checks: &checks,
+        };
+        let merger = MemMerger::new(oid('d'));
+        let settings = RepoMergeSettings::default();
+        let p = Principal::actor(9);
+
+        // Review policy not met: the rule fails with the decision's message.
+        let mut r = request(&pull, &settings, MergeMethod::Merge);
+        r.review = reviews::ReviewDecision {
+            fulfilled: false,
+            code: reviews::DecisionCode::ReviewPolicyNotSatisfied,
+            summary: Some("Review required".into()),
+            message: Some(reviews::required_reviews_message(1)),
+        };
+        let err = merge(&svc, &store, &issues, &merger, &p, r).await.unwrap_err();
+        let PullError::Merge(f) = err else { panic!("{err:?}") };
+        assert_eq!(f.code, MergeFailCode::ProtectedBranch);
+        assert_eq!(f.message, "At least 1 approving review is required by reviewers with write access.");
+
+        // Unresolved threads still block.
+        let mut r = request(&pull, &settings, MergeMethod::Merge);
+        r.threads_resolved = false;
+        let err = merge(&svc, &store, &issues, &merger, &p, r).await.unwrap_err();
+        let PullError::Merge(f) = err else { panic!("{err:?}") };
+        assert_eq!(f.message, "All comments must be resolved.");
+
+        // A direct write is still refused.
+        let direct = UpdateRef::new(repo(1), main_ref(), oid('a'), oid('e')).unwrap();
+        let err = svc.update_ref(&p, direct).await.unwrap_err();
+        assert_eq!(
+            err,
+            ServiceError::Rejected(Rejection::ProtectedBranch {
+                message: format!("All comments must be resolved. {PULL_REQUEST_REQUIRED}")
+            })
+        );
+
+        // Review fulfilled, threads resolved: the merge goes through.
+        merge(&svc, &store, &issues, &merger, &p, request(&pull, &settings, MergeMethod::Merge))
+            .await
+            .unwrap();
+        assert_eq!(refs.get(repo(1), &main_ref()), Some(oid('d')));
+        assert!(checks.queries().is_empty(), "no status checks are required");
     }
 
     #[tokio::test]
@@ -474,6 +582,7 @@ mod tests {
             protections: &prot,
             hooks: &hooks,
             rulesets: &rules,
+            status_checks: &gitvault_core::memory::FailClosedStatusChecks,
         };
         let merger = MemMerger::new(oid('d'));
         let settings = RepoMergeSettings::default();
@@ -533,6 +642,7 @@ mod tests {
             protections: &prot,
             hooks: &hooks,
             rulesets: &rules,
+            status_checks: &gitvault_core::memory::FailClosedStatusChecks,
         };
         let merger = MemMerger::new(oid('d'));
         let settings = RepoMergeSettings::default();
@@ -580,6 +690,7 @@ mod tests {
             protections: &prot,
             hooks: &hooks,
             rulesets: &rules,
+            status_checks: &gitvault_core::memory::FailClosedStatusChecks,
         };
         let merger = MemMerger::new(oid('d'));
         let p = Principal::actor(9);

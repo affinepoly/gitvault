@@ -52,6 +52,7 @@ pub struct ProtectedBranchRow {
     pub create_protected: bool,
     pub authorized_actors_only: bool,
     pub required_status_checks_enforcement_level: i32,
+    pub strict_required_status_checks_policy: bool,
     pub block_force_pushes_enforcement_level: i32,
     pub block_deletions_enforcement_level: i32,
     pub pull_request_reviews_enforcement_level: i32,
@@ -68,6 +69,8 @@ pub struct ProtectedBranchRow {
 pub struct ProtectionChildren {
     /// `required_status_checks.context`, ordered by id (legacy `has_many ... order("id")`).
     pub status_check_contexts: Vec<Vec<u8>>,
+    /// `required_status_checks.integration_id` where set, by context.
+    pub status_check_integrations: Vec<(Vec<u8>, u64)>,
     /// `required_deployments.environment`, ordered by id.
     pub deployment_environments: Vec<String>,
     /// `branch_actor_allowances` with `actor_type = 'User'` and policy `pull_request`.
@@ -119,6 +122,10 @@ pub fn to_model(row: ProtectedBranchRow, children: ProtectionChildren) -> Result
             Some((e, contexts))
         }
     };
+    p.strict_required_status_checks = row.strict_required_status_checks_policy;
+    for (ctx, app) in children.status_check_integrations {
+        p.required_status_check_apps.insert(utf8("required_status_checks.context", id, ctx)?, app);
+    }
     // The non_fast_forward and deletion rules ignore the level's value
     // (`enabled_enforcement_level(non_admins_possible: false)`, :606, :628);
     // only `off` versus not-`off` matters, but unknown values still fail.
@@ -153,7 +160,8 @@ impl MysqlProtectionStore {
     async fn load(&self, repo: RepoId) -> Result<Vec<BranchProtection>, StorageError> {
         let rows = sqlx::query(
             "SELECT id, name, create_protected, authorized_actors_only, \
-             required_status_checks_enforcement_level, block_force_pushes_enforcement_level, \
+             required_status_checks_enforcement_level, strict_required_status_checks_policy, \
+             block_force_pushes_enforcement_level, \
              block_deletions_enforcement_level, pull_request_reviews_enforcement_level, \
              signature_requirement_enforcement_level, linear_history_requirement_enforcement_level, \
              merge_queue_enforcement_level, required_deployments_enforcement_level, \
@@ -177,10 +185,14 @@ impl MysqlProtectionStore {
         let in_list = placeholders(ids.len());
 
         // The statements below interpolate only `?` placeholders.
-        let sql = format!("SELECT protected_branch_id, context FROM required_status_checks WHERE protected_branch_id IN ({in_list}) ORDER BY id");
+        let sql = format!("SELECT protected_branch_id, context, integration_id FROM required_status_checks WHERE protected_branch_id IN ({in_list}) ORDER BY id");
         for r in self.fetch(&self.repositories, &sql, &ids, &[], "required_status_checks").await? {
             let (bid, ctx): (u64, Vec<u8>) = pair(&r, "context").map_err(|e| map("required_status_checks", &e))?;
+            let app: Option<u64> = r.try_get("integration_id").map_err(|e| map("required_status_checks", &e))?;
             if let Some(c) = children.get_mut(&bid) {
+                if let Some(app) = app {
+                    c.status_check_integrations.push((ctx.clone(), app));
+                }
                 c.status_check_contexts.push(ctx);
             }
         }
@@ -271,6 +283,7 @@ fn decode_branch(r: &sqlx::mysql::MySqlRow) -> Result<ProtectedBranchRow, sqlx::
         create_protected: r.try_get("create_protected")?,
         authorized_actors_only: r.try_get("authorized_actors_only")?,
         required_status_checks_enforcement_level: r.try_get("required_status_checks_enforcement_level")?,
+        strict_required_status_checks_policy: r.try_get("strict_required_status_checks_policy")?,
         block_force_pushes_enforcement_level: r.try_get("block_force_pushes_enforcement_level")?,
         block_deletions_enforcement_level: r.try_get("block_deletions_enforcement_level")?,
         pull_request_reviews_enforcement_level: r.try_get("pull_request_reviews_enforcement_level")?,
@@ -302,6 +315,7 @@ mod tests {
             create_protected: false,
             authorized_actors_only: false,
             required_status_checks_enforcement_level: 0,
+            strict_required_status_checks_policy: true,
             block_force_pushes_enforcement_level: 2,
             block_deletions_enforcement_level: 2,
             pull_request_reviews_enforcement_level: 0,
@@ -352,6 +366,7 @@ mod tests {
         };
         let children = ProtectionChildren {
             status_check_contexts: vec![b"ci".to_vec(), b"lint".to_vec()],
+            status_check_integrations: vec![(b"lint".to_vec(), 9)],
             deployment_environments: vec!["staging".into()],
             pull_request_allowances: HashSet::from([3]),
             force_push_allowances: HashSet::from([4]),
@@ -361,6 +376,8 @@ mod tests {
         assert_eq!(p.pattern, "release/*");
         assert!(p.create_protected);
         assert_eq!(p.required_status_checks, Some((Enforcement::Everyone, vec!["ci".into(), "lint".into()])));
+        assert_eq!(p.required_status_check_apps, HashMap::from([("lint".to_owned(), 9)]));
+        assert!(p.strict_required_status_checks);
         assert_eq!(p.block_force_pushes, Some(HashSet::from([4])));
         assert!(!p.block_deletions);
         assert_eq!(p.pull_request, Some(PullRequestRule { enforcement: Enforcement::NonAdmins, allowances: HashSet::from([3]) }));

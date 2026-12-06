@@ -13,11 +13,13 @@
 //! - `required`: the required status checks evaluator and its legacy messages.
 //! - `ports`, `memory`: storage ports and in-memory adapters.
 //! - `service`: loads reported checks through the ports and runs the evaluator.
+//! - `oracle`: `ChecksStatusOracle`, the core `StatusCheckOracle` port over the stores.
 
 pub mod check;
 pub mod deployment;
 pub mod error;
 pub mod memory;
+pub mod oracle;
 pub mod ports;
 pub mod required;
 pub mod service;
@@ -26,6 +28,7 @@ pub mod status;
 mod text;
 
 pub use error::{ChecksError, Invalid};
+pub use oracle::ChecksStatusOracle;
 pub use required::{
     evaluate, CheckCode, CommitGraph, Decision, DecisionType, ReportedCheck, RequiredCheck, RequiredCheckResult,
 };

@@ -18,12 +18,16 @@
 //!   `i_rule_run.rb:72` (`allowed?` / `failed?`), `i_rule_suite.rb:118,135` (bypass, `failure_messages`)
 //! - `packages/refs/app/models/git/ref.rb:180-210,1299-1337` (`RepositoryRuleViolationError`, `check_rules`)
 //!
-//! Rules that need data the rewrite does not have yet (pull requests, status
-//! checks, the merge queue, signatures, deployments, commit metadata, regex
-//! patterns) **fail closed** with the legacy message for the no-data case.
-//! Evaluate-mode rulesets are evaluated but never block.
+//! Required status checks and the `pull_request` rule read [`RuleData`]
+//! (status check oracle verdicts and the write origin). Rules that need data
+//! the rewrite does not have yet (the merge queue, signatures, deployments,
+//! commit metadata, regex patterns) **fail closed** with the legacy message
+//! for the no-data case. Evaluate-mode rulesets are evaluated but never block.
 
-use crate::protection::{fnmatch_pathname, Facts, NeededFacts, Outcome, UpdateKind};
+use crate::protection::{
+    self, fnmatch_pathname, ClassicRun, Facts, NeededFacts, Outcome, RequiredStatusCheck, RuleData,
+    StatusCheckRequirement, UpdateKind,
+};
 
 #[cfg(test)]
 mod tests;
@@ -129,7 +133,12 @@ pub enum Rule {
     RequiredLinearHistory,
     RequiredSignatures,
     PullRequest,
-    RequiredStatusChecks { contexts: Vec<String>, do_not_enforce_on_create: bool },
+    RequiredStatusChecks {
+        checks: Vec<RequiredStatusCheck>,
+        /// `strict_required_status_checks_policy`.
+        strict: bool,
+        do_not_enforce_on_create: bool,
+    },
     RequiredDeployments { environments: Vec<String> },
     MergeQueue,
     BranchNamePattern(NamePattern),
@@ -222,7 +231,7 @@ pub struct BypassContext {
     pub can_write: bool,
     /// Repository admin (built-in `admin`, and `maintain` by inheritance).
     pub is_admin: bool,
-    /// Whether the update is a pull request merge. Always false for API writes.
+    /// Whether the update is a pull request merge (`WriteOrigin::PullRequestMerge`).
     pub is_pull_request: bool,
 }
 
@@ -297,6 +306,55 @@ pub enum Combined {
     ProtectedBranch(String),
     /// Some ruleset rule failed (even a bypassable one): `RepositoryRuleViolationError`.
     RulesetViolation(String),
+}
+
+/// Every run of one legacy rule suite for a ref update: the ruleset runs and
+/// the failed classic runs.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RuleSuite {
+    pub rulesets: Evaluation,
+    /// Failed `protected_branch` runs, in `generate_rules` order.
+    pub classic: Vec<ClassicRun>,
+}
+
+impl RuleSuite {
+    /// Legacy `failed_rule_types`: the rule type of every failed run
+    /// (evaluate mode excluded), bypassable ones included, de-duplicated in
+    /// suite order (rulesets first). What `mergeability::derive` takes.
+    pub fn failed_rule_types(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let rs = self.rulesets.runs.iter().filter(|r| r.result == RunResult::Failed).map(|r| r.rule_type.as_str());
+        for t in rs.chain(self.classic.iter().map(|r| r.rule_type)) {
+            if !out.iter().any(|o| o == t) {
+                out.push(t.to_owned());
+            }
+        }
+        out
+    }
+
+    /// Legacy `can_bypass_rule_type?`: every failed run of this type is
+    /// bypassable by the actor (and at least one failed).
+    pub fn can_bypass_rule_type(&self, rule_type: &str) -> bool {
+        let rs = self
+            .rulesets
+            .runs
+            .iter()
+            .filter(|r| r.result == RunResult::Failed && r.rule_type == rule_type)
+            .map(|r| r.bypassable);
+        let classic = self.classic.iter().filter(|r| r.rule_type == rule_type).map(|r| r.bypassable);
+        let all: Vec<bool> = rs.chain(classic).collect();
+        !all.is_empty() && all.into_iter().all(|b| b)
+    }
+
+    /// The classic outcome (`RuleSuite#message` of the classic runs).
+    pub fn classic_outcome(&self) -> Outcome {
+        protection::outcome(&self.classic)
+    }
+
+    /// The write decision with the legacy messages ([`combine`]).
+    pub fn combined(&self) -> Combined {
+        combine(&self.rulesets, self.classic_outcome())
+    }
 }
 
 /// Combines the ruleset evaluation with the classic outcome. Legacy builds one
@@ -423,6 +481,34 @@ fn ignored(rule: &Rule, kind: UpdateKind) -> bool {
     }
 }
 
+/// The `required_status_checks` configurations `evaluate_with` will look up
+/// verdicts for, de-duplicated.
+pub fn status_check_requirements(set: &RepositoryRulesets, ref_name: &str, kind: UpdateKind) -> Vec<StatusCheckRequirement> {
+    let mut out: Vec<StatusCheckRequirement> = Vec::new();
+    for rs in applicable(set, ref_name) {
+        for rule in rs.rules.iter().filter(|r| r.available_for(rs.target)) {
+            if let Rule::RequiredStatusChecks { checks, strict, .. } = rule {
+                if checks.is_empty() || ignored(rule, kind) {
+                    continue;
+                }
+                let req = StatusCheckRequirement { checks: checks.clone(), strict: *strict };
+                if !out.contains(&req) {
+                    out.push(req);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Whether an applicable ruleset configures a merge queue for the ref (it
+/// disables strict status checks, `EvalOptions::has_merge_queue`).
+pub fn has_merge_queue(set: &RepositoryRulesets, ref_name: &str) -> bool {
+    applicable(set, ref_name)
+        .into_iter()
+        .any(|rs| rs.rules.iter().any(|r| *r == Rule::MergeQueue && r.available_for(rs.target)))
+}
+
 /// Which git facts `evaluate` will read.
 pub fn needed_facts(set: &RepositoryRulesets, ref_name: &str, kind: UpdateKind) -> NeededFacts {
     let mut needed = NeededFacts::default();
@@ -438,8 +524,20 @@ pub fn needed_facts(set: &RepositoryRulesets, ref_name: &str, kind: UpdateKind) 
     needed
 }
 
-/// Evaluates every applicable ruleset rule for one ref update.
+/// Evaluates every applicable ruleset rule for one ref update, with no
+/// looked-up data (data-dependent rules fail closed).
 pub fn evaluate(set: &RepositoryRulesets, ref_name: &str, facts: Facts, ctx: &BypassContext) -> Evaluation {
+    evaluate_with(set, ref_name, facts, ctx, &RuleData::default())
+}
+
+/// Evaluates every applicable ruleset rule for one ref update.
+pub fn evaluate_with(
+    set: &RepositoryRulesets,
+    ref_name: &str,
+    facts: Facts,
+    ctx: &BypassContext,
+    data: &RuleData,
+) -> Evaluation {
     let kind = facts.kind;
     struct Item<'a> {
         ruleset: &'a Ruleset,
@@ -495,7 +593,7 @@ pub fn evaluate(set: &RepositoryRulesets, ref_name: &str, facts: Facts, ctx: &By
             if i.exempt {
                 return Run { ruleset_id: i.ruleset.id, rule_type, result: RunResult::Skipped, message: None, bypassable: false };
             }
-            let message = if ignored(i.rule, kind) { None } else { rule_failure(i.rule, ref_name, facts, &missing_envs) };
+            let message = if ignored(i.rule, kind) { None } else { rule_failure(i.rule, ref_name, facts, data, &missing_envs) };
             let result = match (&message, evaluate_mode) {
                 (None, false) => RunResult::Allowed,
                 (None, true) => RunResult::EvaluateAllowed,
@@ -509,7 +607,7 @@ pub fn evaluate(set: &RepositoryRulesets, ref_name: &str, facts: Facts, ctx: &By
 }
 
 /// The failure message of one rule, or `None` if it passes.
-fn rule_failure(rule: &Rule, ref_name: &str, facts: Facts, missing_envs: &[String]) -> Option<String> {
+fn rule_failure(rule: &Rule, ref_name: &str, facts: Facts, data: &RuleData, missing_envs: &[String]) -> Option<String> {
     use UpdateKind::*;
     let kind = facts.kind;
     match rule {
@@ -527,14 +625,14 @@ fn rule_failure(rule: &Rule, ref_name: &str, facts: Facts, missing_envs: &[Strin
         }
         // required_signatures_rule.rb:91. Fail closed: no verification.
         Rule::RequiredSignatures => Some("Commits must have verified signatures.".into()),
-        // pull_request_review_rule.rb:645. Fail closed: a direct write is not a merge.
-        Rule::PullRequest => Some("Changes must be made through a pull request.".into()),
-        // required_status_checks_rule.rb:143. Fail closed: every check is "expected".
-        Rule::RequiredStatusChecks { contexts, .. } => match contexts.len() {
-            0 => None,
-            1 => Some(format!("Required status check \"{}\" is expected.", contexts[0])),
-            n => Some(format!("{n} of {n} required status checks are expected.")),
-        },
+        // pull_request_review_rule.rb:551-733: a merge passes when its review
+        // decision is fulfilled; a direct write fails (`:645`).
+        Rule::PullRequest => data.pull_request_failure(),
+        // required_status_checks_rule.rb:47-73: the oracle's verdict, or every
+        // check "expected" without one.
+        Rule::RequiredStatusChecks { checks, strict, .. } => {
+            data.status_check_failure(&StatusCheckRequirement { checks: checks.clone(), strict: *strict })
+        }
         // required_deployments_rule.rb:82. Fail closed: no deployments are known.
         Rule::RequiredDeployments { environments } => (!environments.is_empty()).then(|| {
             let noun = if missing_envs.len() == 1 { "deployment" } else { "deployments" };

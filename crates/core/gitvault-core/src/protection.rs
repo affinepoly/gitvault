@@ -9,14 +9,18 @@
 //! - `packages/rule_engine/app/public/rule_engine/i_rule_suite.rb` (`message`: failed runs joined by " ")
 //! - `packages/refs/app/models/git/ref.rb` (`check_rules`)
 //!
-//! Rules that need data this rewrite does not have yet (pull requests, status
-//! checks, the merge queue, signature verification, deployments, review
-//! threads) **fail closed**: they reject with the legacy message for the
-//! no-data case. Admins can still bypass them where legacy allows. This never
-//! allows a write that legacy would block, but it can block writes legacy
-//! would allow. See `docs/parity/branch-protection.md`.
+//! Required status checks and pull request merges take their data from
+//! [`RuleData`]: verdicts of the `StatusCheckOracle` port and the write's
+//! [`WriteOrigin`]. Rules that need data this rewrite does not have yet (the
+//! merge queue, signature verification, deployments, review threads outside a
+//! pull request merge) **fail closed**: they reject with the legacy message for
+//! the no-data case. Admins can still bypass them where legacy allows. This
+//! never allows a write that legacy would block, but it can block writes
+//! legacy would allow. See `docs/parity/branch-protection.md`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+
+use crate::refs::{ReviewVerdict, WriteOrigin};
 
 /// Who may bypass a rule (legacy enforcement level).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,8 +47,14 @@ pub struct BranchProtection {
     pub required_deployments: Option<(Enforcement, Vec<String>)>,
     pub required_signatures: Option<Enforcement>,
     pub pull_request: Option<PullRequestRule>,
-    /// Required status check contexts.
+    /// Required status check contexts, in id order.
     pub required_status_checks: Option<(Enforcement, Vec<String>)>,
+    /// `strict_required_status_checks_policy`: the branch must be up to date
+    /// before merging (column default true).
+    pub strict_required_status_checks: bool,
+    /// `required_status_checks.integration_id`: the app that must report a
+    /// context, by context.
+    pub required_status_check_apps: HashMap<String, u64>,
     /// `Some` blocks force pushes; the set lists actors allowed to force push.
     pub block_force_pushes: Option<HashSet<u64>>,
     pub block_deletions: bool,
@@ -74,6 +84,8 @@ impl BranchProtection {
             required_signatures: None,
             pull_request: None,
             required_status_checks: None,
+            strict_required_status_checks: true,
+            required_status_check_apps: HashMap::new(),
             block_force_pushes: None,
             block_deletions: false,
             lock_branch: None,
@@ -131,6 +143,88 @@ pub struct NeededFacts {
     pub merge_commits: bool,
 }
 
+/// One required status check: a context, optionally pinned to the app that
+/// must report it (legacy `RequiredStatusCheck` / ruleset
+/// `required_status_checks` parameter entries).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RequiredStatusCheck {
+    pub context: String,
+    pub integration_id: Option<u64>,
+}
+
+impl RequiredStatusCheck {
+    pub fn new(context: impl Into<String>, integration_id: Option<u64>) -> Self {
+        Self { context: context.into(), integration_id }
+    }
+}
+
+/// One `required_status_checks` rule configuration to evaluate.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct StatusCheckRequirement {
+    pub checks: Vec<RequiredStatusCheck>,
+    /// `strict_required_status_checks_policy`.
+    pub strict: bool,
+}
+
+/// The `StatusCheckOracle`'s answer for one requirement.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StatusCheckVerdict {
+    Fulfilled,
+    /// The legacy rule-run message (`required_status_checks_rule.rb:47-73`).
+    Failed { message: String },
+}
+
+/// Data-dependent inputs the caller looked up before evaluating. The default
+/// is a direct write with no status check verdicts, which makes the
+/// data-dependent rules fail closed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RuleData {
+    pub origin: WriteOrigin,
+    /// Verdicts per requirement. A requirement without a verdict fails closed
+    /// with the every-check-missing message.
+    pub status_checks: Vec<(StatusCheckRequirement, StatusCheckVerdict)>,
+}
+
+impl RuleData {
+    /// The message a requirement fails with, or `None` if it is fulfilled.
+    pub fn status_check_failure(&self, req: &StatusCheckRequirement) -> Option<String> {
+        if req.checks.is_empty() {
+            return None;
+        }
+        match self.status_checks.iter().find(|(r, _)| r == req).map(|(_, v)| v) {
+            Some(StatusCheckVerdict::Fulfilled) => None,
+            Some(StatusCheckVerdict::Failed { message }) => Some(message.clone()),
+            None => Some(missing_status_checks_message(&req.checks)),
+        }
+    }
+
+    /// The `pull_request` rule's failure message, or `None` if it passes.
+    /// Legacy `PullRequestReviewRule#check_reviews`
+    /// (pull_request_review_rule.rb:551-733): a merge passes when its review
+    /// decision is fulfilled and otherwise fails with the decision's message.
+    /// A direct write is not matched to a pull request here and fails with
+    /// the "pull request required" message (fail closed; see the parity doc).
+    pub fn pull_request_failure(&self) -> Option<String> {
+        match &self.origin {
+            WriteOrigin::PullRequestMerge(m) => match &m.review {
+                ReviewVerdict::Fulfilled => None,
+                ReviewVerdict::NotFulfilled { message } => Some(message.clone()),
+            },
+            WriteOrigin::Direct => Some(PULL_REQUEST_REQUIRED.into()),
+        }
+    }
+
+    /// Legacy `ThreadResolutionRule#bulk_evaluate` (thread_resolution_rule.rb:16-50):
+    /// a pull request merge passes when its threads are resolved. Direct
+    /// writes fail closed (legacy looks up open pull requests by head sha).
+    pub fn threads_resolved(&self) -> bool {
+        matches!(&self.origin, WriteOrigin::PullRequestMerge(m) if m.threads_resolved)
+    }
+}
+
+/// `pull_request_review_rule.rb:645`.
+pub const PULL_REQUEST_REQUIRED: &str = "Changes must be made through a pull request.";
+
 #[derive(Clone, Copy, Debug)]
 pub struct Actor {
     pub id: Option<u64>,
@@ -161,98 +255,151 @@ fn applies(protection: &BranchProtection, kind: UpdateKind, ref_exists: bool) ->
     !(kind == UpdateKind::Creation && !ref_exists && !protection.create_protected)
 }
 
-struct Run {
-    message: String,
-    bypassable: bool,
+/// The `required_status_checks` requirement `evaluate_runs` will look up,
+/// if the rule applies to this update (it ignores deletions).
+pub fn status_check_requirement(
+    protection: &BranchProtection,
+    kind: UpdateKind,
+    ref_exists: bool,
+) -> Option<StatusCheckRequirement> {
+    if !applies(protection, kind, ref_exists) || kind == UpdateKind::Deletion {
+        return None;
+    }
+    let (_, contexts) = protection.required_status_checks.as_ref()?;
+    if contexts.is_empty() {
+        return None;
+    }
+    let checks = contexts
+        .iter()
+        .map(|c| RequiredStatusCheck::new(c.clone(), protection.required_status_check_apps.get(c).copied()))
+        .collect();
+    Some(StatusCheckRequirement { checks, strict: protection.strict_required_status_checks })
 }
 
-/// Evaluates every rule of `protection` in the legacy `generate_rules` order.
+/// One failed classic rule run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClassicRun {
+    /// The legacy rule type, such as `"pull_request"`.
+    pub rule_type: &'static str,
+    pub message: String,
+    /// Whether this actor may bypass it.
+    pub bypassable: bool,
+}
+
+/// Evaluates every rule of `protection` in the legacy `generate_rules` order,
+/// with no looked-up data (data-dependent rules fail closed).
 pub fn evaluate(protection: &BranchProtection, facts: Facts, ref_exists: bool, actor: Actor) -> Outcome {
-    if !applies(protection, facts.kind, ref_exists) {
+    outcome(&evaluate_runs(protection, facts, &RuleData::default(), ref_exists, actor))
+}
+
+/// Legacy `RuleSuite#message` over the failed runs: allowed when every failed
+/// run is bypassable, otherwise every failed message joined by a space.
+pub fn outcome(failed: &[ClassicRun]) -> Outcome {
+    if failed.iter().all(|r| r.bypassable) {
         return Outcome::Allowed;
+    }
+    let message = failed.iter().map(|r| r.message.as_str()).collect::<Vec<_>>().join(" ");
+    Outcome::Rejected { message }
+}
+
+/// The failed runs of every rule of `protection`, in the legacy
+/// `generate_rules` order.
+pub fn evaluate_runs(
+    protection: &BranchProtection,
+    facts: Facts,
+    data: &RuleData,
+    ref_exists: bool,
+    actor: Actor,
+) -> Vec<ClassicRun> {
+    if !applies(protection, facts.kind, ref_exists) {
+        return Vec::new();
     }
     let kind = facts.kind;
     let admin_bypass = |e: Enforcement| e == Enforcement::NonAdmins && actor.is_admin;
     let in_set = |s: &HashSet<u64>| actor.id.is_some_and(|id| s.contains(&id));
-    let mut failed: Vec<Run> = Vec::new();
-    let mut fail = |message: String, bypassable: bool| failed.push(Run { message, bypassable });
+    let mut failed: Vec<ClassicRun> = Vec::new();
+    let mut fail = |rule_type: &'static str, message: String, bypassable: bool| {
+        failed.push(ClassicRun { rule_type, message, bypassable })
+    };
 
     // required_linear_history: ignores deletions.
     if let Some(e) = protection.required_linear_history {
         if kind != UpdateKind::Deletion && facts.contains_merge_commit {
-            fail("This branch must not contain merge commits.".into(), admin_bypass(e));
+            fail("required_linear_history", "This branch must not contain merge commits.".into(), admin_bypass(e));
         }
     }
     // merge_queue: ignores deletions. Fail closed: no merge queue data.
     if let Some(e) = protection.merge_queue {
         if kind != UpdateKind::Deletion {
-            fail("Changes must be made through the merge queue".into(), admin_bypass(e));
+            fail("merge_queue", "Changes must be made through the merge queue".into(), admin_bypass(e));
         }
     }
-    // required_review_thread_resolution: ignores creation and deletion. Fail closed.
+    // required_review_thread_resolution: ignores creation and deletion. A pull
+    // request merge passes when its threads are resolved; direct writes fail
+    // closed.
     if let Some(e) = protection.required_review_thread_resolution {
-        if kind == UpdateKind::Update {
-            fail("All comments must be resolved.".into(), admin_bypass(e));
+        if kind == UpdateKind::Update && !data.threads_resolved() {
+            fail("required_review_thread_resolution", "All comments must be resolved.".into(), admin_bypass(e));
         }
     }
     // required_deployments: ignores deletions. Fail closed: none are known.
     if let Some((e, envs)) = &protection.required_deployments {
         if kind != UpdateKind::Deletion && !envs.is_empty() {
             let noun = if envs.len() == 1 { "deployment" } else { "deployments" };
-            fail(format!("Missing successful active {} {noun}.", to_sentence(envs)), admin_bypass(*e));
+            fail("required_deployments", format!("Missing successful active {} {noun}.", to_sentence(envs)), admin_bypass(*e));
         }
     }
     // required_signatures: ignores deletions. Fail closed: no verification.
     if let Some(e) = protection.required_signatures {
         if kind != UpdateKind::Deletion {
-            fail("Commits must have verified signatures.".into(), admin_bypass(e));
+            fail("required_signatures", "Commits must have verified signatures.".into(), admin_bypass(e));
         }
     }
-    // pull_request: ignores creation and deletion. A direct ref update is not
-    // a pull request merge. Fail closed: commits merged through a pull request
-    // are not recognised.
+    // pull_request: ignores creation and deletion. A pull request merge
+    // passes when its review decision is fulfilled.
     if let Some(pr) = &protection.pull_request {
         if kind == UpdateKind::Update {
-            fail("Changes must be made through a pull request.".into(), in_set(&pr.allowances) || admin_bypass(pr.enforcement));
+            if let Some(message) = data.pull_request_failure() {
+                fail("pull_request", message, in_set(&pr.allowances) || admin_bypass(pr.enforcement));
+            }
         }
     }
-    // required_status_checks: ignores deletions. Fail closed: no statuses are
-    // known, so every required check is "expected" (missing).
-    if let Some((e, contexts)) = &protection.required_status_checks {
-        if kind != UpdateKind::Deletion && !contexts.is_empty() {
-            fail(status_checks_message(contexts), admin_bypass(*e));
+    // required_status_checks: ignores deletions. The verdict comes from the
+    // status check oracle; without one every required check is "expected".
+    if let Some((e, _)) = &protection.required_status_checks {
+        if let Some(req) = status_check_requirement(protection, kind, ref_exists) {
+            if let Some(message) = data.status_check_failure(&req) {
+                fail("required_status_checks", message, admin_bypass(*e));
+            }
         }
     }
     // non_fast_forward: ignores creation and deletion. Not admin-bypassable;
     // force-push allowances bypass it.
     if let Some(allowed) = &protection.block_force_pushes {
         if kind == UpdateKind::Update && !facts.fast_forward {
-            fail("Cannot force-push to this branch".into(), in_set(allowed));
+            fail("non_fast_forward", "Cannot force-push to this branch".into(), in_set(allowed));
         }
     }
     // deletion: only deletions. Never bypassable.
     if protection.block_deletions && kind == UpdateKind::Deletion {
-        fail("Cannot delete this branch".into(), false);
+        fail("deletion", "Cannot delete this branch".into(), false);
     }
     // lock_branch: every update type.
     if let Some(e) = protection.lock_branch {
-        fail("Cannot change this locked branch".into(), admin_bypass(e));
+        fail("lock_branch", "Cannot change this locked branch".into(), admin_bypass(e));
     }
     // authorization: every update type. Never bypassable.
     if let Some(actors) = &protection.authorized_actors {
         if !in_set(actors) {
             fail(
+                "authorization",
                 format!("You're not authorized to push to this branch. Visit {AUTHORIZATION_DOCS_PLACEHOLDER} for more information."),
                 false,
             );
         }
     }
 
-    if failed.is_empty() || failed.iter().all(|r| r.bypassable) {
-        return Outcome::Allowed;
-    }
-    let message = failed.into_iter().map(|r| r.message).collect::<Vec<_>>().join(" ");
-    Outcome::Rejected { message }
+    failed
 }
 
 /// Replaced by the API layer with the configured docs URL for
@@ -260,12 +407,13 @@ pub fn evaluate(protection: &BranchProtection, facts: Facts, ref_exists: bool, a
 pub const AUTHORIZATION_DOCS_PLACEHOLDER: &str = "{about_protected_branches_url}";
 
 /// Legacy `status_failure_message` when every required check is missing
-/// (`adjective_state` of a missing check is "expected").
-fn status_checks_message(contexts: &[String]) -> String {
-    if contexts.len() == 1 {
-        return format!("Required status check \"{}\" is expected.", contexts[0]);
+/// (`adjective_state` of a missing check is "expected"), the fail-closed
+/// verdict when no status data is available.
+pub fn missing_status_checks_message(checks: &[RequiredStatusCheck]) -> String {
+    if checks.len() == 1 {
+        return format!("Required status check \"{}\" is expected.", checks[0].context);
     }
-    let n = contexts.len();
+    let n = checks.len();
     format!("{n} of {n} required status checks are expected.")
 }
 
@@ -520,6 +668,62 @@ mod tests {
         );
         // Deletions are ignored by both.
         assert_eq!(evaluate(&q, facts(UpdateKind::Deletion), true, dev()), Outcome::Allowed);
+    }
+
+    fn pr_merge(review: ReviewVerdict, threads_resolved: bool) -> RuleData {
+        let head = crate::refs::Oid::new(&"c".repeat(40)).unwrap();
+        RuleData {
+            origin: WriteOrigin::PullRequestMerge(crate::refs::PullRequestMerge { number: 1, head, review, threads_resolved }),
+            status_checks: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn status_check_verdicts_replace_the_fail_closed_message() {
+        let mut p = BranchProtection::new(1, "main");
+        p.required_status_checks = Some((Enforcement::Everyone, vec!["ci".into(), "lint".into()]));
+        p.required_status_check_apps.insert("lint".into(), 7);
+        p.strict_required_status_checks = false;
+        let req = status_check_requirement(&p, UpdateKind::Update, true).unwrap();
+        assert_eq!(req.checks, vec![RequiredStatusCheck::new("ci", None), RequiredStatusCheck::new("lint", Some(7))]);
+        assert!(!req.strict);
+        assert_eq!(status_check_requirement(&p, UpdateKind::Deletion, true), None);
+
+        let run = |data: &RuleData| evaluate_runs(&p, facts(UpdateKind::Update), data, true, dev());
+        // No verdict: fail closed with every check "expected".
+        let failed = run(&RuleData::default());
+        assert_eq!(failed[0].rule_type, "required_status_checks");
+        assert_eq!(failed[0].message, "2 of 2 required status checks are expected.");
+        let mut data = RuleData::default();
+        data.status_checks.push((req.clone(), StatusCheckVerdict::Failed { message: "Required status check \"ci\" is failing.".into() }));
+        assert_eq!(outcome(&run(&data)), Outcome::Rejected { message: "Required status check \"ci\" is failing.".into() });
+        data.status_checks[0].1 = StatusCheckVerdict::Fulfilled;
+        assert!(run(&data).is_empty());
+    }
+
+    #[test]
+    fn pull_request_merges_pass_when_the_review_decision_is_fulfilled() {
+        let mut p = BranchProtection::new(1, "main");
+        p.pull_request = Some(PullRequestRule { enforcement: Enforcement::Everyone, allowances: HashSet::new() });
+        p.required_review_thread_resolution = Some(Enforcement::Everyone);
+        let run = |data: &RuleData| outcome(&evaluate_runs(&p, facts(UpdateKind::Update), data, true, admin()));
+        assert_eq!(
+            run(&RuleData::default()),
+            Outcome::Rejected { message: "All comments must be resolved. Changes must be made through a pull request.".into() }
+        );
+        assert_eq!(run(&pr_merge(ReviewVerdict::Fulfilled, true)), Outcome::Allowed);
+        let unmet = ReviewVerdict::NotFulfilled { message: "Changes requested by reviewers with write access.".into() };
+        assert_eq!(
+            run(&pr_merge(unmet, true)),
+            Outcome::Rejected { message: "Changes requested by reviewers with write access.".into() }
+        );
+        assert_eq!(
+            run(&pr_merge(ReviewVerdict::Fulfilled, false)),
+            Outcome::Rejected { message: "All comments must be resolved.".into() }
+        );
+        let types: Vec<&str> =
+            evaluate_runs(&p, facts(UpdateKind::Update), &RuleData::default(), true, admin()).iter().map(|r| r.rule_type).collect();
+        assert_eq!(types, ["required_review_thread_resolution", "pull_request"]);
     }
 
     #[test]

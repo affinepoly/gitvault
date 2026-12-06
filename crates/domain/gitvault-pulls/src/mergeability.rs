@@ -66,6 +66,16 @@ pub struct ProtectionResult {
     pub git_error: bool,
 }
 
+impl ProtectionResult {
+    /// The core rule suite for the merge ref update (from
+    /// `UpdateRefService::evaluate_rules` with the merge's write origin):
+    /// every failed rule type, bypassable ones included, as legacy's
+    /// `failed_rule_types`. The legacy messages stay in the suite.
+    pub fn from_rule_suite(suite: &gitvault_core::rulesets::RuleSuite) -> Self {
+        Self { failed_rule_types: suite.failed_rule_types(), git_error: false }
+    }
+}
+
 /// Inputs to [`derive`]. Each field names the legacy method it replaces.
 #[derive(Clone, Debug)]
 pub struct MergeabilityInputs {

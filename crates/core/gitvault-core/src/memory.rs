@@ -11,11 +11,11 @@ use crate::auth::{Action, AuthError, Authenticator, Authorizer, Decision, Princi
 use crate::error::{GitError, StorageError};
 use crate::ids::RepoId;
 use crate::ports::{
-    HookOutcome, OutboxEnvelope, PreReceiveHooks, ProtectionStore, PushRecord, ReconcileQueue, RefEntry, RefReader,
-    RefStore, RepoDirectory, RepoInfo, RulesetStore, Transactional,
+    CommitInfo, HookOutcome, OutboxEnvelope, PreReceiveHooks, ProtectionStore, PushRecord, ReconcileQueue, RefEntry,
+    RefReader, RefStore, RepoDirectory, RepoInfo, RulesetStore, StatusCheckOracle, StatusCheckQuery, Transactional,
 };
 use crate::outbox::{DeadLetters, EventId, OutboxRecord, OutboxSource, ProcessedLog, Undecodable};
-use crate::protection::BranchProtection;
+use crate::protection::{missing_status_checks_message, BranchProtection, StatusCheckVerdict};
 use crate::rulesets::{RepositoryRulesets, Ruleset};
 use crate::refs::{ObjectType, Oid, RefName, UpdateRef};
 
@@ -29,6 +29,7 @@ pub struct MemRefs {
     merges: Mutex<HashSet<Oid>>,
     /// Blobs `path -> oid` in the tree of a commit.
     trees: Mutex<HashMap<Oid, BTreeMap<String, Oid>>>,
+    commits: Mutex<HashMap<Oid, CommitInfo>>,
     cas_calls: AtomicU32,
 }
 
@@ -57,6 +58,11 @@ impl MemRefs {
     /// Sets the blob at `path` in the tree of `commit`.
     pub fn add_file(&self, commit: Oid, path: &str, blob: Oid) {
         self.trees.lock().unwrap().entry(commit).or_default().insert(path.to_owned(), blob);
+    }
+
+    /// Records a commit's tree and parents for `commit_info`.
+    pub fn add_commit(&self, oid: Oid, info: CommitInfo) {
+        self.commits.lock().unwrap().insert(oid, info);
     }
 
     pub fn cas_calls(&self) -> u32 {
@@ -178,6 +184,66 @@ impl RefReader for MemRefs {
     ) -> impl Future<Output = Result<Option<Oid>, GitError>> + Send + 'a {
         let oid = self.trees.lock().unwrap().get(commitish).and_then(|t| t.get(path).cloned());
         std::future::ready(Ok(oid))
+    }
+
+    fn commit_info<'a>(
+        &'a self,
+        _repo: RepoId,
+        oid: &'a Oid,
+    ) -> impl Future<Output = Result<Option<CommitInfo>, GitError>> + Send + 'a {
+        std::future::ready(Ok(self.commits.lock().unwrap().get(oid).cloned()))
+    }
+}
+
+/// The status check oracle used where no status data is wired in: every
+/// required check is missing ("expected"), so the rule fails closed.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FailClosedStatusChecks;
+
+impl StatusCheckOracle for FailClosedStatusChecks {
+    fn evaluate<'a>(
+        &'a self,
+        query: StatusCheckQuery<'a>,
+    ) -> impl Future<Output = Result<StatusCheckVerdict, StorageError>> + Send + 'a {
+        let message = missing_status_checks_message(&query.requirement.checks);
+        std::future::ready(Ok(StatusCheckVerdict::Failed { message }))
+    }
+}
+
+/// A status check oracle with fixed answers by context set, for tests.
+/// Unknown requirements fail closed.
+#[derive(Default)]
+pub struct MemStatusChecks {
+    verdicts: Mutex<Vec<(Vec<String>, StatusCheckVerdict)>>,
+    queries: Mutex<Vec<crate::ports::StatusCheckCommits>>,
+}
+
+impl MemStatusChecks {
+    pub fn set(&self, contexts: &[&str], verdict: StatusCheckVerdict) {
+        let key: Vec<String> = contexts.iter().map(|c| (*c).to_owned()).collect();
+        let mut v = self.verdicts.lock().unwrap();
+        v.retain(|(k, _)| *k != key);
+        v.push((key, verdict));
+    }
+
+    /// The commit data of every query, in order.
+    pub fn queries(&self) -> Vec<crate::ports::StatusCheckCommits> {
+        self.queries.lock().unwrap().clone()
+    }
+}
+
+impl StatusCheckOracle for MemStatusChecks {
+    fn evaluate<'a>(
+        &'a self,
+        query: StatusCheckQuery<'a>,
+    ) -> impl Future<Output = Result<StatusCheckVerdict, StorageError>> + Send + 'a {
+        self.queries.lock().unwrap().push(query.commits.clone());
+        let key: Vec<String> = query.requirement.checks.iter().map(|c| c.context.clone()).collect();
+        let found = self.verdicts.lock().unwrap().iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone());
+        let verdict = found.unwrap_or_else(|| StatusCheckVerdict::Failed {
+            message: missing_status_checks_message(&query.requirement.checks),
+        });
+        std::future::ready(Ok(verdict))
     }
 }
 

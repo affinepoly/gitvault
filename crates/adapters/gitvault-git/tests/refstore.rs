@@ -196,7 +196,7 @@ async fn service_end_to_end_with_real_git() {
     f.store.compare_and_swap(&cmd(&f, &zero(), a)).await.unwrap();
     let (db, rec) = (MemDb::default(), MemReconcile::default());
     let (prot, hooks) = (MemProtections::default(), MemHooks::default());
-    let svc = UpdateRefService { refs: &f.store, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default() };
+    let svc = UpdateRefService { refs: &f.store, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default(), status_checks: &gitvault_core::memory::FailClosedStatusChecks };
 
     let out = svc.update_ref(&Principal::Anonymous, cmd(&f, a, b)).await.unwrap();
 
@@ -209,6 +209,23 @@ async fn service_end_to_end_with_real_git() {
     let err = svc.update_ref(&Principal::Anonymous, cmd(&f, a, b)).await.unwrap_err();
     assert_eq!(err.kind(), ErrorKind::Conflict);
     assert_eq!(db.records().len(), 1);
+}
+
+#[tokio::test]
+async fn commit_info_reads_tree_and_parents() {
+    let f = fixture(2);
+    let (a, b) = (&f.commits[0], &f.commits[1]);
+    let tree = git(&f.dir, &["mktree"], Some(""));
+    let merge =
+        Oid::new(&git(&f.dir, &["commit-tree", &tree, "-p", a.as_str(), "-p", b.as_str(), "-m", "m"], None)).unwrap();
+
+    let info = f.store.commit_info(f.repo, &merge).await.unwrap().unwrap();
+    assert_eq!(info.tree.as_str(), tree);
+    assert_eq!(info.parents, vec![a.clone(), b.clone()]);
+    assert!(f.store.commit_info(f.repo, a).await.unwrap().unwrap().parents.is_empty());
+    let tree_oid = Oid::new(&tree).unwrap();
+    assert_eq!(f.store.commit_info(f.repo, &tree_oid).await.unwrap(), None, "a tree is not a commit");
+    assert_eq!(f.store.commit_info(f.repo, &Oid::new(&"e".repeat(40)).unwrap()).await.unwrap(), None);
 }
 
 #[tokio::test]

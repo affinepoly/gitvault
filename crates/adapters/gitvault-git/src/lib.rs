@@ -21,7 +21,7 @@ use std::process::Stdio;
 
 use gitvault_core::error::GitError;
 use gitvault_core::ids::RepoId;
-use gitvault_core::ports::{RefEntry, RefReader, RefStore};
+use gitvault_core::ports::{CommitInfo, RefEntry, RefReader, RefStore};
 use gitvault_core::refs::{ObjectType, Oid, RefName, UpdateRef};
 use tokio::process::Command;
 
@@ -242,6 +242,17 @@ impl<L: RepoLocator> GitCli<L> {
         Ok(!out.stdout.trim().is_empty())
     }
 
+    /// `git cat-file commit <oid>`: the tree and parent headers. A missing
+    /// object or a non-commit reads as `None`.
+    async fn commit(&self, repo: RepoId, oid: &Oid) -> Result<Option<CommitInfo>, GitError> {
+        let git_dir = self.repo_path(repo)?;
+        let out = self.run(&git_dir, ["cat-file", "commit", oid.as_str()]).await?;
+        if !out.success {
+            return Ok(None);
+        }
+        parse_commit_headers(&out.stdout).map(Some)
+    }
+
     async fn ancestor(&self, repo: RepoId, ancestor: &Oid, descendant: &Oid) -> Result<bool, GitError> {
         let git_dir = self.repo_path(repo)?;
         let out = self
@@ -297,6 +308,24 @@ impl<L: RepoLocator> GitCli<L> {
         // Missing paths and objects are skipped (`read_blob_oids(skip_bad: true)`).
         Ok(if out.success { Oid::new(out.stdout.trim()) } else { None })
     }
+}
+
+/// The `tree` and `parent` headers of a raw commit object.
+fn parse_commit_headers(raw: &str) -> Result<CommitInfo, GitError> {
+    let bad = |what: &str| GitError::Protocol(format!("unexpected commit object: {what}"));
+    let mut tree = None;
+    let mut parents = Vec::new();
+    for line in raw.lines() {
+        if line.is_empty() {
+            break;
+        }
+        if let Some(t) = line.strip_prefix("tree ") {
+            tree = Some(Oid::new(t).ok_or_else(|| bad(line))?);
+        } else if let Some(p) = line.strip_prefix("parent ") {
+            parents.push(Oid::new(p).ok_or_else(|| bad(line))?);
+        }
+    }
+    Ok(CommitInfo { tree: tree.ok_or_else(|| bad("no tree header"))?, parents })
 }
 
 /// git reports a held ref lock as "Unable to create '<path>.lock': File exists"
@@ -356,6 +385,14 @@ impl<L: RepoLocator> RefReader for GitCli<L> {
         path: &'a str,
     ) -> impl Future<Output = Result<Option<Oid>, GitError>> + Send + 'a {
         self.blob(repo, commitish, path)
+    }
+
+    fn commit_info<'a>(
+        &'a self,
+        repo: RepoId,
+        oid: &'a Oid,
+    ) -> impl Future<Output = Result<Option<CommitInfo>, GitError>> + Send + 'a {
+        self.commit(repo, oid)
     }
 }
 

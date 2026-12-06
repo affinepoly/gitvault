@@ -85,7 +85,11 @@ fn data_rules_fail_closed_and_respect_ignored_update_types() {
     let rules = vec![
         Rule::RequiredSignatures,
         Rule::PullRequest,
-        Rule::RequiredStatusChecks { contexts: vec!["ci".into()], do_not_enforce_on_create: true },
+        Rule::RequiredStatusChecks {
+            checks: vec![RequiredStatusCheck::new("ci", None)],
+            strict: false,
+            do_not_enforce_on_create: true,
+        },
         Rule::RequiredDeployments { environments: vec!["staging".into(), "prod".into()] },
         Rule::MergeQueue,
     ];
@@ -105,6 +109,68 @@ fn data_rules_fail_closed_and_respect_ignored_update_types() {
     assert_eq!(e.failure_messages().len(), 3, "pull_request and do_not_enforce_on_create status checks skip creation");
     let e = evaluate(&s, "refs/heads/x", facts(UpdateKind::Deletion), &writer(1));
     assert!(!e.any_failed());
+}
+
+#[test]
+fn data_rules_read_status_verdicts_and_the_merge_origin() {
+    use crate::protection::{StatusCheckVerdict, PULL_REQUEST_REQUIRED};
+    use crate::refs::{Oid, PullRequestMerge, ReviewVerdict, WriteOrigin};
+    let checks = vec![RequiredStatusCheck::new("ci", Some(3))];
+    let s = set(vec![rs(
+        1,
+        &["~ALL"],
+        &[],
+        vec![Rule::PullRequest, Rule::RequiredStatusChecks { checks: checks.clone(), strict: true, do_not_enforce_on_create: false }],
+    )]);
+    let reqs = status_check_requirements(&s, "refs/heads/x", UpdateKind::Update);
+    assert_eq!(reqs, vec![StatusCheckRequirement { checks, strict: true }]);
+    assert!(status_check_requirements(&s, "refs/heads/x", UpdateKind::Deletion).is_empty());
+
+    let merge = |review| WriteOrigin::PullRequestMerge(PullRequestMerge {
+        number: 3,
+        head: Oid::new(&"d".repeat(40)).unwrap(),
+        review,
+        threads_resolved: false,
+    });
+    let mut data = RuleData {
+        origin: merge(ReviewVerdict::Fulfilled),
+        status_checks: vec![(reqs[0].clone(), StatusCheckVerdict::Failed { message: "Required status check \"ci\" is pending.".into() })],
+    };
+    let ctx = BypassContext { is_pull_request: true, ..writer(1) };
+    let e = evaluate_with(&s, "refs/heads/x", facts(UpdateKind::Update), &ctx, &data);
+    assert_eq!(messages(&e), ["Required status check \"ci\" is pending."]);
+    let suite = RuleSuite { rulesets: e, classic: vec![] };
+    assert_eq!(suite.failed_rule_types(), ["required_status_checks"]);
+    assert!(!suite.can_bypass_rule_type("required_status_checks"));
+
+    data.status_checks[0].1 = StatusCheckVerdict::Fulfilled;
+    assert!(!evaluate_with(&s, "refs/heads/x", facts(UpdateKind::Update), &ctx, &data).any_failed());
+    data.origin = WriteOrigin::Direct;
+    let e = evaluate_with(&s, "refs/heads/x", facts(UpdateKind::Update), &writer(1), &data);
+    assert_eq!(messages(&e), [PULL_REQUEST_REQUIRED]);
+}
+
+#[test]
+fn rule_suite_lists_failed_types_from_both_providers() {
+    use crate::protection::ClassicRun;
+    let mut r = rs(1, &["~ALL"], &[], vec![Rule::Deletion]);
+    r.bypass_actors = vec![BypassActor { kind: BypassActorKind::User(1), mode: BypassMode::Always }];
+    let e = evaluate(&set(vec![r]), "refs/heads/x", facts(UpdateKind::Deletion), &writer(1));
+    let classic = vec![
+        ClassicRun { rule_type: "deletion", message: "Cannot delete this branch".into(), bypassable: false },
+        ClassicRun { rule_type: "lock_branch", message: "Cannot change this locked branch".into(), bypassable: true },
+    ];
+    let suite = RuleSuite { rulesets: e, classic };
+    assert_eq!(suite.failed_rule_types(), ["deletion", "lock_branch"]);
+    assert!(suite.can_bypass_rule_type("lock_branch"));
+    assert!(!suite.can_bypass_rule_type("deletion"), "the classic deletion run is not bypassable");
+    assert!(!suite.can_bypass_rule_type("update"));
+    assert_eq!(
+        suite.combined(),
+        Combined::RulesetViolation(
+            "Repository rule violations found\n\nCannot delete this branch Cannot change this locked branch\n\n".into()
+        )
+    );
 }
 
 #[test]

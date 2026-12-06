@@ -16,7 +16,7 @@ Crates are grouped by role under `crates/`. Workspace members are the globs `cra
 - `gitvault-core`: shared types and the one ref write path.
   - `ids`, `refs`, `error`, `auth`: identifiers, ref names and oids, the error model, principals and actions (fundamentals 01, 02, 04, 07).
   - `service`: authorize, protection rules (classic + rulesets), name guards, pre-receive hooks, git compare-and-swap, one transaction (history + outbox).
-  - `protection`, `rulesets`: classic branch protections and repository rulesets; data-dependent rules fail closed. See `docs/parity/branch-protection.md`.
+  - `protection`, `rulesets`: classic branch protections and repository rulesets. Required status checks come from the `StatusCheckOracle` port (implemented in `gitvault-checks`), pull request merges from `WriteOrigin` on `UpdateRef`; merge queue, signatures and deployments fail closed. See `docs/parity/branch-protection.md`.
   - `extract`: the ref/sha/path extractor behind the internal extract-ref endpoint.
   - `ports`, `memory`: port traits and in-memory adapters.
 
@@ -64,8 +64,8 @@ Domain logic ported from legacy packages, each with ports and in-memory adapters
 
 - Wiring all API modules and the `platform` middleware into one router, with authentication ahead of the middleware.
 - Persistent stores for rulesets, releases, issues, pulls, timeline, notifications, checks, webhooks, apps and tokens (only in-memory adapters exist), and a MySQL users adapter.
-- Feeding the required-status-checks evaluator, review policy and "is a pull request merge" into core protection checks (they fail closed today).
 - Wiring `CredentialAuthorizer` (user abilities intersected with token and installation grants) and an installation-token authenticator into the production backend; only the in-memory pieces and tests use them so far.
+- Giving the API backend a `StatusCheckOracle` (it passes `FailClosedStatusChecks`, so required status checks still fail closed on API writes).
 - Replication (legacy three-phase commit across replicas); `gitvault-git` is single-host.
 - Reconciler: `ReconcileQueue` is only a port.
 - sqlx compile-time query checking needs a database at build time; queries are runtime-checked for now.

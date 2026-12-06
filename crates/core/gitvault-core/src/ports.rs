@@ -5,7 +5,7 @@ use std::future::Future;
 
 use crate::auth::Principal;
 use crate::error::{GitError, StorageError};
-use crate::protection::BranchProtection;
+use crate::protection::{BranchProtection, StatusCheckRequirement, StatusCheckVerdict};
 use crate::rulesets::RepositoryRulesets;
 use crate::ids::RepoId;
 use crate::refs::{ObjectType, Oid, RefName, UpdateRef};
@@ -61,6 +61,13 @@ pub struct RefEntry {
     pub name: RefName,
     pub oid: Oid,
     pub object_type: ObjectType,
+}
+
+/// A commit's tree and parents, in parent order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommitInfo {
+    pub tree: Oid,
+    pub parents: Vec<Oid>,
 }
 
 /// Read side of the ref store.
@@ -119,6 +126,53 @@ pub trait RefReader {
         commitish: &'a Oid,
         path: &'a str,
     ) -> impl Future<Output = Result<Option<Oid>, GitError>> + Send + 'a;
+    /// The tree and parents of a commit, or `None` if `oid` is not a commit
+    /// this reader can see. The default sees none, which makes required
+    /// status checks fail closed.
+    fn commit_info<'a>(
+        &'a self,
+        repo: RepoId,
+        oid: &'a Oid,
+    ) -> impl Future<Output = Result<Option<CommitInfo>, GitError>> + Send + 'a {
+        let _ = (repo, oid);
+        std::future::ready(Ok(None))
+    }
+}
+
+/// The commits around an update that status checks are judged on (the
+/// inputs of legacy `StatusCheckEvaluator#rule_commit` and friends).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatusCheckCommits {
+    /// The commit the ref will point at; checks are looked up on it.
+    pub after: Oid,
+    pub after_tree: Oid,
+    /// The rule commit's parents as (commit, tree), in parent order. For a
+    /// pull request merge: the base tip and the pull request head, standing
+    /// in for legacy's test merge commit.
+    pub parents: Vec<(Oid, Oid)>,
+    /// The ref's old value, if it existed.
+    pub before: Option<Oid>,
+}
+
+/// One `required_status_checks` question.
+#[derive(Clone, Copy, Debug)]
+pub struct StatusCheckQuery<'a> {
+    pub repo: RepoId,
+    pub ref_name: &'a RefName,
+    pub requirement: &'a StatusCheckRequirement,
+    /// A merge queue is configured for the ref; it disables strict.
+    pub has_merge_queue: bool,
+    pub commits: &'a StatusCheckCommits,
+}
+
+/// Answers whether required status checks are met (legacy
+/// `StatusCheckEvaluator` plus `RequiredStatusChecksRule` messages). Core
+/// cannot see statuses or check runs; `gitvault-checks` implements this.
+pub trait StatusCheckOracle {
+    fn evaluate<'a>(
+        &'a self,
+        query: StatusCheckQuery<'a>,
+    ) -> impl Future<Output = Result<StatusCheckVerdict, StorageError>> + Send + 'a;
 }
 
 /// Classic branch protections of a repository. Empty when the repository does

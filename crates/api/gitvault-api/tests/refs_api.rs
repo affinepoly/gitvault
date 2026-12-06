@@ -556,6 +556,8 @@ fn protect(pattern: &str) -> BranchProtection {
         required_signatures: None,
         pull_request: None,
         required_status_checks: None,
+        strict_required_status_checks: true,
+        required_status_check_apps: Default::default(),
         block_force_pushes: None,
         block_deletions: false,
         lock_branch: None,
