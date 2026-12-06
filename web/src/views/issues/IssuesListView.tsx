@@ -322,6 +322,19 @@ export function IssuesListView({ kind = 'issues' }: { kind?: ListKind }) {
               titleHeaderTag="h2"
               singularUnits={isPulls ? 'pull request' : 'issue'}
               pluralUnits={isPulls ? 'pull requests' : 'issues'}
+              // Empty, unavailable and loading states replace the list (ListView renders a <div>
+              // instead of a <ul> without rows), so they are not non-item children of a list.
+              emptyState={
+                state.status === 'loading' ? (
+                  <div className="p-4 d-flex flex-justify-center" aria-busy="true">
+                    <Spinner size="medium" />
+                  </div>
+                ) : state.status === 'error' && isUnavailable(state.error) ? (
+                  <Unavailable isPulls={isPulls} />
+                ) : data && rows.length === 0 ? (
+                  <NoResults />
+                ) : undefined
+              }
               metadata={
                 <ListViewMetadata
                   sectionFilters={tabs}
@@ -334,7 +347,7 @@ export function IssuesListView({ kind = 'issues' }: { kind?: ListKind }) {
               }
             >
               {rows.map((row) => (
-                <div key={row.id} className={styles.listItem}>
+                <div key={row.id} className={styles.listItem} role="none">
                   <IssueItem
                     data={row}
                     repositoryOwner={owner}
@@ -345,13 +358,6 @@ export function IssuesListView({ kind = 'issues' }: { kind?: ListKind }) {
                   />
                 </div>
               ))}
-              {data && rows.length === 0 ? <NoResults /> : null}
-              {state.status === 'error' && isUnavailable(state.error) ? <Unavailable isPulls={isPulls} /> : null}
-              {state.status === 'loading' ? (
-                <div className="p-4 d-flex flex-justify-center" aria-busy="true">
-                  <Spinner size="medium" />
-                </div>
-              ) : null}
             </ListView>
           </div>
           {data && data.totalPages > 1 ? (

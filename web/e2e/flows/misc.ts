@@ -71,7 +71,12 @@ export async function searchFlow(s: Session, token: string) {
     const box = page.getByRole('textbox', { name: 'Search Issues' });
     await box.fill('is:issue is:closed sort:created-asc');
     await box.press('Enter');
+    // Wait for the closed results (or the empty state) instead of counting the open list that is
+    // still shown while the search loads.
+    await page.waitForURL(/is(%3A|:)closed/);
     await s.settle();
+    await page.getByRole('tab', { name: /Closed/ }).or(page.getByRole('link', { name: /Closed/ })).first().waitFor();
+    await page.getByRole('list', { name: 'Search results' }).or(page.getByText('No results')).first().waitFor();
     const items = await page.getByRole('list', { name: 'Search results' }).getByRole('heading', { level: 3 }).count();
     const expected = (await api<unknown[]>(token, 'GET', `/repos/${SLUG}/issues?state=closed&per_page=100`)).data.filter((i) => !(i as { pull_request?: unknown }).pull_request).length;
     check(items === Math.min(expected, 25), `closed issue search lists ${items}, API has ${expected} closed issues`);
