@@ -1,0 +1,23 @@
+/*
+ * Frame of the project page inside the repository layout. Legacy memex fills the whole viewport below the
+ * header (`.memex-root`, grid areas); here the app takes the page width under the repository tabs, with the
+ * memex inset background and a board area tall enough for the columns to scroll on their own.
+ */
+.memexRoot {
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bgColor-inset);
+  min-height: calc(100vh - 160px);
+}
+
+.viewArea {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+}
+
+.boardArea {
+  display: flex;
+  flex-direction: column;
+  height: max(560px, calc(100vh - 260px));
+}
