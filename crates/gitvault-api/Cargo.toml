@@ -1,0 +1,21 @@
+[package]
+name = "gitvault-api"
+description = "HTTP API for the GitVault rewrite. Starts with the REST ref endpoints ported from app/api/git_refs.rb."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../gitvault-core" }
+axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio"] }
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+gitvault-git = { path = "../gitvault-git" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+tempfile = "3"

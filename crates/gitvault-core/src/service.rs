@@ -8,7 +8,8 @@
 //! reconciler and the caller gets a `Retryable` error.
 
 use crate::error::ServiceError;
-use crate::ports::{Authorizer, Decision, OutboxEvent, PushRecord, ReconcileQueue, RefStore, Transactional};
+use crate::auth::{Action, Authorizer, Decision, Principal};
+use crate::ports::{OutboxEvent, PushRecord, ReconcileQueue, RefStore, Transactional};
 use crate::refs::UpdateRef;
 
 /// Proof that authorization passed. Only `authorize` can construct it, so the
@@ -22,8 +23,12 @@ impl<T> Authorized<T> {
     }
 }
 
-pub fn authorize<A: Authorizer>(authz: &A, cmd: UpdateRef) -> Result<Authorized<UpdateRef>, ServiceError> {
-    match authz.decide_ref_update(&cmd) {
+pub fn authorize<A: Authorizer>(
+    authz: &A,
+    principal: &Principal,
+    cmd: UpdateRef,
+) -> Result<Authorized<UpdateRef>, ServiceError> {
+    match authz.decide(principal, Action::WriteRef, cmd.repo) {
         Decision::Allow => Ok(Authorized(cmd)),
         Decision::Deny => Err(ServiceError::Unauthorized),
     }
@@ -50,9 +55,9 @@ where
     Q: ReconcileQueue,
     A: Authorizer,
 {
-    pub async fn update_ref(&self, cmd: UpdateRef) -> Result<Updated, ServiceError> {
+    pub async fn update_ref(&self, principal: &Principal, cmd: UpdateRef) -> Result<Updated, ServiceError> {
         // 1. authorize: no write yet.
-        let cmd = authorize(self.authz, cmd)?.into_inner();
+        let cmd = authorize(self.authz, principal, cmd)?.into_inner();
 
         // 2. git CAS. On RefMoved nothing was written anywhere, so return the conflict.
         self.refs.compare_and_swap(&cmd).await?;

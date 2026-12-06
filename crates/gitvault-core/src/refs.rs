@@ -94,6 +94,36 @@ impl Oid {
     }
 }
 
+/// Type of the object a ref points at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObjectType {
+    Commit,
+    Tag,
+    Tree,
+    Blob,
+}
+
+impl ObjectType {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "commit" => Some(Self::Commit),
+            "tag" => Some(Self::Tag),
+            "tree" => Some(Self::Tree),
+            "blob" => Some(Self::Blob),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Commit => "commit",
+            Self::Tag => "tag",
+            Self::Tree => "tree",
+            Self::Blob => "blob",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UpdateRefError {
     InvalidOid,

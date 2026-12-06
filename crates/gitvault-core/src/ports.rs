@@ -5,7 +5,7 @@ use std::future::Future;
 
 use crate::error::{GitError, StorageError};
 use crate::ids::RepoId;
-use crate::refs::{Oid, RefName, UpdateRef};
+use crate::refs::{ObjectType, Oid, RefName, UpdateRef};
 
 /// A fact the database will record in the same transaction as the ref change
 /// (fundamental 08). Carries ids, not payloads.
@@ -59,13 +59,57 @@ pub trait ReconcileQueue {
     fn enqueue<'a>(&'a self, cmd: &'a UpdateRef) -> impl Future<Output = ()> + Send + 'a;
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Decision {
-    Allow,
-    Deny,
+/// A ref and the object it points at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefEntry {
+    pub name: RefName,
+    pub oid: Oid,
+    pub object_type: ObjectType,
 }
 
-/// Authorization (fundamental 07). The real one is a pure decision over a principal.
-pub trait Authorizer {
-    fn decide_ref_update(&self, cmd: &UpdateRef) -> Decision;
+/// Read side of the ref store.
+pub trait RefReader {
+    /// Refs whose full name starts with `prefix` (a plain string prefix, as the
+    /// legacy API matches with `/^#{Regexp.escape(name)}/`), sorted by name.
+    /// An empty prefix lists every ref.
+    fn list_refs<'a>(
+        &'a self,
+        repo: RepoId,
+        prefix: &'a str,
+    ) -> impl Future<Output = Result<Vec<RefEntry>, GitError>> + Send + 'a;
+
+    /// Type of an object, or `None` if the object does not exist.
+    fn object_type<'a>(
+        &'a self,
+        repo: RepoId,
+        oid: &'a Oid,
+    ) -> impl Future<Output = Result<Option<ObjectType>, GitError>> + Send + 'a;
+
+    /// Whether `ancestor` is reachable from `descendant` (a fast-forward from
+    /// `ancestor` to `descendant`). Non-commit objects are never ancestors.
+    fn is_ancestor<'a>(
+        &'a self,
+        repo: RepoId,
+        ancestor: &'a Oid,
+        descendant: &'a Oid,
+    ) -> impl Future<Output = Result<bool, GitError>> + Send + 'a;
+}
+
+/// Repository metadata the API needs. In production this comes from the
+/// `repositories` table (fundamental 02); its owner and name are display data.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RepoInfo {
+    pub id: RepoId,
+    pub owner_login: String,
+    pub name: String,
+    /// Short name, such as `main`.
+    pub default_branch: String,
+    pub archived: bool,
+    pub locked: bool,
+    /// When enabled, `refs/gh/queue/*` is read-only through the API.
+    pub merge_queue_enabled: bool,
+}
+
+pub trait RepoDirectory {
+    fn get(&self, repo: RepoId) -> impl Future<Output = Option<RepoInfo>> + Send + '_;
 }

@@ -21,8 +21,8 @@ use std::process::Stdio;
 
 use gitvault_core::error::GitError;
 use gitvault_core::ids::RepoId;
-use gitvault_core::ports::RefStore;
-use gitvault_core::refs::{Oid, RefName, UpdateRef};
+use gitvault_core::ports::{RefEntry, RefReader, RefStore};
+use gitvault_core::refs::{ObjectType, Oid, RefName, UpdateRef};
 use tokio::process::Command;
 
 /// Finds the bare repository for a `RepoId` on this host.
@@ -176,10 +176,93 @@ impl<L: RepoLocator> GitCli<L> {
     }
 }
 
+impl<L: RepoLocator> GitCli<L> {
+    async fn list(&self, repo: RepoId, prefix: &str) -> Result<Vec<RefEntry>, GitError> {
+        let git_dir = self.repo_path(repo)?;
+        // NUL-separated fields: ref names may contain spaces. `for-each-ref`
+        // sorts by refname by default. Prefix filtering is done here because
+        // git's patterns match whole path components, while the legacy API
+        // matches a plain string prefix.
+        let out = self
+            .run(&git_dir, ["for-each-ref", "--format=%(objectname)%00%(objecttype)%00%(refname)"])
+            .await?;
+        if !out.success {
+            return Err(GitError::Protocol(out.stderr));
+        }
+        let mut refs = Vec::new();
+        for line in out.stdout.lines() {
+            let mut parts = line.split('\0');
+            let (Some(oid), Some(ty), Some(name)) = (parts.next(), parts.next(), parts.next()) else {
+                return Err(GitError::Protocol(format!("unexpected for-each-ref line: {line:?}")));
+            };
+            if !name.starts_with(prefix) {
+                continue;
+            }
+            // A ref git accepts but our validator rejects is skipped rather than
+            // failing the whole listing.
+            let (Some(oid), Some(object_type), Ok(name)) = (Oid::new(oid), ObjectType::parse(ty), RefName::new(name))
+            else {
+                continue;
+            };
+            refs.push(RefEntry { name, oid, object_type });
+        }
+        Ok(refs)
+    }
+
+    async fn type_of(&self, repo: RepoId, oid: &Oid) -> Result<Option<ObjectType>, GitError> {
+        let git_dir = self.repo_path(repo)?;
+        let out = self.run(&git_dir, ["cat-file", "-t", oid.as_str()]).await?;
+        if out.success {
+            return ObjectType::parse(out.stdout.trim())
+                .map(Some)
+                .ok_or_else(|| GitError::Protocol(format!("unexpected cat-file type: {:?}", out.stdout.trim())));
+        }
+        // `cat-file -t` exits non-zero for a missing object.
+        Ok(None)
+    }
+
+    async fn ancestor(&self, repo: RepoId, ancestor: &Oid, descendant: &Oid) -> Result<bool, GitError> {
+        let git_dir = self.repo_path(repo)?;
+        let out = self
+            .run(&git_dir, ["merge-base", "--is-ancestor", ancestor.as_str(), descendant.as_str()])
+            .await?;
+        // Exit 0: ancestor. Exit 1: not an ancestor. Other failures (missing or
+        // non-commit objects) also mean "not a fast-forward".
+        Ok(out.success)
+    }
+}
+
 /// git reports a held ref lock as "Unable to create '<path>.lock': File exists"
 /// (with `LC_ALL=C`, which `run` sets).
 fn is_lock_contention(stderr: &str) -> bool {
     stderr.contains(".lock") && (stderr.contains("File exists") || stderr.contains("Unable to create"))
+}
+
+impl<L: RepoLocator> RefReader for GitCli<L> {
+    fn list_refs<'a>(
+        &'a self,
+        repo: RepoId,
+        prefix: &'a str,
+    ) -> impl Future<Output = Result<Vec<RefEntry>, GitError>> + Send + 'a {
+        self.list(repo, prefix)
+    }
+
+    fn object_type<'a>(
+        &'a self,
+        repo: RepoId,
+        oid: &'a Oid,
+    ) -> impl Future<Output = Result<Option<ObjectType>, GitError>> + Send + 'a {
+        self.type_of(repo, oid)
+    }
+
+    fn is_ancestor<'a>(
+        &'a self,
+        repo: RepoId,
+        ancestor: &'a Oid,
+        descendant: &'a Oid,
+    ) -> impl Future<Output = Result<bool, GitError>> + Send + 'a {
+        self.ancestor(repo, ancestor, descendant)
+    }
 }
 
 impl<L: RepoLocator> RefStore for GitCli<L> {

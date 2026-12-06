@@ -2,10 +2,12 @@
 //!
 //! - `ids`: `RepoId` and `RepoScope` (fundamental 02).
 //! - `refs`: `RefName`, `Oid`, `UpdateRef` (fundamental 01).
+//! - `auth`: principals, actions, and the authorizer and authenticator ports (fundamental 07).
 //! - `error`: the error model (fundamental 04).
 //! - `ports` and `service`: the `UpdateRef` ordering (fundamentals 01, 07, 08).
 //! - `memory`: in-memory adapters for tests.
 
+pub mod auth;
 pub mod error;
 pub mod ids;
 pub mod memory;
@@ -18,5 +20,5 @@ mod tests_service;
 
 pub use error::{ErrorKind, GitError, ServiceError, StorageError};
 pub use ids::{shard_for, RepoId, RepoScope, Shard, ShardCount};
-pub use refs::{Oid, RefName, RefNameError, UpdateRef, UpdateRefError};
+pub use refs::{ObjectType, Oid, RefName, RefNameError, UpdateRef, UpdateRefError};
 pub use service::{authorize, Authorized, UpdateRefService, Updated};

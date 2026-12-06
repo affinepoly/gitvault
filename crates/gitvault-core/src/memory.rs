@@ -1,37 +1,54 @@
-//! In-memory adapters for tests. They model the contracts exactly enough to
-//! check the service ordering: CAS semantics, all-or-nothing commits, and
-//! reconcile hand-off.
+//! In-memory adapters for tests. They model the contracts closely enough to
+//! check ordering and error handling: CAS semantics, all-or-nothing commits,
+//! and the reconcile hand-off. Thread-safe, so they can back an HTTP server.
 
-use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Mutex;
 
+use crate::auth::{Action, AuthError, Authenticator, Authorizer, Decision, Principal};
 use crate::error::{GitError, StorageError};
 use crate::ids::RepoId;
-use crate::ports::{Authorizer, Decision, OutboxEvent, PushRecord, ReconcileQueue, RefStore, Transactional};
-use crate::refs::{Oid, RefName, UpdateRef};
+use crate::ports::{
+    OutboxEvent, PushRecord, ReconcileQueue, RefEntry, RefReader, RefStore, RepoDirectory, RepoInfo, Transactional,
+};
+use crate::refs::{ObjectType, Oid, RefName, UpdateRef};
 
 #[derive(Default)]
 pub struct MemRefs {
-    refs: RefCell<HashMap<(RepoId, String), Oid>>,
-    pub cas_calls: Cell<u32>,
+    refs: Mutex<BTreeMap<(RepoId, String), Oid>>,
+    objects: Mutex<HashMap<Oid, ObjectType>>,
+    /// `(ancestor, descendant)` pairs; reflexive pairs are implied.
+    ancestry: Mutex<HashSet<(Oid, Oid)>>,
+    cas_calls: AtomicU32,
 }
 
 impl MemRefs {
     pub fn set(&self, repo: RepoId, name: &RefName, oid: Oid) {
-        self.refs.borrow_mut().insert((repo, name.as_str().to_owned()), oid);
+        self.refs.lock().unwrap().insert((repo, name.as_str().to_owned()), oid);
     }
-}
 
-impl MemRefs {
     pub fn get(&self, repo: RepoId, name: &RefName) -> Option<Oid> {
-        self.refs.borrow().get(&(repo, name.as_str().to_owned())).cloned()
+        self.refs.lock().unwrap().get(&(repo, name.as_str().to_owned())).cloned()
+    }
+
+    pub fn add_object(&self, oid: Oid, ty: ObjectType) {
+        self.objects.lock().unwrap().insert(oid, ty);
+    }
+
+    pub fn add_ancestry(&self, ancestor: Oid, descendant: Oid) {
+        self.ancestry.lock().unwrap().insert((ancestor, descendant));
+    }
+
+    pub fn cas_calls(&self) -> u32 {
+        self.cas_calls.load(Ordering::SeqCst)
     }
 
     fn cas_now(&self, cmd: &UpdateRef) -> Result<(), GitError> {
-        self.cas_calls.set(self.cas_calls.get() + 1);
+        self.cas_calls.fetch_add(1, Ordering::SeqCst);
         let key = (cmd.repo, cmd.name.as_str().to_owned());
-        let mut refs = self.refs.borrow_mut();
+        let mut refs = self.refs.lock().unwrap();
         let actual = refs.get(&key).cloned();
         let expected: Option<Oid> = if cmd.is_create() { None } else { Some(cmd.expected_old.clone()) };
         if actual != expected {
@@ -44,6 +61,23 @@ impl MemRefs {
         }
         Ok(())
     }
+
+    fn list_now(&self, repo: RepoId, prefix: &str) -> Vec<RefEntry> {
+        let objects = self.objects.lock().unwrap();
+        self.refs
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|((r, name), _)| *r == repo && name.starts_with(prefix))
+            .filter_map(|((_, name), oid)| {
+                Some(RefEntry {
+                    name: RefName::new(name).ok()?,
+                    oid: oid.clone(),
+                    object_type: *objects.get(oid).unwrap_or(&ObjectType::Commit),
+                })
+            })
+            .collect()
+    }
 }
 
 impl RefStore for MemRefs {
@@ -55,29 +89,68 @@ impl RefStore for MemRefs {
         std::future::ready(Ok(self.get(repo, name)))
     }
 
-    fn compare_and_swap<'a>(
-        &'a self,
-        cmd: &'a UpdateRef,
-    ) -> impl Future<Output = Result<(), GitError>> + Send + 'a {
+    fn compare_and_swap<'a>(&'a self, cmd: &'a UpdateRef) -> impl Future<Output = Result<(), GitError>> + Send + 'a {
         std::future::ready(self.cas_now(cmd))
+    }
+}
+
+impl RefReader for MemRefs {
+    fn list_refs<'a>(
+        &'a self,
+        repo: RepoId,
+        prefix: &'a str,
+    ) -> impl Future<Output = Result<Vec<RefEntry>, GitError>> + Send + 'a {
+        std::future::ready(Ok(self.list_now(repo, prefix)))
+    }
+
+    fn object_type<'a>(
+        &'a self,
+        _repo: RepoId,
+        oid: &'a Oid,
+    ) -> impl Future<Output = Result<Option<ObjectType>, GitError>> + Send + 'a {
+        std::future::ready(Ok(self.objects.lock().unwrap().get(oid).copied()))
+    }
+
+    fn is_ancestor<'a>(
+        &'a self,
+        _repo: RepoId,
+        ancestor: &'a Oid,
+        descendant: &'a Oid,
+    ) -> impl Future<Output = Result<bool, GitError>> + Send + 'a {
+        let yes = ancestor == descendant
+            || self.ancestry.lock().unwrap().contains(&(ancestor.clone(), descendant.clone()));
+        std::future::ready(Ok(yes))
     }
 }
 
 #[derive(Default)]
 pub struct MemDb {
-    pub fail_with: RefCell<Option<StorageError>>,
-    pub records: RefCell<Vec<PushRecord>>,
-    pub outbox: RefCell<Vec<OutboxEvent>>,
+    fail_with: Mutex<Option<StorageError>>,
+    records: Mutex<Vec<PushRecord>>,
+    outbox: Mutex<Vec<OutboxEvent>>,
 }
 
 impl MemDb {
+    /// The next commit fails with `err` and writes nothing.
+    pub fn fail_next(&self, err: StorageError) {
+        *self.fail_with.lock().unwrap() = Some(err);
+    }
+
+    pub fn records(&self) -> Vec<PushRecord> {
+        self.records.lock().unwrap().clone()
+    }
+
+    pub fn outbox(&self) -> Vec<OutboxEvent> {
+        self.outbox.lock().unwrap().clone()
+    }
+
     fn commit_now(&self, record: &PushRecord, outbox: &[OutboxEvent]) -> Result<(), StorageError> {
         // All-or-nothing: check failure before any write.
-        if let Some(e) = self.fail_with.borrow_mut().take() {
+        if let Some(e) = self.fail_with.lock().unwrap().take() {
             return Err(e);
         }
-        self.records.borrow_mut().push(record.clone());
-        self.outbox.borrow_mut().extend_from_slice(outbox);
+        self.records.lock().unwrap().push(record.clone());
+        self.outbox.lock().unwrap().extend_from_slice(outbox);
         Ok(())
     }
 }
@@ -94,20 +167,43 @@ impl Transactional for MemDb {
 
 #[derive(Default)]
 pub struct MemReconcile {
-    pub queued: RefCell<Vec<UpdateRef>>,
+    queued: Mutex<Vec<UpdateRef>>,
+}
+
+impl MemReconcile {
+    pub fn queued(&self) -> Vec<UpdateRef> {
+        self.queued.lock().unwrap().clone()
+    }
 }
 
 impl ReconcileQueue for MemReconcile {
     fn enqueue<'a>(&'a self, cmd: &'a UpdateRef) -> impl Future<Output = ()> + Send + 'a {
-        self.queued.borrow_mut().push(cmd.clone());
+        self.queued.lock().unwrap().push(cmd.clone());
         std::future::ready(())
+    }
+}
+
+#[derive(Default)]
+pub struct MemDirectory {
+    repos: Mutex<HashMap<RepoId, RepoInfo>>,
+}
+
+impl MemDirectory {
+    pub fn insert(&self, info: RepoInfo) {
+        self.repos.lock().unwrap().insert(info.id, info);
+    }
+}
+
+impl RepoDirectory for MemDirectory {
+    fn get(&self, repo: RepoId) -> impl Future<Output = Option<RepoInfo>> + Send + '_ {
+        std::future::ready(self.repos.lock().unwrap().get(&repo).cloned())
     }
 }
 
 pub struct AllowAll;
 
 impl Authorizer for AllowAll {
-    fn decide_ref_update(&self, _cmd: &UpdateRef) -> Decision {
+    fn decide(&self, _: &Principal, _: Action, _: RepoId) -> Decision {
         Decision::Allow
     }
 }
@@ -115,7 +211,85 @@ impl Authorizer for AllowAll {
 pub struct DenyAll;
 
 impl Authorizer for DenyAll {
-    fn decide_ref_update(&self, _cmd: &UpdateRef) -> Decision {
+    fn decide(&self, _: &Principal, _: Action, _: RepoId) -> Decision {
         Decision::Deny
+    }
+}
+
+/// Table-driven authorizer for tests: explicit `(principal, action, repo)` grants.
+#[derive(Default)]
+pub struct MemGrants {
+    grants: Mutex<HashSet<(u64, ActionKey, RepoId)>>,
+    /// Repositories anyone (including anonymous) may read.
+    public: Mutex<HashSet<RepoId>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ActionKey {
+    Read,
+    Write,
+}
+
+impl From<Action> for ActionKey {
+    fn from(a: Action) -> Self {
+        match a {
+            Action::ReadRefs => Self::Read,
+            Action::WriteRef => Self::Write,
+        }
+    }
+}
+
+impl MemGrants {
+    pub fn grant(&self, actor: u64, action: Action, repo: RepoId) {
+        self.grants.lock().unwrap().insert((actor, action.into(), repo));
+    }
+
+    pub fn make_public(&self, repo: RepoId) {
+        self.public.lock().unwrap().insert(repo);
+    }
+}
+
+impl Authorizer for MemGrants {
+    fn decide(&self, principal: &Principal, action: Action, repo: RepoId) -> Decision {
+        if action == Action::ReadRefs && self.public.lock().unwrap().contains(&repo) {
+            return Decision::Allow;
+        }
+        let allowed = match principal {
+            Principal::Anonymous => false,
+            Principal::Actor { id } => {
+                let grants = self.grants.lock().unwrap();
+                // Write implies read.
+                grants.contains(&(*id, action.into(), repo))
+                    || (action == Action::ReadRefs && grants.contains(&(*id, ActionKey::Write, repo)))
+            }
+        };
+        if allowed { Decision::Allow } else { Decision::Deny }
+    }
+}
+
+/// Maps literal tokens to actors. A token not in the table is bad credentials.
+#[derive(Default)]
+pub struct MemTokens {
+    tokens: Mutex<HashMap<String, u64>>,
+}
+
+impl MemTokens {
+    pub fn insert(&self, token: &str, actor: u64) {
+        self.tokens.lock().unwrap().insert(token.to_owned(), actor);
+    }
+}
+
+impl Authenticator for MemTokens {
+    fn authenticate(&self, credential: Option<&str>) -> Result<Principal, AuthError> {
+        match credential {
+            None => Ok(Principal::Anonymous),
+            Some(token) => self
+                .tokens
+                .lock()
+                .unwrap()
+                .get(token)
+                .map(|&id| Principal::Actor { id })
+                .ok_or(AuthError::BadCredentials),
+        }
     }
 }

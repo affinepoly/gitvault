@@ -4,10 +4,12 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 
+use gitvault_core::auth::Principal;
 use gitvault_core::error::{ErrorKind, GitError, ServiceError};
 use gitvault_core::ids::RepoId;
 use gitvault_core::memory::{AllowAll, MemDb, MemReconcile};
-use gitvault_core::ports::RefStore;
+use gitvault_core::ports::{RefReader, RefStore};
+use gitvault_core::refs::ObjectType;
 use gitvault_core::refs::{Oid, RefName, UpdateRef};
 use gitvault_core::service::UpdateRefService;
 use gitvault_git::{FlatLocator, GitCli};
@@ -195,15 +197,54 @@ async fn service_end_to_end_with_real_git() {
     let (db, rec) = (MemDb::default(), MemReconcile::default());
     let svc = UpdateRefService { refs: &f.store, tx: &db, reconcile: &rec, authz: &AllowAll };
 
-    let out = svc.update_ref(cmd(&f, a, b)).await.unwrap();
+    let out = svc.update_ref(&Principal::Anonymous, cmd(&f, a, b)).await.unwrap();
 
     assert_eq!(&out.after, b);
     assert_eq!(f.store.current(f.repo, &main_ref()).await.unwrap().as_ref(), Some(b));
-    assert_eq!(db.records.borrow().len(), 1);
-    assert_eq!(db.outbox.borrow().len(), 1);
+    assert_eq!(db.records().len(), 1);
+    assert_eq!(db.outbox().len(), 1);
 
     // A second push from the old value conflicts and writes no history.
-    let err = svc.update_ref(cmd(&f, a, b)).await.unwrap_err();
+    let err = svc.update_ref(&Principal::Anonymous, cmd(&f, a, b)).await.unwrap_err();
     assert_eq!(err.kind(), ErrorKind::Conflict);
-    assert_eq!(db.records.borrow().len(), 1);
+    assert_eq!(db.records().len(), 1);
+}
+
+#[tokio::test]
+async fn list_refs_uses_string_prefix_and_reports_types() {
+    let f = fixture(2);
+    let (a, b) = (&f.commits[0], &f.commits[1]);
+    for (name, oid) in [("refs/heads/main", a), ("refs/heads/main2", b), ("refs/heads/feature/x", a)] {
+        git(&f.dir, &["update-ref", name, oid.as_str()], None);
+    }
+    let tag = git(&f.dir, &["mktag"], Some(&format!("object {a}\ntype commit\ntag v1\ntagger t <t@example.invalid> 0 +0000\n\nv1\n", a = a.as_str())));
+    git(&f.dir, &["update-ref", "refs/tags/v1", &tag], None);
+
+    let names = |v: Vec<gitvault_core::ports::RefEntry>| v.into_iter().map(|e| e.name.as_str().to_owned()).collect::<Vec<_>>();
+
+    // A string prefix: `refs/heads/main` also matches `refs/heads/main2`, as the legacy API does.
+    assert_eq!(names(f.store.list_refs(f.repo, "refs/heads/main").await.unwrap()), ["refs/heads/main", "refs/heads/main2"]);
+    assert_eq!(names(f.store.list_refs(f.repo, "").await.unwrap()).len(), 4);
+
+    let tags = f.store.list_refs(f.repo, "refs/tags/").await.unwrap();
+    assert_eq!(tags[0].object_type, ObjectType::Tag);
+}
+
+#[tokio::test]
+async fn object_type_and_ancestry() {
+    let f = fixture(1);
+    let a = &f.commits[0];
+    // A child commit of `a`.
+    let tree = git(&f.dir, &["mktree"], Some(""));
+    let child = Oid::new(&git(&f.dir, &["commit-tree", &tree, "-p", a.as_str(), "-m", "child"], None)).unwrap();
+    let missing = Oid::new("dead000000000000000000000000000000000000").unwrap();
+    let tree_oid = Oid::new(&tree).unwrap();
+
+    assert_eq!(f.store.object_type(f.repo, a).await.unwrap(), Some(ObjectType::Commit));
+    assert_eq!(f.store.object_type(f.repo, &tree_oid).await.unwrap(), Some(ObjectType::Tree));
+    assert_eq!(f.store.object_type(f.repo, &missing).await.unwrap(), None);
+
+    assert!(f.store.is_ancestor(f.repo, a, &child).await.unwrap());
+    assert!(!f.store.is_ancestor(f.repo, &child, a).await.unwrap());
+    assert!(!f.store.is_ancestor(f.repo, a, &missing).await.unwrap());
 }

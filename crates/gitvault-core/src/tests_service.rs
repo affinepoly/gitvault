@@ -1,5 +1,6 @@
 #[cfg(test)]
 mod tests {
+    use crate::auth::Principal;
     use crate::error::{ErrorKind, GitError, ServiceError, StorageError};
     use crate::ids::RepoId;
     use crate::memory::{AllowAll, DenyAll, MemDb, MemReconcile, MemRefs};
@@ -30,13 +31,13 @@ mod tests {
         let (db, rec) = (MemDb::default(), MemReconcile::default());
         let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll };
 
-        let out = svc.update_ref(update(A, B)).await.unwrap();
+        let out = svc.update_ref(&Principal::Anonymous, update(A, B)).await.unwrap();
 
         assert_eq!(out.after, oid(B));
         assert_eq!(refs.get(repo(), &name()), Some(oid(B)));
-        assert_eq!(db.records.borrow().len(), 1);
-        assert_eq!(db.outbox.borrow().len(), 1);
-        assert!(rec.queued.borrow().is_empty());
+        assert_eq!(db.records().len(), 1);
+        assert_eq!(db.outbox().len(), 1);
+        assert!(rec.queued().is_empty());
     }
 
     #[tokio::test]
@@ -46,11 +47,11 @@ mod tests {
         let (db, rec) = (MemDb::default(), MemReconcile::default());
         let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &DenyAll };
 
-        let err = svc.update_ref(update(A, B)).await.unwrap_err();
+        let err = svc.update_ref(&Principal::Anonymous, update(A, B)).await.unwrap_err();
 
         assert_eq!(err, ServiceError::Unauthorized);
-        assert_eq!(refs.cas_calls.get(), 0);
-        assert!(db.records.borrow().is_empty());
+        assert_eq!(refs.cas_calls(), 0);
+        assert!(db.records().is_empty());
     }
 
     #[tokio::test]
@@ -60,14 +61,14 @@ mod tests {
         let (db, rec) = (MemDb::default(), MemReconcile::default());
         let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll };
 
-        let err = svc.update_ref(update(A, Z)).await.unwrap_err();
+        let err = svc.update_ref(&Principal::Anonymous, update(A, Z)).await.unwrap_err();
 
         assert_eq!(err.kind(), ErrorKind::Conflict);
         assert_eq!(err, ServiceError::Git(GitError::RefMoved { actual: Some(oid(B)) }));
         assert_eq!(refs.get(repo(), &name()), Some(oid(B)));
-        assert!(db.records.borrow().is_empty());
-        assert!(db.outbox.borrow().is_empty());
-        assert!(rec.queued.borrow().is_empty());
+        assert!(db.records().is_empty());
+        assert!(db.outbox().is_empty());
+        assert!(rec.queued().is_empty());
     }
 
     #[tokio::test]
@@ -75,17 +76,17 @@ mod tests {
         let refs = MemRefs::default();
         refs.set(repo(), &name(), oid(A));
         let db = MemDb::default();
-        *db.fail_with.borrow_mut() = Some(StorageError::Deadlock);
+        db.fail_next(StorageError::Deadlock);
         let rec = MemReconcile::default();
         let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll };
 
-        let err = svc.update_ref(update(A, B)).await.unwrap_err();
+        let err = svc.update_ref(&Principal::Anonymous, update(A, B)).await.unwrap_err();
 
         assert_eq!(err.kind(), ErrorKind::Retryable);
         // git moved; the gap is recorded for the reconciler, not silently dropped.
         assert_eq!(refs.get(repo(), &name()), Some(oid(B)));
-        assert_eq!(rec.queued.borrow().len(), 1);
-        assert!(db.records.borrow().is_empty());
+        assert_eq!(rec.queued().len(), 1);
+        assert!(db.records().is_empty());
     }
 
     #[tokio::test]
@@ -94,7 +95,7 @@ mod tests {
         let (db, rec) = (MemDb::default(), MemReconcile::default());
         let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll };
 
-        svc.update_ref(update(Z, A)).await.unwrap();
+        svc.update_ref(&Principal::Anonymous, update(Z, A)).await.unwrap();
 
         assert_eq!(refs.get(repo(), &name()), Some(oid(A)));
     }

@@ -23,6 +23,8 @@ Workspace for the Rust rewrite. Design decisions live in `docs/fundamentals/`.
 
 - `gitvault-git`: `RefStore` over the git CLI. The compare-and-swap is `git update-ref <ref> <new> <old>`, so git verifies the old value under the ref lock. `FlatLocator` maps a `RepoId` to `<root>/<repo_id>.git`, the last segment of the legacy layout. Tests run against real bare repositories, including eight concurrent updates with exactly one winner.
 
+- `gitvault-api`: HTTP API (axum). The REST ref endpoints from `app/api/git_refs.rb`: get, get-all, matching, the deprecated list, create, update, and delete. Parity notes and known gaps are in `docs/parity/git-refs.md`. **Writes are not safe to expose yet**: hooks, protected branches, and repository rules are not implemented.
+
 ## Not yet built
 
 - Replication: the legacy system commits refs on every replica with a three-phase commit (`DGit.update_refs_coordinator`). `gitvault-git` is single-host.

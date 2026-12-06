@@ -1,0 +1,117 @@
+//! HTTP API for the GitVault rewrite.
+//!
+//! Starts with the REST ref endpoints from `app/api/git_refs.rb`, served under
+//! the legacy internal paths `/repositories/{id}/git/...`. The legacy edge
+//! rewrites `/repos/{owner}/{repo}` to these (`lib/api_routes/ast_endpoint.rb`);
+//! that rewrite is not part of this crate yet.
+
+pub mod encode;
+mod refs;
+pub mod response;
+
+use std::sync::Arc;
+
+use axum::routing::get;
+use axum::Router;
+
+use gitvault_core::auth::{Authenticator, Authorizer};
+use gitvault_core::ports::{ReconcileQueue, RefReader, RefStore, RepoDirectory, Transactional};
+
+/// Deployment settings that appear in responses.
+#[derive(Clone, Debug)]
+pub struct ApiConfig {
+    /// Base of `url` fields, such as `https://api.gitvault.com`.
+    pub api_base: String,
+    /// Base of `documentation_url`, such as `https://docs.gitvault.com`.
+    pub docs_base: String,
+}
+
+/// Everything a request handler needs. Implemented by `Deps`.
+pub trait Backend: Send + Sync + 'static {
+    type Refs: RefStore + RefReader + Send + Sync;
+    type Tx: Transactional + Send + Sync;
+    type Reconcile: ReconcileQueue + Send + Sync;
+    type Authz: Authorizer;
+    type Authn: Authenticator;
+    type Dir: RepoDirectory + Send + Sync;
+
+    fn refs(&self) -> &Self::Refs;
+    fn tx(&self) -> &Self::Tx;
+    fn reconcile(&self) -> &Self::Reconcile;
+    fn authz(&self) -> &Self::Authz;
+    fn authn(&self) -> &Self::Authn;
+    fn directory(&self) -> &Self::Dir;
+    fn config(&self) -> &ApiConfig;
+}
+
+/// A `Backend` assembled from concrete adapters.
+pub struct Deps<R, T, Q, Z, N, D> {
+    pub refs: R,
+    pub tx: T,
+    pub reconcile: Q,
+    pub authz: Z,
+    pub authn: N,
+    pub directory: D,
+    pub config: ApiConfig,
+}
+
+impl<R, T, Q, Z, N, D> Backend for Deps<R, T, Q, Z, N, D>
+where
+    R: RefStore + RefReader + Send + Sync + 'static,
+    T: Transactional + Send + Sync + 'static,
+    Q: ReconcileQueue + Send + Sync + 'static,
+    Z: Authorizer + 'static,
+    N: Authenticator + 'static,
+    D: RepoDirectory + Send + Sync + 'static,
+{
+    type Refs = R;
+    type Tx = T;
+    type Reconcile = Q;
+    type Authz = Z;
+    type Authn = N;
+    type Dir = D;
+
+    fn refs(&self) -> &R {
+        &self.refs
+    }
+    fn tx(&self) -> &T {
+        &self.tx
+    }
+    fn reconcile(&self) -> &Q {
+        &self.reconcile
+    }
+    fn authz(&self) -> &Z {
+        &self.authz
+    }
+    fn authn(&self) -> &N {
+        &self.authn
+    }
+    fn directory(&self) -> &D {
+        &self.directory
+    }
+    fn config(&self) -> &ApiConfig {
+        &self.config
+    }
+}
+
+/// The ref endpoints. Legacy operation ids in comments.
+pub fn router<B: Backend>(backend: Arc<B>) -> Router {
+    Router::new()
+        // git/create-ref (POST), deprecated list (GET)
+        .route("/repositories/{id}/git/refs", get(refs::list_all::<B>).post(refs::create::<B>))
+        // git/get-all-refs (GET), git/update-ref (PATCH, POST, PUT), git/delete-ref (DELETE)
+        .route(
+            "/repositories/{id}/git/refs/{*name}",
+            get(refs::get_all::<B>)
+                .patch(refs::update::<B>)
+                .post(refs::update::<B>)
+                .put(refs::update::<B>)
+                .delete(refs::delete::<B>),
+        )
+        // git/get-ref
+        .route("/repositories/{id}/git/ref/{*name}", get(refs::get_one::<B>))
+        // git/list-matching-refs. The legacy splat also matches an empty name.
+        .route("/repositories/{id}/git/matching-refs/{*name}", get(refs::matching::<B>))
+        .route("/repositories/{id}/git/matching-refs/", get(refs::matching_all::<B>))
+        .with_state(backend)
+}
