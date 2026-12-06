@@ -15,8 +15,21 @@
 //! is dropped; a URL attribute with a protocol list keeps only listed
 //! schemes (or `relative`). The two transformers unwrap `li` outside a list
 //! and table parts outside a table.
+//!
+//! The goomba settings every markdown sanitizer gets (`lib/github/goomba.rb:146,
+//! 233-238`) apply too: `id` and `name` values are prefixed with
+//! [`NAME_PREFIX`] (no user content can clobber page DOM names), an `a`
+//! left with none of `href`, `id`, `name` is unwrapped
+//! (`require_any_attributes`), and `sup`/`sub` nest at most 2 deep and
+//! `ul`/`ol` at most 10 (`limit_nesting`; deeper ones are unwrapped).
 
 use super::html::{Element, Node};
+
+/// `GitVault::Goomba::NAME_PREFIX` (`goomba.rb:146`).
+pub const NAME_PREFIX: &str = "user-content-";
+
+/// `limit_nesting` (`goomba.rb:235-238`).
+const NESTING_LIMITS: &[(&str, usize)] = &[("sup", 2), ("sub", 2), ("ul", 10), ("ol", 10)];
 
 /// Elements whose contents go with them (Sanitize `remove_contents` plus
 /// the elements Sanitize always empties).
@@ -145,7 +158,10 @@ fn clean_element(e: Element, list: &Allowlist, ancestors: &mut Vec<String>, out:
     let has = |a: &[String], names: &[&str]| a.iter().any(|x| names.contains(&x.as_str()));
     let orphan_li = name == "li" && !has(ancestors, &["ul", "ol"]);
     let orphan_table = ["thead", "tbody", "tfoot", "tr", "td", "th"].contains(&name) && !has(ancestors, &["table"]);
-    if !allowed || orphan_li || orphan_table {
+    let too_deep = NESTING_LIMITS
+        .iter()
+        .any(|(tag, max)| *tag == name && ancestors.iter().filter(|a| a.as_str() == name).count() >= *max);
+    if !allowed || orphan_li || orphan_table || too_deep {
         out.extend(clean(e.children, list, ancestors));
         return;
     }
@@ -159,7 +175,13 @@ fn clean_element(e: Element, list: &Allowlist, ancestors: &mut Vec<String>, out:
                 continue;
             }
         }
+        let v = if (k == "id" || k == "name") && !v.starts_with(NAME_PREFIX) { format!("{NAME_PREFIX}{v}") } else { v };
         attrs.push((k, v));
+    }
+    // require_any_attributes(:a, "href", "id", "name")
+    if name == "a" && !attrs.iter().any(|(k, _)| k == "href" || k == "id" || k == "name") {
+        out.extend(clean(e.children, list, ancestors));
+        return;
     }
     ancestors.push(e.name.clone());
     let children = clean(e.children, list, ancestors);
@@ -177,11 +199,34 @@ mod tests {
     }
 
     #[test]
+    fn names_are_prefixed() {
+        assert_eq!(s("<div id=\"x\">a</div>"), "<div id=\"user-content-x\">a</div>");
+        assert_eq!(s("<a name=\"top\">t</a>"), "<a name=\"user-content-top\">t</a>");
+        assert_eq!(s("<a id=\"user-content-y\">t</a>"), "<a id=\"user-content-y\">t</a>");
+    }
+
+    #[test]
+    fn anchors_need_href_id_or_name() {
+        assert_eq!(s("<a title=\"t\">x</a>"), "x");
+        assert_eq!(s("<a href=\"javascript:alert(1)\">x</a>"), "x");
+        assert_eq!(s("<a href=\"/ok\">x</a>"), "<a href=\"/ok\">x</a>");
+    }
+
+    #[test]
+    fn nesting_limits() {
+        assert_eq!(s("<sup><sup><sup>x</sup></sup></sup>"), "<sup><sup>x</sup></sup>");
+        let lists = format!("{}x{}", "<ul><li>".repeat(12), "</li></ul>".repeat(12));
+        let out = s(&lists);
+        assert_eq!(out.matches("<ul>").count(), 10);
+        assert!(out.contains('x'));
+    }
+
+    #[test]
     fn allowlist() {
         assert_eq!(s("<script>alert(1)</script><b onclick=x>b</b>"), "<b>b</b>");
-        assert_eq!(s("<a href=\"javascript:alert(1)\" rel=x target=_blank>x</a>"), "<a>x</a>");
-        assert_eq!(s("<a href=\"java\tscript:x\">x</a>"), "<a>x</a>");
-        assert_eq!(s("<a href=\"/rel\" id=i>x</a><a href=\"mailto:a@b\">m</a>"), "<a href=\"/rel\" id=\"i\">x</a><a href=\"mailto:a@b\">m</a>");
+        assert_eq!(s("<a href=\"javascript:alert(1)\" rel=x target=_blank>x</a>"), "x");
+        assert_eq!(s("<a href=\"java\tscript:x\">x</a>"), "x");
+        assert_eq!(s("<a href=\"/rel\" id=i>x</a><a href=\"mailto:a@b\">m</a>"), "<a href=\"/rel\" id=\"user-content-i\">x</a><a href=\"mailto:a@b\">m</a>");
         assert_eq!(s("<img src=\"data:x\" alt=a>"), "<img alt=\"a\">");
         assert_eq!(s("<custom>keep <i>me</i></custom><style>x</style>"), "keep <i>me</i>");
         assert_eq!(s("<li>a</li><td>b</td>"), "ab");

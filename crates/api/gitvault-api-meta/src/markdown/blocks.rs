@@ -101,6 +101,13 @@ const BLOCK_TAGS: &[&str] = &[
     "summary", "table", "tbody", "td", "tfoot", "th", "thead", "title", "tr", "track", "ul",
 ];
 
+/// The deepest container nesting (block quotes, lists and their items) the
+/// parser opens. Past it, `>` and list markers are text, so the recursive
+/// renderer stays within a worker thread's stack whatever the input.
+/// Rendered as HTML, this is also deeper than the HTML parser keeps
+/// (`html::MAX_DEPTH`), so nothing visible is lost.
+const MAX_CONTAINER_DEPTH: usize = 256;
+
 /// Renders a document to HTML.
 pub fn to_html(text: &str, opts: Options) -> String {
     let mut p = Parser {
@@ -436,12 +443,23 @@ impl Parser {
     }
 
     /// 0: no start, 1: container start, 2: leaf start.
+    /// Containers from the document down to `b`.
+    fn depth(&self, mut b: usize) -> usize {
+        let mut n = 0;
+        while let Some(p) = self.blocks[b].parent {
+            n += 1;
+            b = p;
+        }
+        n
+    }
+
     fn try_starts(&mut self, container: usize) -> u8 {
         let in_para = matches!(self.blocks[container].kind, Kind::Paragraph);
         let rest = self.rest().to_owned();
+        let room = self.depth(container) + 2 <= MAX_CONTAINER_DEPTH;
         if !self.indented {
             // Block quote.
-            if rest.starts_with('>') {
+            if room && rest.starts_with('>') {
                 self.advance_next_nonspace();
                 self.advance(1);
                 if self.line.as_bytes().get(self.offset).is_some_and(|&b| is_space_or_tab(b)) {
@@ -528,7 +546,7 @@ impl Parser {
             }
         }
         // List item.
-        if !self.indented || matches!(self.blocks[container].kind, Kind::List(_)) {
+        if room && (!self.indented || matches!(self.blocks[container].kind, Kind::List(_))) {
             if let Some(d) = self.parse_list_marker(container) {
                 self.close_unmatched_blocks();
                 let tip_matches = match &self.blocks[self.tip].kind {

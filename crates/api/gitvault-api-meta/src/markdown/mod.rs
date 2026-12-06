@@ -137,7 +137,35 @@ mod tests {
             render_markdown("![a](/i.png)", WEB),
             "<p><a target=\"_blank\" rel=\"noopener noreferrer\" href=\"/i.png\"><img src=\"/i.png\" alt=\"a\" style=\"max-width: 100%;\"></a></p>"
         );
-        assert_eq!(render_markdown("[x](javascript:alert(1))", WEB), "<p><a>x</a></p>");
+        assert_eq!(render_markdown("[x](javascript:alert(1))", WEB), "<p>x</p>");
+    }
+
+    /// Deeply nested 400 KB bodies render on a 2 MiB stack (a tokio
+    /// worker's) in both modes instead of overflowing it.
+    #[test]
+    fn deep_nesting_does_not_overflow_the_stack() {
+        const N: usize = 400_000 / 5;
+        let inputs = [
+            "<div>".repeat(N),
+            format!("{}x", ">".repeat(400_000)),
+            format!("{}x", "> ".repeat(200_000)),
+            (0..600).map(|i| format!("{}- x\n", "  ".repeat(i))).collect::<String>(),
+            "- ".repeat(200_000),
+            "[".repeat(400_000),
+            "*".repeat(400_000),
+            "<sup>".repeat(N),
+            "<a href=\"/x\">".repeat(N / 3),
+        ];
+        let handle = std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(move || {
+                for input in &inputs {
+                    let _ = render_markdown(input, WEB);
+                    let _ = render_gfm(input, WEB, None, &NoLookups);
+                }
+            })
+            .unwrap();
+        handle.join().expect("rendering overflowed or panicked");
     }
 
     #[test]

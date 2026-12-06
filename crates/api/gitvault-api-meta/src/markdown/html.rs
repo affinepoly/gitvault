@@ -251,6 +251,13 @@ struct Builder {
     stack: Vec<Element>,
 }
 
+/// The deepest element nesting the parser builds (libxml2's default
+/// `xmlParserMaxDepth`, which Nokogiri-based legacy parsing inherits). A
+/// start tag past it is dropped and its content joins the deepest open
+/// element, so the tree, and every recursive walk over it (sanitizer,
+/// filters, serializer), stays bounded whatever the input.
+pub const MAX_DEPTH: usize = 256;
+
 impl Builder {
     fn current(&self) -> &str {
         &self.stack.last().expect("root").name
@@ -333,7 +340,7 @@ impl Builder {
         let el = Element { name: name.to_owned(), attrs, children: Vec::new() };
         if is_void(name) || self_closing && !RAW_TEXT.contains(&name) {
             self.append(Node::Element(el));
-        } else {
+        } else if self.stack.len() <= MAX_DEPTH {
             self.stack.push(el);
         }
     }
@@ -448,5 +455,24 @@ mod tests {
         assert_eq!(round("<A HREF='u' Title=t>x</a>"), "<a href=\"u\" title=\"t\">x</a>");
         assert_eq!(round("<!-- c -->"), "<!-- c -->");
         assert_eq!(round("<p>a<div>b</div>"), "<p>a</p><div>b</div>");
+    }
+
+    fn depth(nodes: &[Node]) -> usize {
+        nodes
+            .iter()
+            .map(|n| match n {
+                Node::Element(e) => 1 + depth(&e.children),
+                _ => 0,
+            })
+            .max()
+            .unwrap_or(0)
+    }
+
+    #[test]
+    fn nesting_is_capped() {
+        let deep = format!("{}x{}", "<div>".repeat(100_000), "</div>".repeat(100_000));
+        let nodes = parse(&deep);
+        assert_eq!(depth(&nodes), MAX_DEPTH);
+        assert!(serialize(&nodes).contains('x'));
     }
 }
