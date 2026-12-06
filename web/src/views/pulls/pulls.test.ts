@@ -12,7 +12,8 @@ import { pullRow } from '../../legacy/list-view-items-issues-prs/types';
 import { accessibleReviewSummary, consolidatedReviewState } from '../../legacy/mergebox/review-state';
 import { filterPullRows } from '../issues/list-filters';
 import { buildPullEntries } from '../issues/timeline-entries';
-import { latestOpinionatedReviews, latestReviews, pullState } from './pull-state';
+import { defaultPullTitle, latestOpinionatedReviews, latestReviews, pullState } from './pull-state';
+import { newPullPath } from '../issues/paths';
 
 function fakeFetch(responses: Array<{ status?: number; body: unknown; headers?: Record<string, string> }>) {
   const calls: Array<{ url: string; init: { method?: string; body?: string } }> = [];
@@ -121,4 +122,11 @@ test('mock merge closes the pull request and its issue; drafts and closed pulls 
   assert.ok(list.every((p) => p.merged === undefined), 'list bodies omit the full fields');
   const own = await call('POST', '/repos/affinepoly/gitvault/pulls/46/reviews', { event: 'APPROVE' });
   assert.equal(own.status ?? 200, 200);
+});
+
+test('new pull request defaults: title from the single commit or the branch name; composer path', () => {
+  assert.equal(defaultPullTitle('feature/fix-merged_event', [{ commit: { message: 'a' } }, { commit: { message: 'b' } }]), 'Fix merged event');
+  assert.equal(defaultPullTitle('x', [{ commit: { message: 'Bump vite\n\nbody' } }]), 'Bump vite');
+  assert.equal(newPullPath('o', 'r', 'main', 'a/b'), '/o/r/pull/new?base=main&head=a%2Fb');
+  assert.equal(newPullPath('o', 'r'), '/o/r/pull/new');
 });

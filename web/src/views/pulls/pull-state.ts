@@ -24,3 +24,14 @@ export function latestReviews(reviews: Review[]): Review[] {
 
 export const pullState = (p: Pick<PullRequestFull, 'merged' | 'merged_at' | 'state' | 'draft'>): PullRequestStateType =>
   p.merged || p.merged_at ? 'MERGED' : p.state === 'closed' ? 'CLOSED' : p.draft ? 'DRAFT' : 'OPEN';
+
+/**
+ * Default title of a new pull request (legacy compare view): the commit message summary when the
+ * branch has a single commit, otherwise the head branch name with its last path segment
+ * humanized ("feature/fix-merged-event" -> "Fix merged event").
+ */
+export function defaultPullTitle(head: string, commits: Array<{ commit: { message: string } }>): string {
+  if (commits.length === 1) return commits[0]?.commit.message.split('\n')[0] ?? '';
+  const name = (head.split('/').pop() ?? head).replace(/[-_]+/g, ' ').trim();
+  return name ? name[0]!.toUpperCase() + name.slice(1) : '';
+}

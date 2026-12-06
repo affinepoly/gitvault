@@ -51,7 +51,7 @@ import { SortingDropdown, sortingItemSelected } from '../../legacy/list-view-ite
 import { ListView } from '../../legacy/list-view/ListView/ListView';
 import { ListViewMetadata } from '../../legacy/list-view/ListView/Metadata';
 import { ListViewSectionFilterLink } from '../../legacy/list-view/ListView/SectionFilterLink';
-import { comparePath, href, issuePath, issuesPath, labelsPath, milestonesPath, newIssuePath, pullPath, pullsPath } from './paths';
+import { href, issuePath, issuesPath, labelsPath, milestonesPath, newIssuePath, newPullPath, pullPath, pullsPath } from './paths';
 import styles from './IssuesListView.module.css';
 
 export const DEFAULT_ISSUE_QUERY = 'is:issue state:open';
@@ -292,7 +292,7 @@ export function IssuesListView({ kind = 'issues' }: { kind?: ListKind }) {
                 Milestones
               </Button>
             </div>
-            <Button as={RouterLink} to={isPulls ? comparePath(owner, repo) : newIssuePath(owner, repo)} variant="primary">
+            <Button as={RouterLink} to={isPulls ? newPullPath(owner, repo, undefined, undefined) : newIssuePath(owner, repo)} variant="primary">
               {isPulls ? 'New pull request' : 'New issue'}
             </Button>
           </div>

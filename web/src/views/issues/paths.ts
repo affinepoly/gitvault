@@ -27,6 +27,9 @@ export const pullsPath = (owner: string, repo: string, q?: string, page?: number
   withQuery(`${repoHome(owner, repo)}/pulls`, { q, page: page && page > 1 ? page : undefined });
 export const pullPath = (owner: string, repo: string, n: number, tab: PullTab = 'conversation') =>
   `${repoHome(owner, repo)}/pull/${n}${tab === 'conversation' ? '' : `/${tab}`}`;
+/** New pull request composer, `pull/new?base=&head=`. */
+export const newPullPath = (owner: string, repo: string, base?: string, head?: string) =>
+  withQuery(`${repoHome(owner, repo)}/pull/new`, { base, head });
 export const comparePath = (owner: string, repo: string, base?: string, head?: string) =>
   `${repoHome(owner, repo)}/compare${base && head ? `/${seg(base)}...${seg(head)}` : ''}`;
 export const treePath = (owner: string, repo: string, ref: string) => `${repoHome(owner, repo)}/tree/${ref.split('/').map(seg).join('/')}`;
