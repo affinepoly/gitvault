@@ -8,6 +8,9 @@ use gitvault_core::error::StorageError;
 use gitvault_core::ports::{OutboxEvent, PushRecord, Transactional};
 use sqlx::MySqlPool;
 
+pub mod protection;
+pub use protection::{MysqlProtectionStore, ProtectedBranchRow, ProtectionChildren};
+
 /// MySQL error codes that matter to the service.
 mod code {
     pub const DUPLICATE_ENTRY: &str = "1062";

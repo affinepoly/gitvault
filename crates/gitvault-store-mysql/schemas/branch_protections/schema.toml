@@ -1,0 +1,7 @@
+# Fundamental 03: one schema domain, one keyspace, one owner.
+# Legacy tables, read-only for the rewrite. Owner from /work/decoded/db/tableowners.yaml:862
+# (protected_branches: gitvault/branch_protection_rule).
+owner = "branch_protection_rule"
+keyspace = "repositories"
+sharding_key = "repository_id"   # protected_branches.repository_id; child tables key on protected_branch_id
+# 0002_abilities.sql lives in the separate `abilities` keyspace (subject_id = protected_branches.id).

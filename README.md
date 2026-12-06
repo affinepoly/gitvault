@@ -24,7 +24,7 @@ Workspace for the Rust rewrite. Design decisions live in `docs/fundamentals/`.
 
 - `gitvault-git`: `RefStore` over the git CLI. The compare-and-swap is `git update-ref <ref> <new> <old>`, so git verifies the old value under the ref lock. `FlatLocator` maps a `RepoId` to `<root>/<repo_id>.git`, the last segment of the legacy layout. Tests run against real bare repositories, including eight concurrent updates with exactly one winner. `ScriptHooks` runs custom pre-receive hooks as local executables (`hooks.rs`).
 
-- `gitvault-api`: HTTP API (axum). The REST ref endpoints from `app/api/git_refs.rb`: get, get-all, matching, the deprecated list, create, update, and delete. Parity notes and known gaps are in `docs/parity/git-refs.md`. **Writes are not safe to expose yet**: classic branch protections and pre-receive hooks are enforced, but repository rulesets are not ported and there is no persistent `ProtectionStore`.
+- `gitvault-api`: HTTP API (axum). The REST ref endpoints from `app/api/git_refs.rb`: get, get-all, matching, the deprecated list, create, update, and delete. Parity notes and known gaps are in `docs/parity/git-refs.md`. **Writes are not safe to expose yet**: classic branch protections and pre-receive hooks are enforced, but repository rulesets are not ported and the MySQL `ProtectionStore` is untested against a real database.
 
 ## Not yet built
 
@@ -32,7 +32,7 @@ Workspace for the Rust rewrite. Design decisions live in `docs/fundamentals/`.
 - Locator for the legacy network layout (`<network storage path>/<repo_id>.git`), which needs the network id from the database.
 - Authorization service adapter.
 - Repository rulesets.
-- MySQL `ProtectionStore` adapter: protections exist only in memory.
+- Running the MySQL `ProtectionStore` (`gitvault-store-mysql::protection`) against a real database: its integration tests have never run. Teams, apps and deploy keys in allowances are not modelled (fail closed).
 - Reconciler: `ReconcileQueue` is only a port.
 - `RepoScope` is defined but not yet required by the ports.
 - sqlx compile-time query checking (fundamental 03) needs a database at build time; queries are runtime-checked for now.
