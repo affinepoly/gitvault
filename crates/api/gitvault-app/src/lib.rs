@@ -10,6 +10,8 @@
 //! - [`mount`]: one module per endpoint crate (its stores, its backend impl
 //!   for [`Full`], its routes).
 //! - [`avatars`]: identicon avatars at the URLs `avatar_url` renders.
+//! - [`identity`]: users as git authors (commit identities, commit email
+//!   lookup).
 //! - [`headers`]: baseline security headers (legacy `secure_headers`).
 //! - [`routes`]: [`app`], and the dispatchers for paths that several crates
 //!   share (`branches/*`, `commits/*`, collaborators).
@@ -20,6 +22,7 @@
 pub mod avatars;
 pub mod headers;
 pub mod hooks;
+pub mod identity;
 pub mod mount;
 pub mod routes;
 pub mod state;

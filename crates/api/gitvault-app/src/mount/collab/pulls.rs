@@ -45,7 +45,8 @@ use serde_json::value::RawValue;
 use serde_json::Value;
 
 use super::{association, is_spammy, now_or_never, repo_row};
-use crate::state::{Core, Full};
+use crate::identity::Identities;
+use crate::state::Full;
 
 fn storage<E: std::fmt::Debug>(e: E) -> StorageError {
     StorageError::Other(format!("issue store: {e:?}"))
@@ -200,16 +201,17 @@ impl MergeCommits for Merger {
     }
 }
 
-/// Accounts as the serializers and merge commits see them.
-pub struct Accounts(pub Arc<Core>);
+/// Accounts as the serializers and merge commits see them: the commit
+/// identity is `git_author_name` / `git_author_email` ([`Identities`]).
+pub struct Accounts(pub Identities);
 
 impl Accounts {
     fn person(&self, a: gitvault_repos::model::Account) -> Person {
-        let host = self.0.config.web_base.split("://").nth(1).unwrap_or("gitvault.com").to_owned();
+        let (name, email) = self.0.git_author(a.id).unwrap_or_else(|| (a.login.clone(), String::new()));
         Person {
             id: a.id,
-            email: format!("{}+{}@users.noreply.{host}", a.id, a.login),
-            name: a.login.clone(),
+            email,
+            name,
             login: a.login,
             kind: match a.kind {
                 AccountKind::Organization => PersonKind::Organization,
@@ -222,10 +224,10 @@ impl Accounts {
 
 impl People for Accounts {
     fn get(&self, id: u64) -> Option<Person> {
-        self.0.accounts.by_id(id).map(|a| self.person(a))
+        self.0.core().accounts.by_id(id).map(|a| self.person(a))
     }
     fn by_login(&self, login: &str) -> Option<Person> {
-        self.0.accounts.by_login(login).map(|a| self.person(a))
+        self.0.core().accounts.by_login(login).map(|a| self.person(a))
     }
 }
 

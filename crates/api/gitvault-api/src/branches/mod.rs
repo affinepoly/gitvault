@@ -35,6 +35,7 @@ use gitvault_git::compare::{CompareReader, DEFAULT_MAX_FILES};
 
 use crate::platform::pagination::{LinkCollection, Paginator};
 use crate::response::{json_response, ApiError};
+use crate::shared::commit::link_users;
 use crate::shared::routes;
 use crate::{Backend, Deps};
 
@@ -225,10 +226,9 @@ pub async fn get_branch_named<B: BranchesBackend>(
         let rules = protections(&*b, &repo).await?;
         let commit = branch_commit(&*b, &repo, &head.oid).await?;
         let u = Urls::new(&cfg, &repo);
-        Ok(json_response(
-            StatusCode::OK,
-            &serial::branch(&u, name, &commit, select(&rules, &qualified)),
-        ))
+        let mut body = serial::branch(&u, name, &commit, select(&rules, &qualified));
+        link_users(&*b, &mut body.commit);
+        Ok(json_response(StatusCode::OK, &body))
     })
     .await
 }
@@ -320,7 +320,7 @@ pub async fn compare<B: BranchesBackend>(
         };
         let to_url = u.html(&format!("/compare/{}", crate::encode::legacy_encode(&basehead)));
         let owner = &repo.owner_login;
-        let body = serial::Comparison {
+        let mut body = serial::Comparison {
             url: u.api(&format!("/compare/{base}...{head}")),
             html_url: to_url.clone(),
             permalink_url: format!(
@@ -342,6 +342,11 @@ pub async fn compare<B: BranchesBackend>(
             commits: oids.iter().map(|o| find(o).map(|c| serial::commit(&u, c))).collect::<Result<_>>()?,
             files,
         };
+        link_users(&*b, &mut body.base_commit);
+        link_users(&*b, &mut body.merge_base_commit);
+        for c in &mut body.commits {
+            link_users(&*b, c);
+        }
         let mut res = json_response(StatusCode::OK, &body);
         if wants_pagination {
             if let Some(v) = links.to_header() {

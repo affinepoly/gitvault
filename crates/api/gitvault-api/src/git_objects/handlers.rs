@@ -19,6 +19,7 @@ use super::serial::{self, ContentCtx, Urls, RAW_OBJECT_ONLY_BLOB_SIZE};
 use super::ObjectsBackend;
 use crate::response::{json_response, ApiError};
 use crate::shared::request::{self, Authed};
+use crate::shared::commit::link_users;
 use crate::shared::routes;
 use crate::ApiConfig;
 
@@ -378,7 +379,10 @@ pub async fn list_commits<B: ObjectsBackend>(
         let oids = b.objects().log(repo.id, &start_oid, &q).await?;
         let commits = b.objects().read_commits(repo.id, &oids).await?;
         let u = urls(&*b, &repo);
-        let bodies: Vec<_> = commits.iter().map(|c| serial::repo_commit(&u, c)).collect();
+        let mut bodies: Vec<_> = commits.iter().map(|c| serial::repo_commit(&u, c)).collect();
+        for body in &mut bodies {
+            link_users(&*b, body);
+        }
 
         let mut rels: Vec<(&str, usize)> = Vec::new();
         if !legacy_cursor {
@@ -452,6 +456,7 @@ pub async fn get_commit<B: ObjectsBackend>(
         let diff = b.objects().diff(repo.id, &commit).await?;
         let u = urls(&*b, &repo);
         let mut body = serial::repo_commit(&u, &commit);
+        link_users(&*b, &mut body);
         let additions: u64 = diff.iter().map(|d| d.additions).sum();
         let deletions: u64 = diff.iter().map(|d| d.deletions).sum();
         body.stats = Some(serial::Stats { total: additions + deletions, additions, deletions });

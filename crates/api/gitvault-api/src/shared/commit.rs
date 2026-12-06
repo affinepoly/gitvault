@@ -2,6 +2,9 @@
 //! commit body of repos/list-commits, repos/get-commit, branches and compare.
 
 use serde::Serialize;
+use serde_json::Value;
+
+use crate::Backend;
 
 #[derive(Serialize)]
 pub struct ActorBody {
@@ -61,9 +64,10 @@ pub struct CommitBody<F = serde_json::Value> {
     pub url: String,
     pub html_url: String,
     pub comments_url: String,
-    /// `user_hash_by_email`: users are not looked up yet, so `null`.
-    pub author: Option<()>,
-    pub committer: Option<()>,
+    /// `user_hash_by_email` of the author and committer emails ([`link_users`]):
+    /// the account, `null` when none, `{}` for a blank email.
+    pub author: Value,
+    pub committer: Value,
     pub parents: Vec<ParentBody>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stats: Option<Stats>,
@@ -107,8 +111,8 @@ where
         url: format!("{api_repo}/commits/{sha}"),
         html_url: format!("{html_repo}/commit/{sha}"),
         comments_url: format!("{api_repo}/commits/{sha}/comments"),
-        author: None,
-        committer: None,
+        author: Value::Null,
+        committer: Value::Null,
         parents: c
             .parents
             .into_iter()
@@ -121,4 +125,19 @@ where
         stats: None,
         files: None,
     }
+}
+
+/// `user_hash_by_email` (git_data_dependency.rb:199-209): `{}` for a blank
+/// email, else the account the email belongs to, or `null`.
+pub fn user_by_email<B: Backend + ?Sized>(b: &B, email: &str) -> Value {
+    if email.trim().is_empty() {
+        return Value::Object(serde_json::Map::new());
+    }
+    b.user_by_email(email).unwrap_or(Value::Null)
+}
+
+/// Fills a commit body's `author` and `committer` from its signatures' emails.
+pub fn link_users<B: Backend + ?Sized, F>(b: &B, body: &mut CommitBody<F>) {
+    body.author = user_by_email(b, &body.commit.author.email);
+    body.committer = user_by_email(b, &body.commit.committer.email);
 }

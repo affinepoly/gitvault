@@ -86,7 +86,9 @@ pub async fn merge<B: ContentsBackend>(
                 Ok(_) => {
                     let c = b.objects().read_commit(repo.id, &merged).await?.found().ok_or_else(|| Fail::status(500))?;
                     let urls = common::urls(b, &repo);
-                    return Ok(json_response(StatusCode::CREATED, &serial::repo_commit(&urls, &c)));
+                    let mut body = serial::repo_commit(&urls, &c);
+                    gitvault_api::shared::commit::link_users(b, &mut body);
+                    return Ok(json_response(StatusCode::CREATED, &body));
                 }
                 Err(ServiceError::Git(GitError::RefMoved { .. })) => continue,
                 Err(e) => return Err(merge_error(b, e)),

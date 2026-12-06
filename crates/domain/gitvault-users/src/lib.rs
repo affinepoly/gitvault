@@ -2,6 +2,7 @@
 //!
 //! - `user`: `User`, `UserId`, `AccountType`, suspension and spam flags.
 //! - `login`: login format, length, and reserved-login rules with legacy messages.
+//! - `commit_identity`: users as git authors (noreply emails, commit email lookup).
 //! - `email`: `UserEmail`, email format rules, normalization, primary/verified rules.
 //! - `error`: closed error enums (fundamental 04).
 //! - `store`: the `UserStore` port; `memory`: its in-memory adapter.
@@ -9,6 +10,7 @@
 //!
 //! Every ported rule cites its legacy source as `path:line` relative to `/work/decoded`.
 
+pub mod commit_identity;
 mod denylist;
 pub mod email;
 pub mod error;

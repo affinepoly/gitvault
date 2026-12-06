@@ -62,6 +62,14 @@ pub trait Backend: Send + Sync + 'static {
     fn hooks(&self) -> &Self::Hooks;
     fn rulesets(&self) -> &Self::Rulesets;
     fn config(&self) -> &ApiConfig;
+
+    /// `User.find_by_email(email)` rendered as `simple_user_hash`: the
+    /// account a commit's author or committer email belongs to
+    /// (`user_hash_by_email`, git_data_dependency.rb:199-209). The default
+    /// knows no users.
+    fn user_by_email(&self, _email: &str) -> Option<serde_json::Value> {
+        None
+    }
 }
 
 /// A `Backend` assembled from concrete adapters.

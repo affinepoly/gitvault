@@ -107,7 +107,7 @@ pub struct Stores {
 }
 
 impl Stores {
-    pub fn new(core: &Arc<Core>) -> Self {
+    pub fn new(core: &Arc<Core>, people: &crate::mount::people::Stores) -> Self {
         let issues = Arc::new(MemIssueStore::new());
         let merger = pulls::Merger::default();
         merger.set_locator(core.git.locator().clone());
@@ -115,7 +115,11 @@ impl Stores {
             issue_backing: pulls::IssueBacked(issues.clone()),
             pulls: pulls::Pulls::new(issues.clone()),
             merger,
-            accounts: pulls::Accounts(core.clone()),
+            accounts: pulls::Accounts(crate::identity::Identities::new(
+                core.clone(),
+                people.accounts.users.store.clone(),
+                people.accounts.details.clone(),
+            )),
             discussions: DiscussionService::new(MemDiscussionStore::new(), IssueSequence(issues.clone())),
             discussions_config: discussions::config(core),
             timeline: timeline::Stores::default(),

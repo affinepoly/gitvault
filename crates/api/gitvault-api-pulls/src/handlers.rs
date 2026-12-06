@@ -982,7 +982,10 @@ pub async fn commits<B: PullsBackend>(
         let path = serial::repo_path(&repo);
         let api_repo = format!("{}/repos/{path}", cfg.api_base);
         let html_repo = format!("{}/{path}", b.web_base());
-        let body: Vec<_> = summaries.iter().map(|s| commit_json(&api_repo, &html_repo, repo.id, s)).collect();
+        let mut body: Vec<_> = summaries.iter().map(|s| commit_json(&api_repo, &html_repo, repo.id, s)).collect();
+        for c in &mut body {
+            gitvault_api::shared::commit::link_users(&*b, c);
+        }
         Ok(json_response(StatusCode::OK, &body))
     })
     .await

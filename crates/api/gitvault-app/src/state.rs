@@ -52,11 +52,12 @@ impl Full {
     /// Empty in-memory stores for every crate around `core`.
     pub fn new(core: Core) -> Self {
         let core = Arc::new(core);
+        let people = mount::people::Stores::new(&core);
         Self {
             protection: mount::protection::Stores::new(&core),
-            collab: mount::collab::Stores::new(&core),
+            collab: mount::collab::Stores::new(&core, &people),
             repo: mount::repo::Stores::new(&core),
-            people: mount::people::Stores::new(&core),
+            people,
             core,
         }
     }
@@ -115,6 +116,11 @@ impl Backend for Full {
     }
     fn config(&self) -> &ApiConfig {
         self.api_config()
+    }
+    /// `User.find_by_email` ([`crate::identity`]) as `simple_user_hash`.
+    fn user_by_email(&self, email: &str) -> Option<serde_json::Value> {
+        let id = crate::identity::Identities::of(self).user_for_email(email)?;
+        Some(mount::people::simple_user_json(self, id)).filter(|v| !v.is_null())
     }
 }
 
