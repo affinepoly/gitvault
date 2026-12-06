@@ -388,6 +388,15 @@ mod tests {
         }
         let pr_commits = api.get(&format!("/repos/dev/hello/pulls/{}/commits", pulls[0]["number"])).await.unwrap().unwrap();
         assert_eq!(pr_commits[0]["author"]["login"], "dev", "{pr_commits}");
+        // The dashboard's searches find what the seed wrote (indexed from
+        // the outbox while seeding).
+        let found = get("/search/issues?q=is%3Apr+is%3Aopen+author%3Adev").await;
+        assert_eq!(found["total_count"], 1, "{found}");
+        assert_eq!(found["items"][0]["number"], pulls[0]["number"], "{found}");
+        assert_eq!(found["items"][0]["pull_request"]["url"], pulls[0]["url"], "{found}");
+        let found = get("/search/issues?q=is%3Aissue+is%3Aopen+author%3Adev+label%3Abug").await;
+        assert_eq!(found["total_count"], 1, "{found}");
+        assert_eq!(found["items"][0]["title"], "README does not say how to run the server", "{found}");
         let release = get("/repos/dev/hello/releases/latest").await;
         assert_eq!(release["tag_name"], "v0.1.0", "{release}");
         let org = get("/orgs/devorg").await;
