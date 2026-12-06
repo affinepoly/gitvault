@@ -22,6 +22,9 @@ use gitvault_gists::validation::{FieldError, CONTENTS_EMPTY_MESSAGE, SUBDIRECTOR
 use gitvault_gists::{GistError, GistService};
 
 pub use body::J;
+/// The gists domain whose ports [`GistsBackend`] names, for assemblies that
+/// do not depend on it directly.
+pub use gitvault_gists;
 
 /// Deployment settings that appear in gist bodies.
 #[derive(Clone, Debug)]

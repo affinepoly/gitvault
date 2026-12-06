@@ -287,3 +287,23 @@ async fn keys_are_mounted() {
     let r = w.send_as("GET", "/user/keys", None, None).await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.raw);
 }
+
+#[tokio::test]
+async fn gists_are_mounted() {
+    let w = world();
+    let r = w.send_as("GET", "/gists/public", None, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body, json!([]));
+    let r = w.send("GET", "/users/octo/gists", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body, json!([]));
+    let r = w.send("GET", "/gists", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    // Narrowing credentials cannot show the `gist` scope: writes are denied
+    // (`GistError::Denied`, a 404).
+    let body = json!({"files": {"a.txt": {"content": "hi"}}, "public": true});
+    let r = w.send("POST", "/gists", Some(body)).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+    let r = w.send("GET", "/gists/0123456789abcdef0123456789abcdef", None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+}

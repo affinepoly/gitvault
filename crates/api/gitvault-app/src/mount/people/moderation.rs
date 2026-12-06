@@ -43,7 +43,8 @@ use super::users::{now_ready, CoreUsers};
 use crate::state::{Core, Full};
 
 pub struct Stores {
-    pub blocks: MemBlocks,
+    /// Shared with gists (`blocked_by`).
+    pub blocks: Arc<MemBlocks>,
     pub limits: MemLimits,
     pub people: People,
     pub settings: Settings,
@@ -52,7 +53,7 @@ pub struct Stores {
 impl Stores {
     pub fn new(core: &Arc<Core>, accounts: &super::accounts::Stores) -> Self {
         Self {
-            blocks: MemBlocks::default(),
+            blocks: Arc::default(),
             limits: MemLimits::default(),
             people: People {
                 core: core.clone(),
