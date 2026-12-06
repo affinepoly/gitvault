@@ -509,7 +509,7 @@ async fn actions_credentials_follow_the_legacy_rules() {
                 created_at: 1_600_000_000,
                 updated_at: 1_600_000_000,
             });
-            let fg = |id, perm: &str, level| fine_grained_token(full, id, OCTO, &[(perm, level)]);
+            let fg = |id, perm: &str, level| fine_grained_token_in(full, id, OCTO, gitvault_auth::token::Target::User(OCTO), None, &[(perm, level)]);
             tokens.insert("fg actions:read", fg(10, "actions", Read));
             tokens.insert("fg actions:write", fg(11, "actions", Write));
             tokens.insert("fg secrets:read", fg(12, "secrets", Read));

@@ -5,18 +5,15 @@
 //! [`archives`] (API routes; codeload is another host), [`contents`]
 //! (object writes and ref moves through the core), [`release_assets`]
 //! (plus the release hooks), [`repo_admin`] (without create-fork and
-//! transfer), [`dependency_graph`], [`packages`], [`migrations`] (exports
-//! only), [`actions`] (store routes: no dispatch, run mutations, runner
-//! tokens, log downloads or environment secrets and variables),
+//! transfer), [`dependency_graph`], [`packages`], [`pages`] (sites and
+//! builds; the health check and deployments are held back), [`migrations`]
+//! (exports only), [`actions`] (store routes: no dispatch, run mutations,
+//! runner tokens, log downloads or environment secrets and variables),
 //! [`webhooks`] (repository and organization hooks).
 //!
 //! Not mounted:
 //! - `gitvault-api-wikis`: its one route, `POST /internal/wikis/audits`,
 //!   is authenticated only by the timestamp-only `Request-HMAC`.
-//! - `gitvault-api-pages`: reads and writes are authorized as `ReadRefs` /
-//!   `WriteRef` (contents) where legacy needs `pages: read/write`
-//!   (`roles.rb:728-756`), CNAME commits need the object writer, and the
-//!   build, deploy and OIDC ports have only in-memory fakes.
 //! - `gitvault-lfs`: served on the git host (`/{owner}/{repo}.git/info/lfs`,
 //!   its hrefs point there); `gitvault_api::rewrite` has no rule for that
 //!   form, so the API host cannot reach it.
@@ -43,13 +40,13 @@ pub mod contents;
 pub mod dependency_graph;
 pub mod migrations;
 pub mod packages;
+pub mod pages;
 pub mod release_assets;
 pub mod repo_admin;
 pub mod webhooks;
 
 // Crates of this group not mounted yet (remove each line when mounting).
 use gitvault_api_wikis as _;
-use gitvault_api_pages as _;
 use gitvault_lfs as _;
 
 pub struct Stores {
@@ -60,6 +57,7 @@ pub struct Stores {
     pub repo_admin: repo_admin::Stores,
     pub dependency_graph: dependency_graph::Stores,
     pub packages: packages::Stores,
+    pub pages: pages::Stores,
     pub migrations: migrations::Stores,
     pub actions: actions::Stores,
     pub webhooks: webhooks::Stores,
@@ -75,6 +73,7 @@ impl Stores {
             repo_admin: repo_admin::Stores::new(core),
             dependency_graph: dependency_graph::Stores::new(core),
             packages: packages::Stores::new(core),
+            pages: pages::Stores::new(core),
             migrations: migrations::Stores::new(core),
             actions: actions::Stores::default(),
             webhooks: webhooks::Stores::default(),
@@ -91,6 +90,7 @@ pub fn routes() -> Router<Arc<Full>> {
         .merge(repo_admin::routes())
         .merge(gitvault_api_dependency_graph::routes::<Full>())
         .merge(gitvault_api_packages::routes::<Full>())
+        .merge(pages::routes())
         // Exports only: the source import routes are held back.
         .merge(gitvault_api_migrations::export_routes::<Full>())
         // Store routes only: see `actions` for what is held back.

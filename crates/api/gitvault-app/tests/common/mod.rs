@@ -210,20 +210,38 @@ pub fn classic_token(w: &World, id: u64, actor: u64, scopes: &[&str]) -> String 
     t.raw
 }
 
-/// A fine-grained token for `actor` on all of octo's repositories with
-/// `permissions` (metadata is implied).
+/// A fine-grained token for `actor` on `target` (all its repositories, or
+/// only `repos`) with `permissions`, in the core token store.
 pub fn fine_grained_token(
+    w: &World,
+    id: u64,
+    actor: u64,
+    target: gitvault_auth::token::Target,
+    repos: Option<&[u64]>,
+    permissions: &[(&str, gitvault_auth::token::PermissionLevel)],
+) -> String {
+    fine_grained_token_in(&w.full, id, actor, target, repos, permissions)
+}
+
+/// [`fine_grained_token`] against a bare [`Full`].
+pub fn fine_grained_token_in(
     full: &Full,
     id: u64,
     actor: u64,
+    target: gitvault_auth::token::Target,
+    repos: Option<&[u64]>,
     permissions: &[(&str, gitvault_auth::token::PermissionLevel)],
 ) -> String {
-    use gitvault_auth::token::{FineGrantedAccess, Grant, RepositorySelection, Target};
+    use gitvault_auth::token::{FineGrantedAccess, Grant, RepositorySelection};
     let t = gitvault_auth::format::generate_fine_grained();
+    let (repository_selection, repository_ids) = match repos {
+        None => (RepositorySelection::All, Vec::new()),
+        Some(ids) => (RepositorySelection::Subset, ids.to_vec()),
+    };
     let grant = Grant {
-        target: Target::User(OCTO),
-        repository_selection: RepositorySelection::All,
-        repository_ids: Vec::new(),
+        target,
+        repository_selection,
+        repository_ids,
         permissions: permissions.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
     };
     full.core

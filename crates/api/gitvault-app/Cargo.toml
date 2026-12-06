@@ -50,6 +50,7 @@ gitvault-release-assets = { path = "../../domain/gitvault-release-assets" }
 gitvault-dependency-graph = { path = "../../domain/gitvault-dependency-graph" }
 gitvault-packages = { path = "../../domain/gitvault-packages" }
 gitvault-actions = { path = "../../domain/gitvault-actions" }
+gitvault-pages = { path = "../../domain/gitvault-pages" }
 ring = "0.17"
 
 # endpoint crates (one module each under src/mount)

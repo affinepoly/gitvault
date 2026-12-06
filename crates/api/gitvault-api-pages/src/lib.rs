@@ -78,6 +78,12 @@ pub trait PagesBackend: Send + Sync + 'static {
 
 /// The routes. Legacy operation ids in comments.
 pub fn routes<B: PagesBackend>() -> Router<Arc<B>> {
+    site_routes::<B>().merge(health_routes::<B>()).merge(deployment_routes::<B>())
+}
+
+/// The site and build routes: site CRUD, the builds list, the latest
+/// build, one build and build requests.
+pub fn site_routes<B: PagesBackend>() -> Router<Arc<B>> {
     use handlers::*;
     Router::new()
         // repos/get-pages, repos/create-pages-site, repos/update-information-about-pages-site,
@@ -92,8 +98,19 @@ pub fn routes<B: PagesBackend>() -> Router<Arc<B>> {
         .route("/repositories/{id}/pages/builds/latest", get(latest_build::<B>))
         // repos/get-pages-build
         .route("/repositories/{id}/pages/builds/{build_id}", get(get_build::<B>))
-        // repos/get-pages-health-check
-        .route("/repositories/{id}/pages/health", get(health::<B>))
+}
+
+/// The DNS health check (the [`HealthChecker`] port).
+pub fn health_routes<B: PagesBackend>() -> Router<Arc<B>> {
+    use handlers::*;
+    // repos/get-pages-health-check
+    Router::new().route("/repositories/{id}/pages/health", get(health::<B>))
+}
+
+/// The deployment routes (the [`PagesDeployer`] and [`ActionsBridge`] ports).
+pub fn deployment_routes<B: PagesBackend>() -> Router<Arc<B>> {
+    use handlers::*;
+    Router::new()
         // unreleased legacy route, repos/create-pages-deployment
         .route("/repositories/{id}/pages/deployment", post(create_deployment::<B>))
         .route("/repositories/{id}/pages/deployments", post(create_deployment::<B>))

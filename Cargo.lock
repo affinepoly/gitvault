@@ -1090,6 +1090,7 @@ dependencies = [
  "gitvault-oauth",
  "gitvault-orgs",
  "gitvault-packages",
+ "gitvault-pages",
  "gitvault-projects",
  "gitvault-pulls",
  "gitvault-release-assets",

@@ -99,6 +99,11 @@ fn probes() -> Vec<Probe> {
             ..p("gitvault-api-oauth", "POST", "/login/oauth/access_token", 404)
         },
         p("gitvault-api-packages", "GET", "/users/octo/packages?package_type=npm", 403),
+        // The branch must exist: the crate's own 422.
+        Probe {
+            body: Some(json!({"source": {"branch": "nope"}})),
+            ..p("gitvault-api-pages", "POST", "/repos/octo/hello/pages", 422)
+        },
         p("gitvault-api-projects", "GET", "/users/octo/projectsV2", 200),
         p("gitvault-api-pulls", "GET", "/repos/octo/hello/pulls", 200),
         p("gitvault-api-release-assets", "GET", "/repos/octo/hello/releases/1/assets", 200),
