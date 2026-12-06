@@ -1,0 +1,71 @@
+/*
+ * Rules collected from the legacy issues-react modules this page is built from:
+ * components/search/Search.module.css (.SearchContainer), components/search/SearchBar.module.css
+ * (.gap8, .filterContainer, .filter), components/list/ListItems.module.css (.tabsContainer,
+ * .listItem, .listContainer) and components/list/header/ListItemsHeaderWithoutBulkActions.module.css
+ * (.ListViewMetadata_0). Unchanged except .searchInput (the legacy Filter input's height).
+ */
+.SearchContainer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--stack-gap-normal);
+}
+
+.gap8 {
+  gap: 8px;
+}
+
+.filterContainer {
+  flex-flow: wrap;
+  align-items: end;
+}
+
+@media only screen and (max-width: 544px) {
+  .filter {
+    order: 0;
+    min-width: 100%;
+  }
+}
+
+.searchInput {
+  min-height: var(--control-medium-size);
+}
+
+.tabsContainer {
+  display: flex;
+  flex-wrap: nowrap;
+  margin: 0;
+  padding: 0;
+}
+
+.listItem {
+  content-visibility: auto;
+  contain-intrinsic-height: auto 4rem;
+
+  &:not(:last-child) {
+    border-color: var(--borderColor-muted) !important;
+    border-bottom: var(--borderWidth-thin) solid;
+  }
+}
+
+.listContainer {
+  border: var(--borderWidth-thin) solid;
+  border-color: var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  margin-bottom: var(--base-size-16);
+}
+
+.ListViewMetadata_0 {
+  height: unset;
+
+  @media screen and (min-width: 544px) {
+    height: var(--control-xlarge-size);
+  }
+}
+
+/* Temporary: @primer/css core.css is imported unlayered, so its `h3 { font-size: 20px }` beats the
+ * list-view title rules in `@layer recipes`. Restore the list-view values (Title.module.css .heading)
+ * until the shell imports Primer CSS into a lower cascade layer; then delete this rule. */
+.listContainer :global(h3[data-testid='list-view-item-title']) {
+  font-size: var(--text-body-size-large);
+}

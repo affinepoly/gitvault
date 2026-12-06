@@ -1,0 +1,10 @@
+/**
+ * Dev mock routes for the issue and pull request endpoints (VITE_GITVAULT_MOCK=1).
+ * Loaded lazily from main.tsx so the fixtures stay out of normal builds.
+ */
+import { registerMockRoutes } from '../../mock';
+import { issueMockRoutes } from './issues';
+
+export function registerIssueAndPullMocks(): void {
+  registerMockRoutes(issueMockRoutes);
+}
