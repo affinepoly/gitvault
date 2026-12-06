@@ -1,0 +1,38 @@
+/* Legacy source: packages/pull-request-composer/ComposerActionPills.module.css (copied unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.Pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--base-size-8);
+}
+
+.ghostButton {
+  border-style: dashed;
+  font-weight: var(--base-text-weight-normal);
+  color: var(--fgColor-muted);
+}
+
+.labelDots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  > *:not(:last-child) {
+    /* stylelint-disable-next-line primer/spacing -- overlap stacked dots by one hairline */
+    margin-right: calc(-1 * var(--borderWidth-thin));
+  }
+}
+
+.labelDot {
+  width: var(--base-size-8);
+  height: var(--base-size-8);
+  border-radius: var(--borderRadius-full);
+  box-shadow: var(--shadow-resting-medium);
+}
