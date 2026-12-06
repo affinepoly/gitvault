@@ -37,7 +37,7 @@ export function CommitAuthors({
           <GitVaultAvatar size={16} src={author.developmentAvatar || author.avatarUrl} className={styles.authorAvatar} />
           &nbsp;
           {authorUrl ? (
-            <Link href={`#/${authorUrl}`}>
+            <Link href={`/${authorUrl}`}>
               <span className={styles.authorName}>{authorName}&nbsp;</span>
             </Link>
           ) : (
@@ -85,7 +85,7 @@ export function CommitAuthors({
             className={styles.committerAvatar}
           />
           {committerUrl ? (
-            <Link href={`#/${committerUrl}`}>
+            <Link href={`/${committerUrl}`}>
               <span className={styles.authorName}>{committer.login}&nbsp;</span>
             </Link>
           ) : (

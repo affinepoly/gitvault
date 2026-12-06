@@ -67,7 +67,7 @@ export async function newPullFlow(s: Session, token: string) {
       picked = ((await page.getByRole('button', { name: 'Change compare branch' }).textContent()) ?? '').includes(branch);
     }
     if (!picked) {
-      rec.note('pull/new: compare picker could not select the branch; opened #/…/pull/new?head=… instead');
+      rec.note('pull/new: compare picker could not select the branch; opened /…/pull/new?head=… instead');
       await s.go(`/${SLUG}/pull/new?head=${encodeURIComponent(branch)}`);
     }
     const picker = page.getByRole('dialog', { name: 'Select a branch' });

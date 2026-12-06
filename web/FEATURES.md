@@ -15,13 +15,13 @@ Status: **done**, **next** (backend exists, UI not built), **needs backend**,
 | Platform | Response cache and shared in-flight requests | done | new | SHA objects per session, others 30 s; ETag next |
 | Repo | App frame: global nav, crumbs, search button, create menu, user menu, repo tab bar with counters | done | legacy-import (global-navigation, global-create-menu) | Settings shows a placeholder until its routes land |
 | Repo | Overview: title row, Watch/Fork/Star (stubs), ref selector, counts, Code clone panel, About and Releases sidebar | done | legacy-import (repos-overview, code-view) | `GET /repos/{owner}/{repo}` |
-| Repo | Public URLs `#/{owner}/{repo}/...`, old `#/repo/{id}` links redirect | done | new | `/repos/{owner}/{repo}` |
+| Repo | Public URLs `/{owner}/{repo}/...` (browser paths as legacy, SPA fallback in `dev_server.py`), old `/#/...` bookmarks and `#/repo/{id}` links redirect | done | new | `/repos/{owner}/{repo}` |
 | Repo | List a user's / org's repositories (filter, type, sort, density, pages) | done | legacy-import (repos-list, org-repos-list) | `/users/{user}/repos`, `/orgs/{org}/repos`; filtering client-side |
 | Accounts | Home dashboard: Top repositories, pull request and issue lists, feed, explore | done | legacy-import (dashboard-repositories, dashboard-lists); feed new (legacy look) | `/user/repos`, `/search/issues`, `/users/{u}/received_events`, `/search/repositories` |
 | Accounts | User profile: vcard, popular repositories, activity, repositories, stars, followers, following | done | new (legacy look), repos-list, profile-reference | `/users/{u}` and below; Follow / Edit profile are stubs |
 | Accounts | Organisation: header, overview, repositories with type sidebar, people, teams | done | new (legacy look), org-repos-list | `/orgs/{o}` and below; team pages next |
 | Repo | Create repository | next | - | `POST /user/repos` |
-| Settings | Repository settings frame and navigation (`#/{o}/{r}/settings/...`) | done | new (legacy look, `navigation/_edit_repository.html.erb`) | Copilot, Codespaces, Models omitted |
+| Settings | Repository settings frame and navigation (`/{o}/{r}/settings/...`) | done | new (legacy look, `navigation/_edit_repository.html.erb`) | Copilot, Codespaces, Models omitted |
 | Settings | General: rename, template, default branch, features, merge settings, sign-off, danger zone (visibility, transfer, archive, delete dialogs) | done | new (legacy look, `edit_repositories/pages/options.html.erb`) | `PATCH`/`DELETE /repos/{o}/{r}` (served), `POST .../transfer`, `POST .../branches/{b}/rename` |
 | Settings | Collaborators and teams, email notifications | done | new (legacy look, `managed_access.html.erb`, `notifications.html.erb`) | `collaborators`, `invitations`, `teams`, `notifications/email` (mocked until mounted) |
 | Settings | Rulesets list and editor, branch protection rules, tag protection | done | legacy-import (repos-rules, bypass-actors, repos-rules-types) | `rulesets`, `branches/{b}/protection` (mocked until mounted) |

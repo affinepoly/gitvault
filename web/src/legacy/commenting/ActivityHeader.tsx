@@ -45,7 +45,7 @@ type ActivityHeaderProps = {
   commentSubjectType?: string
   isMinimized: boolean
   commentAuthorLogin: string
-  /** Router-ready profile href (e.g. `#/login`); omitted for mannequins. */
+  /** Router-ready profile href (e.g. `/login`); omitted for mannequins. */
   profileHref?: string
   viewerDidAuthor?: boolean
   isReply?: boolean

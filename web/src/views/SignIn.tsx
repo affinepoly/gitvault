@@ -1,7 +1,8 @@
 import { Button, Flash, FormControl, TextInput } from '@primer/react';
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useApi } from '../app/ApiContext';
+import { safeReturnTo } from '../app/navigation';
 import { GitVaultMark } from '../shell/GitVaultMark';
 import styles from './SignIn.module.css';
 
@@ -9,6 +10,7 @@ import styles from './SignIn.module.css';
 export function SignIn() {
   const { signIn, takeAuthMessage } = useApi();
   const navigate = useNavigate();
+  const { search } = useLocation();
   const [msg] = useState(takeAuthMessage);
   const [token, setToken] = useState('');
   const input = useRef<HTMLInputElement>(null);
@@ -32,7 +34,8 @@ export function SignIn() {
         onSubmit={(ev) => {
           ev.preventDefault();
           signIn(token.trim());
-          void navigate('/');
+          // Back to the page that asked for sign-in (`/login?return_to=`, legacy session flow).
+          void navigate(safeReturnTo(search), { replace: true });
         }}
       >
         <FormControl required>

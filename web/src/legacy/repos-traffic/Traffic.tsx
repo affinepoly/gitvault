@@ -161,7 +161,7 @@ export function ContentTrafficTable({ data }: { data: TrafficDataItem[] }) {
             const display = item.title || item.site || 'Unknown';
             const path = item.path ?? '';
             return path.startsWith('/') ? (
-              <Link href={`#${path}`}>
+              <Link href={`${path}`}>
                 <Truncate title={display} maxWidth="200px" inline>
                   {display}
                 </Truncate>

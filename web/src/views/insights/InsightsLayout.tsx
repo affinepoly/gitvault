@@ -40,7 +40,7 @@ export function InsightsLayout() {
         <div className={styles.sidebar}>
           <NavList aria-label="Insights">
             {ITEMS.map((i) => (
-              <NavList.Item key={i.path} href={`#${base}/${i.path}`} aria-current={i.match.test(pathname) ? 'page' : undefined}>
+              <NavList.Item key={i.path} href={`${base}/${i.path}`} aria-current={i.match.test(pathname) ? 'page' : undefined}>
                 {i.label}
               </NavList.Item>
             ))}

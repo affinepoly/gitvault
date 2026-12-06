@@ -1,5 +1,5 @@
 /**
- * Network (`#/{owner}/{repo}/network`). Server-rendered in legacy
+ * Network (`/{owner}/{repo}/network`). Server-rendered in legacy
  * (/work/decoded/app/views/network/show.html.erb): borderless Subhead "Network graph", the
  * "Timeline of the most recent commits…" info line, and a bordered `<network-graph>` canvas fed
  * by Rails-only `network_meta` / `network_chunk` JSON (packages/network-graph-element).
@@ -67,7 +67,7 @@ export function NetworkGraph({ owner, repo, branch, commits }: { owner: string; 
           })}
           {list.length > 1 ? <line x1={LEFT + 20} x2={LEFT + 20 + (list.length - 1) * COL} y1={y - 4} y2={y - 4} stroke="var(--display-blue-scale-4)" strokeWidth={2} /> : null}
           {list.map((c, i) => (
-            <a key={c.sha} href={`#${commitPath({ owner, repo }, c.sha)}`}>
+            <a key={c.sha} href={`${commitPath({ owner, repo }, c.sha)}`}>
               <circle cx={LEFT + 20 + i * COL} cy={y - 4} r={4} fill="var(--display-blue-scale-4)">
                 <title>{`${c.sha.slice(0, 7)} ${firstLine(c.commit.message)}`}</title>
               </circle>
@@ -96,7 +96,7 @@ export function NetworkPage() {
         </div>
         <p className="color-fg-muted">Timeline of the most recent commits to this repository and its network ordered by most recently pushed to and updated daily.</p>
         <p className="color-fg-muted text-small">
-          This server draws the default branch only; forks are listed on the <a href={`#${repoPath(loc)}/forks?view=tree`}>forks page</a>.
+          This server draws the default branch only; forks are listed on the <a href={`${repoPath(loc)}/forks?view=tree`}>forks page</a>.
         </p>
       </div>
       <div className="mt-3">

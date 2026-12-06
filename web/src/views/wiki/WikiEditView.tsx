@@ -1,5 +1,5 @@
 /**
- * New and edit page (`#/{owner}/{repo}/wiki/_new[?name=]`, `/wiki/{page}/_edit`), after decoded
+ * New and edit page (`/{owner}/{repo}/wiki/_new[?name=]`, `/wiki/{page}/_edit`), after decoded
  * app/views/wiki/new.html.erb, edit.html.erb and editors/_gollum.html.erb: title field, the
  * Write / Preview `tabnav`, the "Edit mode" format select, "Page content" textarea, "Edit message"
  * and the "Save page" button; the edit header has Page history, New page and Delete page.

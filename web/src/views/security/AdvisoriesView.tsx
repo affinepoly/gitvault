@@ -1,5 +1,5 @@
 /**
- * Repository security advisories (`#/{owner}/{repo}/security/advisories?state=`),
+ * Repository security advisories (`/{owner}/{repo}/security/advisories?state=`),
  * after /work/decoded/app/components/repos/advisories/advisory_list_component.html.erb
  * and views/repos/advisories/_row.html.erb: a Box whose header holds the
  * Triage / Draft / Published / Closed segmented control with counts, one row per

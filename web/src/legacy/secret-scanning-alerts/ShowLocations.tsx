@@ -62,7 +62,7 @@ function RepoBlobLocation({ location, index, blobPath, commitPath }: { location:
             </ActionMenu.Anchor>
             <ActionMenu.Overlay>
               <ActionList>
-                <ActionList.LinkItem href={`#${blobUrl}`}>{'View file'}</ActionList.LinkItem>
+                <ActionList.LinkItem href={`${blobUrl}`}>{'View file'}</ActionList.LinkItem>
               </ActionList>
             </ActionMenu.Overlay>
           </ActionMenu>

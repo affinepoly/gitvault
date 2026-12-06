@@ -1,5 +1,5 @@
 /**
- * Job logs (`#/{o}/{r}/actions/runs/{id}/job/{jobId}`), after decoded
+ * Job logs (`/{o}/{r}/actions/runs/{id}/job/{jobId}`), after decoded
  * app/views/checks/_checks_steps_container.html.erb (CheckRun header: job name, "succeeded /
  * failed … in …" line, "Search logs", re-run job button, gear menu with "Show timestamps",
  * "Show full screen" and "View raw logs") and app/assets/modules/gitvault/workflow-runs/check-step.ts
@@ -123,7 +123,7 @@ export function JobLogs() {
       <div className={styles.checkRunHeader}>
         <span className={clsx(styles.checkRunTitle, 'color-fg-default')}>
           <div className="f4">
-            <a href={`#${pathname}`} className="text-bold color-fg-default" style={{ textDecoration: 'none' }}>
+            <a href={pathname} className="text-bold color-fg-default" style={{ textDecoration: 'none' }}>
               {job.name}
             </a>
           </div>
@@ -391,7 +391,7 @@ const Line = memo(function Line({
   );
   return (
     <div id={`line-${key}`} className={clsx(styles.line, TYPE_CLASS[line.type], (current === key || selected === key) && styles.lineSelected)}>
-      <a className={styles.lineNumber} href={`#${pathname}?l=${key}`} onClick={(e) => (e.preventDefault(), onSelect(key))}>
+      <a className={styles.lineNumber} href={`${pathname}?l=${key}`} onClick={(e) => (e.preventDefault(), onSelect(key))}>
         {line.number}
       </a>
       {timestamps && line.timestamp && <span className={styles.timestamp}>{line.timestamp.replace(/(\.\d{3})\d*Z$/, '$1Z')}</span>}

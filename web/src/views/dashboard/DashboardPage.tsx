@@ -1,5 +1,5 @@
 /**
- * Home dashboard (`#/`), legacy `dashboard/index` layout: a left sidebar with
+ * Home dashboard (`/`), legacy `dashboard/index` layout: a left sidebar with
  * "Top repositories" (imported `DashboardRepositories`), the centre column with
  * the pull request and issue lists (imported `DashboardLists`) and the feed of
  * received events, and a right column with repositories to explore.

@@ -152,7 +152,7 @@ function CardHeader({
                 <ActionMenu.Overlay className={headerStyles.ActionMenuOverlay} anchorSide="inside-right">
                   <ActionList>
                     {route ? (
-                      <ActionList.LinkItem href={`#${route}`} target="_blank" rel="noreferrer">
+                      <ActionList.LinkItem href={`${route}`} target="_blank" rel="noreferrer">
                         <ActionList.LeadingVisual>
                           <LinkExternalIcon />
                         </ActionList.LeadingVisual>

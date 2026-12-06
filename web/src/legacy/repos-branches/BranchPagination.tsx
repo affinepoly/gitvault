@@ -25,7 +25,7 @@ export default function BranchPagination({
   const hrefFor = (page: number) => {
     const next = new URLSearchParams(searchParams)
     next.set('page', `${page}`)
-    return `#${pathname}?${next.toString()}`
+    return `${pathname}?${next.toString()}`
   }
 
   return (

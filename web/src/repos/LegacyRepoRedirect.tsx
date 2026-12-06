@@ -4,7 +4,7 @@ import { useApi } from '../app/ApiContext';
 import { legacyToPublic } from '../app/paths';
 import { ErrorBox, useAsync } from '../components/common';
 
-/** Redirect old `#/repo/{id}/{tab}?ref=&path=&base=&head=` links to the public URL of the repository. */
+/** Redirect old `/repo/{id}/{tab}?ref=&path=&base=&head=` links to the public URL of the repository. */
 export function LegacyRepoRedirect() {
   const { id = '', tab } = useParams();
   const [q] = useSearchParams();

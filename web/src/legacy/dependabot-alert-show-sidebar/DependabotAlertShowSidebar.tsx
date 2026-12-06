@@ -39,7 +39,7 @@ export const DependabotAlertShowSidebar = ({ severity, cvssScore, cvssVector, cw
           {assignees.map((a) => (
             <li style={{ gap: 'var(--base-size-8)' }} key={a.login} className="d-flex flex-items-center py-1">
               <UserAvatar login={a.login} src={a.avatarUrl} size={20} />
-              <Link href={`#/${encodeURIComponent(a.login)}`} muted className="text-bold">
+              <Link href={`/${encodeURIComponent(a.login)}`} muted className="text-bold">
                 {a.login}
               </Link>
             </li>

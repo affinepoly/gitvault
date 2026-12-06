@@ -37,7 +37,7 @@ export function TagsPage() {
       <BorderBox>
         <Blankslate>
           <Blankslate.Heading as="h3">Protected tags have been deprecated</Blankslate.Heading>
-          <Blankslate.SecondaryAction href={`#${settingsPaths.newRuleset(loc, 'tag')}`}>Go to rulesets to create new tag rules</Blankslate.SecondaryAction>
+          <Blankslate.SecondaryAction href={`${settingsPaths.newRuleset(loc, 'tag')}`}>Go to rulesets to create new tag rules</Blankslate.SecondaryAction>
         </Blankslate>
       </BorderBox>
       {tagRulesets.length > 0 && (

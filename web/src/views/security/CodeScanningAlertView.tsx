@@ -1,5 +1,5 @@
 /**
- * Code scanning alert (`#/{owner}/{repo}/security/code-scanning/{n}`), after the
+ * Code scanning alert (`/{owner}/{repo}/security/code-scanning/{n}`), after the
  * server-rendered /work/decoded/app/views/repos/code_scanning/show.html.erb in
  * Repos::Security::SecurityShowPageComponent: the ported
  * code-scanning-alert-show-header (title, state, branch, dismiss / reopen), the

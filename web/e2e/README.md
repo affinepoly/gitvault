@@ -1,7 +1,7 @@
 # End-to-end pass
 
 Drives a running GitVault dev instance (React app + `gitvault-server`, see `../README.md`) in
-headless Chromium, the way a user would: sign in on `#/signin` with a token, then click through the
+headless Chromium, the way a user would: sign in on `/login` with a token, then click through the
 app. Plain Node with type stripping (Node 23.6+) on the `playwright` library already in the dev
 dependencies; `@playwright/test` is not used.
 

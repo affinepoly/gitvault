@@ -136,11 +136,11 @@ function PagesSettings({ data, onChange }: { data: Data; onChange: () => void })
             {build.pusher ? (
               <span className="f6 color-fg-muted m-0">
                 Last{' '}
-                <PrimerLink inline href={`#${repoPath(loc)}/actions`}>
+                <PrimerLink inline href={`${repoPath(loc)}/actions`}>
                   deployed
                 </PrimerLink>{' '}
                 by{' '}
-                <PrimerLink inline href={`#/${encodeURIComponent(build.pusher.login)}`}>
+                <PrimerLink inline href={`/${encodeURIComponent(build.pusher.login)}`}>
                   {build.pusher.login}
                 </PrimerLink>{' '}
                 <RelativeTime date={new Date(build.created_at)} tense="past" />
@@ -196,7 +196,7 @@ function PagesSettings({ data, onChange }: { data: Data; onChange: () => void })
       ) : (
         <div className="mt-3 mb-4">
           <p className="mt-3">
-            Workflow details will appear here once your site has been deployed. <PrimerLink inline href={`#${repoPath(loc)}/actions`}>View workflow runs.</PrimerLink>
+            Workflow details will appear here once your site has been deployed. <PrimerLink inline href={`${repoPath(loc)}/actions`}>View workflow runs.</PrimerLink>
           </p>
         </div>
       )}

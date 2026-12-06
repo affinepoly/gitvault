@@ -23,7 +23,7 @@ export function useSoftNavigateTo(
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const search = useMemo(() => mergeSearch(params, query).toString(), [params, query])
-  const href = `#/search${search ? `?${search}` : ''}`
+  const href = `/search${search ? `?${search}` : ''}`
   const navigateToPath = useCallback(
     (e?: React.SyntheticEvent) => {
       navigate(`/search${search ? `?${search}` : ''}`)

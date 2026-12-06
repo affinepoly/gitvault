@@ -1,4 +1,4 @@
-/** In-app paths of the Security tab (hash routes under `/{owner}/{repo}/security`). */
+/** In-app paths of the Security tab (under `/{owner}/{repo}/security`). */
 import { blobPath, commitPath, repoPath, type RepoLoc } from '../../app/paths';
 
 export const securityPath = (r: RepoLoc, sub = ''): string => `${repoPath(r)}/security${sub ? `/${sub}` : ''}`;

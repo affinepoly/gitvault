@@ -1,5 +1,5 @@
 /**
- * Route builders for the public URL scheme (hash routing, so `#` + these paths):
+ * Route builders for the public URL scheme (browser paths, the same as the legacy web routes):
  *
  *   /{owner}/{repo}                         repository overview (code)
  *   /{owner}/{repo}/tree/{ref}/{path}       directory
@@ -66,7 +66,7 @@ export function parseCompareSpec(spec: string | undefined): { base?: string; hea
   return { head: spec };
 }
 
-/** Map an old `#/repo/{id}/{tab}?…` link (tab and query) to the public path. */
+/** Map an old `/repo/{id}/{tab}?…` link (tab and query) to the public path. */
 export function legacyToPublic(r: RepoLoc, tab: string | undefined, q: URLSearchParams, defaultBranch: string): string {
   switch (tab) {
     case 'branches':

@@ -52,7 +52,7 @@ try {
     page.on('pageerror', (e) => problems.push(`[${scheme}] page error: ${e.message}`));
     page.on('console', (m) => m.type() === 'error' && problems.push(`[${scheme}] console: ${m.text()}`));
 
-    await page.goto(`${base}#/signin`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${base}login`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#root > *');
     await page.waitForLoadState('networkidle');
     await page.screenshot({ path: path.join(outDir, `signin-${scheme}.png`), fullPage: true });
@@ -62,7 +62,7 @@ try {
     }
 
     for (const [name, hash] of views) {
-      await page.goto(`${base}#${hash}`, { waitUntil: 'domcontentloaded' });
+      await page.goto(`${base}${hash.replace(/^\//, '')}`, { waitUntil: 'domcontentloaded' });
       await page.waitForLoadState('networkidle');
       // Let lazy panes and async data settle.
       await page.waitForFunction(() => !document.querySelector('[aria-busy="true"]'), null, { timeout: 5000 }).catch(() => {});

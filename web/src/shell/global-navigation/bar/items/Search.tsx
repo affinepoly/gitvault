@@ -1,7 +1,7 @@
 /*
  * Ported from the legacy frontend: packages/global-navigation/bar/items/Search.tsx (+ Search.module.css, unchanged).
  * Changed: the QuickSearch overlay (blackbird suggestions) is replaced by a small dialog with one
- * input that opens `#/search?q=`; the search page itself is registered by the search feature.
+ * input that opens `/search?q=`; the search page itself is registered by the search feature.
  * The `/` shortcut opens it, as in the legacy app.
  */
 import { SearchIcon } from '@primer/octicons-react';

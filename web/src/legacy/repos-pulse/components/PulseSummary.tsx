@@ -133,7 +133,7 @@ export function PulseSummary({ owner, repo, committerData, diffstatSummary, load
                 const u = top[i];
                 if (!u) return null;
                 return u.login ? (
-                  <Link href={`#/${encodeURIComponent(u.login)}`} aria-label={u.login} className="d-block">
+                  <Link href={`/${encodeURIComponent(u.login)}`} aria-label={u.login} className="d-block">
                     <UserAvatar login={u.login} src={u.gravatar ?? undefined} size={16} square />
                   </Link>
                 ) : (

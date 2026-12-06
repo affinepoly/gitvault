@@ -8,7 +8,7 @@ It is not a Rust crate and is not part of the Cargo workspace.
 | Piece | Version | Licence |
 | --- | --- | --- |
 | React, React DOM | 19.3 | MIT |
-| React Router (`react-router-dom`, hash routing) | 7.18 | MIT |
+| React Router (`react-router-dom`, browser-history routing) | 7.18 | MIT |
 | `@primer/octicons-react` (icons, as in the legacy code) | 19.43 | MIT |
 | TypeScript (`strict`, `noUncheckedIndexedAccess`) | 7.0 | Apache-2.0 (dev) |
 | Vite + `@vitejs/plugin-react` | 8.4 / 6.3 | MIT (dev) |
@@ -63,8 +63,9 @@ in the initial chunks (`app`, `react`, `primer`, `icons`, `vendor`; `codeSplitti
 `vite.config.ts`). A new page of an existing group is added to its `*-pages.ts` and referenced
 from the group's `routes.tsx` with `page('Name')`.
 
-`dist/` uses relative asset URLs, so it can be served from any path. Deploy it
-as static files behind a reverse proxy that maps `/api/` to the API.
+`dist/` loads its assets from `/assets/` and must be served at the root of its origin. Deploy
+it as static files behind a reverse proxy that maps `/api/` to the API and answers other
+extension-less paths (app routes) with `index.html` (`Cache-Control: no-cache`).
 `dev_server.py` (standard library only) serves `dist/` when it has been built,
 otherwise `web/` (which then needs Vite), and proxies `/api` like the Vite dev
 server. If the backend is down it returns a 502 with a legacy-shaped JSON body.
@@ -112,17 +113,24 @@ preview's text uses system fonts, so its PNG can differ on a machine with other 
 
 ## URLs
 
-Hash routes with public paths (`src/app/paths.ts` builds them):
+Real paths, the same as the legacy web routes, so the server's `html_url` values
+(`http://host/dev/hello/pull/3`) open the right page (`src/app/paths.ts` builds them). The
+server must answer unknown paths with `index.html` (`dev_server.py` and Vite do; see
+`spa_fallback`), and assets load from `/assets/` (Vite `base: '/'`). Plain same-origin
+anchors are routed without a page load (`src/app/navigation.ts`); in-page fragments
+(`#issuecomment-1`, `#diff-…`) stay fragments. Old `/#/owner/repo/...` bookmarks are moved
+from the hash to the path on load.
 
-- `#/` home: open a repository by `owner/name`; greets the user once `GET /user` works.
-- `#/signin`: token sign-in. Shows the server's 401 message.
-- `#/{owner}/{repo}`: repository overview (code tab).
-- `#/{owner}/{repo}/tree/{ref}/{path}`, `#/{owner}/{repo}/blob/{ref}/{path}`:
+- `/` home: open a repository by `owner/name`; greets the user once `GET /user` works.
+- `/login[?return_to=/path]`: token sign-in (legacy path; `/signin` redirects). Shows the
+  server's 401 message and returns to `return_to` afterwards (app paths only).
+- `/{owner}/{repo}`: repository overview (code tab).
+- `/{owner}/{repo}/tree/{ref}/{path}`, `/{owner}/{repo}/blob/{ref}/{path}`:
   directory and file. Refs may contain slashes; the longest known branch or tag
   that prefixes the path wins (`splitRefPath`).
-- `#/{owner}/{repo}/branches[/yours|active|stale|all]`, `/refs`, `/releases`,
+- `/{owner}/{repo}/branches[/yours|active|stale|all]`, `/refs`, `/releases`,
   `/compare[/{base}...{head}]`.
-- `#/{owner}/{repo}/actions[/workflows/{file}]`, `/actions/runs/{id}[/job/{id}]`,
+- `/{owner}/{repo}/actions[/workflows/{file}]`, `/actions/runs/{id}[/job/{id}]`,
   `/pulse`, `/graphs/{contributors,traffic,commit-activity,code-frequency}`,
   `/network[/dependencies|dependents|dependabot]`, `/forks`, `/security[/…]`,
   `/wiki[/…]`, `/projects[/{n}[/views/{v}]]`: the Actions, Insights, Security,
@@ -132,7 +140,7 @@ Hash routes with public paths (`src/app/paths.ts` builds them):
   fixtures, otherwise a 404 shows a calm "not available yet" state
   (`src/views/repo-tabs/Unavailable.tsx`).
 - Other repository tabs without a route show a placeholder.
-- Old links `#/repo/{id}[/{tab}]?ref=&path=&base=&head=` look the repository up
+- Old links `/#/repo/{id}[/{tab}]?ref=&path=&base=&head=` look the repository up
   with `GET /repositories/{id}` and redirect to the public path.
 
 The API client calls `/repos/{owner}/{repo}/...`.
@@ -141,7 +149,7 @@ The API client calls `/repos/{owner}/{repo}/...`.
 
 The frame (`src/app/App.tsx`) is the legacy global navigation bar ported from
 `packages/global-navigation` (`src/shell/`): logo, context crumbs, search
-button (`/` opens it; it navigates to `#/search?q=`), create menu, issue/PR/repo
+button (`/` opens it; it navigates to `/search?q=`), create menu, issue/PR/repo
 links, notifications link, user menu (profile links, colour mode, sign out),
 and below it the local tab bar. Extension points for feature folders:
 
@@ -158,7 +166,7 @@ and below it the local tab bar. Extension points for feature folders:
 
 | Path | Role |
 | --- | --- |
-| `index.html`, `src/main.tsx` | Entry: colour mode attributes, favicon, CSS imports (primitives, `@primer/css`, global), React root inside a `HashRouter` |
+| `index.html`, `src/main.tsx` | Entry: colour mode attributes, favicon, CSS imports (primitives, `@primer/css`, global), old `#/` URL shim, React root inside a `BrowserRouter` |
 | `public/favicon.svg` | Neutral GitVault mark (also `src/shell/GitVaultMark.tsx`) |
 | `src/api/` | `Client` (typed GET per endpoint, `/repos/{owner}/{repo}`), `ApiError`, `X-RateLimit-*` and `Link` parsing, blob decoding; `types.ts` has the response shapes. No React dependency. |
 | `src/session.ts` | Token in `sessionStorage`, with an in-memory fallback |

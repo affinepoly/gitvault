@@ -83,7 +83,7 @@ export function BranchesPage() {
             {rules.length > 0 && (
               <GrowthBannerPartial
                 bannerType="branch_protection_deprecation_header"
-                childrenProps={{ helpUrl: HELP_URL, rulesetsPath: `#${settingsPaths.rulesets(loc)}` }}
+                childrenProps={{ helpUrl: HELP_URL, rulesetsPath: `${settingsPaths.rulesets(loc)}` }}
               />
             )}
             <Subhead
@@ -93,7 +93,7 @@ export function BranchesPage() {
                     Add rule
                   </Button>
                 ) : rules.length > 0 ? (
-                  <LinkButton size="small" href={`#${settingsPaths.newBranchProtection(loc)}`}>
+                  <LinkButton size="small" href={`${settingsPaths.newBranchProtection(loc)}`}>
                     Add rule
                   </LinkButton>
                 ) : null
@@ -146,8 +146,8 @@ export function BranchesPage() {
                 bannerType="branch_protection_deprecation_blankslate"
                 childrenProps={{
                   helpUrl: HELP_URL,
-                  newBranchRulesetPath: `#${settingsPaths.newRuleset(loc, 'branch')}`,
-                  newClassicBranchProtectionPath: `#${settingsPaths.newBranchProtection(loc)}`,
+                  newBranchRulesetPath: `${settingsPaths.newRuleset(loc, 'branch')}`,
+                  newClassicBranchProtectionPath: `${settingsPaths.newBranchProtection(loc)}`,
                 }}
               />
             )}

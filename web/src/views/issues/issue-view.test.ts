@@ -92,9 +92,9 @@ test('quote reply and helpers', () => {
 });
 
 test('#n references and @mentions become links', () => {
-  const out = linkReferences('see #12, ask @alice-chen. not a#3', (n) => `#/o/r/issues/${n}`, (l) => `#/${l}`);
+  const out = linkReferences('see #12, ask @alice-chen. not a#3', (n) => `/o/r/issues/${n}`, (l) => `/${l}`);
   const links = out.filter((x) => typeof x !== 'string') as Array<{ props: { href: string } }>;
-  assert.deepEqual(links.map((l) => l.props.href), ['#/o/r/issues/12', '#/alice-chen']);
+  assert.deepEqual(links.map((l) => l.props.href), ['/o/r/issues/12', '/alice-chen']);
 });
 
 const route = (method: string, path: string) => {

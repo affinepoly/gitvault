@@ -10,7 +10,7 @@ export function NotFound() {
         </Blankslate.Visual>
         <Blankslate.Heading>Page not found</Blankslate.Heading>
         <Blankslate.Description>There is no page at this address.</Blankslate.Description>
-        <Blankslate.SecondaryAction href="#/">Go home</Blankslate.SecondaryAction>
+        <Blankslate.SecondaryAction href="/">Go home</Blankslate.SecondaryAction>
       </Blankslate>
     </div>
   );

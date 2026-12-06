@@ -1,5 +1,5 @@
 // Legacy source: packages/repository-projects/components/projects/OpenClosedProjects.tsx.
-// Changed: hash-routing hrefs (`#/...`); `useIsPlatform` replaced by a userAgent check; the SSR
+// Changed: hash-routing hrefs (`/...`); `useIsPlatform` replaced by a userAgent check; the SSR
 // `isBrowser` guard dropped (client-only app); list-view import points at the local port.
 import {clsx} from 'clsx'
 import {useCallback, useMemo} from 'react'
@@ -48,8 +48,8 @@ export function OpenClosedProjects({openCount, closedCount}: OpenClosedProjectsP
     [basePath, navigate, searchParams],
   )
 
-  const openHrefUrl = `#${basePath}`
-  const closedHrefUrl = `#${basePath}?state=closed`
+  const openHrefUrl = `${basePath}`
+  const closedHrefUrl = `${basePath}?state=closed`
 
   return (
     <div>

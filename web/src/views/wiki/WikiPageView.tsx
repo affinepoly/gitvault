@@ -1,5 +1,5 @@
 /**
- * Wiki page (`#/{owner}/{repo}/wiki[/{page}[/{revision}]]`), after decoded app/views/wiki/show.html.erb:
+ * Wiki page (`/{owner}/{repo}/wiki[/{page}[/{revision}]]`), after decoded app/views/wiki/show.html.erb:
  * `gh-header` with the title, Edit / New page buttons and "Jump to bottom" on narrow screens,
  * the "{author} edited this page {time} · N revisions" meta line, the page body with the custom
  * footer, and the right sidebar (Pages box, custom sidebar, "Clone this wiki locally").
@@ -77,7 +77,7 @@ export function WikiBlankslate({ writable }: { writable: boolean }) {
         <Blankslate.Description>
           Wikis provide a place in your repository to lay out the roadmap of your project, show the current status, and document software better, together.
         </Blankslate.Description>
-        {writable ? <Blankslate.PrimaryAction href={`#${wikiNewPath(loc)}`}>Create the first page</Blankslate.PrimaryAction> : null}
+        {writable ? <Blankslate.PrimaryAction href={`${wikiNewPath(loc)}`}>Create the first page</Blankslate.PrimaryAction> : null}
       </Blankslate>
     </div>
   );
@@ -124,8 +124,8 @@ function MissingPage({ slug, writable }: { slug: string; writable: boolean }) {
         </Blankslate.Visual>
         <Blankslate.Heading as="h2">{name} not found</Blankslate.Heading>
         <Blankslate.Description>This wiki page does not exist{writable ? ' yet.' : '.'}</Blankslate.Description>
-        {writable ? <Blankslate.PrimaryAction href={`#${wikiNewPath(loc, name)}`}>Create {name}</Blankslate.PrimaryAction> : null}
-        <Blankslate.SecondaryAction href={`#${wikiPath(loc, '_pages')}`}>All pages</Blankslate.SecondaryAction>
+        {writable ? <Blankslate.PrimaryAction href={`${wikiNewPath(loc, name)}`}>Create {name}</Blankslate.PrimaryAction> : null}
+        <Blankslate.SecondaryAction href={`${wikiPath(loc, '_pages')}`}>All pages</Blankslate.SecondaryAction>
       </Blankslate>
     </div>
   );

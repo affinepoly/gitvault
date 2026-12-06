@@ -1,5 +1,5 @@
 /**
- * Dependabot alerts (`#/{owner}/{repo}/security/dependabot?q=&page=`), the legacy
+ * Dependabot alerts (`/{owner}/{repo}/security/dependabot?q=&page=`), the legacy
  * dependabot-alert-list app (AlertListPage → AlertListHeading, FilterBar, AlertList,
  * AlertPagination), ported in src/legacy/dependabot-alert-list/.
  *
@@ -56,7 +56,7 @@ export function DependabotListView() {
           </ActionMenu.Anchor>
           <ActionMenu.Overlay align="end">
             <ActionList>
-              <ActionList.LinkItem href="#/notifications">Manage account notifications</ActionList.LinkItem>
+              <ActionList.LinkItem href="/notifications">Manage account notifications</ActionList.LinkItem>
             </ActionList>
           </ActionMenu.Overlay>
         </ActionMenu>

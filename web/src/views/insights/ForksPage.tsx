@@ -1,5 +1,5 @@
 /**
- * Forks (`#/{owner}/{repo}/forks?period=&include=&sort_by=&page=&view=tree`). Server-rendered in
+ * Forks (`/{owner}/{repo}/forks?period=&include=&sort_by=&page=&view=tree`). Server-rendered in
  * legacy, rebuilt with Primer React from /work/decoded/packages/forks/app/components/forks:
  * ForksHeaderComponent ("Switch to tree view" small muted link at the right, `h1` "Forks" f2
  * normal, Period / Repository type / Sort select menus), ForksListingComponent (BorderBox with
@@ -90,7 +90,7 @@ function Controls({ c, set }: { c: ForkControls; set: (next: Partial<ForkControl
 
 function ForkDetail({ fork }: { fork: Repo }) {
   const loc = { owner: fork.owner.login, repo: fork.name };
-  const base = `#${repoPath(loc)}`;
+  const base = `${repoPath(loc)}`;
   const updated = isActive(fork) ? fork.pushed_at : null;
   const counter = (icon: React.ReactNode, value: number, href: string, label: string) => (
     <div className={styles.forkDetail}>
@@ -102,7 +102,7 @@ function ForkDetail({ fork }: { fork: Repo }) {
   return (
     <div>
       <h2 className={styles.forkHeading}>
-        <Link href={`#${ownerPath(fork.owner.login)}`} className="no-underline">
+        <Link href={`${ownerPath(fork.owner.login)}`} className="no-underline">
           <span className="mr-1 d-inline-flex" style={{ verticalAlign: "-2px" }}>
             <UserAvatar login={fork.owner.login} src={fork.owner.avatar_url} size={16} />
           </span>
@@ -173,11 +173,11 @@ function ForkTree({ root, forks }: { root: Repo; forks: Repo[] }) {
     <div key={r.full_name} className={styles.treeRow}>
       {line ? <TreeLine kind={line} /> : null}
       {r.owner.type === 'Organization' ? <OrganizationIcon /> : <PersonIcon />}
-      <Link href={`#${ownerPath(r.owner.login)}`} muted={current}>
+      <Link href={`${ownerPath(r.owner.login)}`} muted={current}>
         {r.owner.login}
       </Link>
       <span className="color-fg-muted">/</span>
-      <Link href={`#${repoPath({ owner: r.owner.login, repo: r.name })}`} muted={current}>
+      <Link href={`${repoPath({ owner: r.owner.login, repo: r.name })}`} muted={current}>
         {r.name}
       </Link>
     </div>

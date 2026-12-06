@@ -8,7 +8,7 @@ import { UserAvatar } from '../shell/UserAvatar';
 import legacy from '../styles/legacy.module.css';
 import { clsx } from 'clsx';
 
-/** `owner/name`, also accepting a pasted `#/owner/name/...` or full URL. */
+/** `owner/name`, also accepting a pasted `/owner/name/...` or full URL. */
 export function parseRepoInput(v: string): { owner: string; repo: string } | null {
   const m = v.trim().replace(/^.*#\//, '').replace(/^https?:\/\/[^/]+\//, '').replace(/\.git$/, '').match(/^([^/\s]+)\/([^/\s]+)/);
   return m?.[1] && m[2] ? { owner: m[1], repo: m[2] } : null;
@@ -36,7 +36,7 @@ export function Home() {
           </Heading>
           {!token ? (
             <p className="fgColor-muted mb-0">
-              <PrimerLink as={Link} to="/signin">
+              <PrimerLink as={Link} to="/login">
                 Sign in
               </PrimerLink>{' '}
               to see private repositories.

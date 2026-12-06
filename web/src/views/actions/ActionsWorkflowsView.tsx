@@ -1,5 +1,5 @@
 /**
- * Actions → "All workflows" and per-workflow runs (`#/{o}/{r}/actions[/workflows/{file}]`).
+ * Actions → "All workflows" and per-workflow runs (`/{o}/{r}/actions[/workflows/{file}]`).
  *
  * Replaces the legacy route containers `packages/actions-workflows/routes/workflows-layout.tsx`
  * (`WorkflowsLayout`) and `routes/workflow-runs.tsx`, which read Rails route payloads. The

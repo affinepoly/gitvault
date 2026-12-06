@@ -1,5 +1,5 @@
 /**
- * New pull request page (`#/{owner}/{repo}/pull/new?base=&head=`), the legacy pull request
+ * New pull request page (`/{owner}/{repo}/pull/new?base=&head=`), the legacy pull request
  * composer (legacy/pull-request-composer) over the repository's branches and the comparison.
  *
  * Data: `GET …/branches` and tags (ref selectors), `GET …/compare/{base}...{head}` (commits,
@@ -23,8 +23,10 @@ import { ChangedFiles, CommitGroups } from '../CompareView';
 import { useFilterData } from '../issues/IssuesListView';
 import { href, issuePath, newPullPath, pullPath, userPath } from '../issues/paths';
 import { defaultPullTitle } from './pull-state';
+import { useLoginPath } from '../../app/useLoginPath';
 
 export function NewPullView() {
+  const loginHere = useLoginPath();
   const { loc, repo: repoInfo } = useCurrentRepo();
   const { owner, repo } = loc;
   const { api, user } = useApi();
@@ -54,7 +56,7 @@ export function NewPullView() {
     };
   }, [api, loc, base, head]);
 
-  if (!user) return <Navigate to="/signin" replace />;
+  if (!user) return <Navigate to={loginHere} replace />;
   if (error) return <div className="container-xl px-3 py-4"><ErrorBox error={error} /></div>;
   if (!refs) {
     return (

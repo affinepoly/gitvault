@@ -1,5 +1,5 @@
 /**
- * Pulse (`#/{owner}/{repo}/pulse?period=`), after the legacy packages/repos-pulse/routes/Pulse.tsx:
+ * Pulse (`/{owner}/{repo}/pulse?period=`), after the legacy packages/repos-pulse/routes/Pulse.tsx:
  * header with the range and period menu, Overview, Summary + Top committers, then releases,
  * merged / opened pull requests, closed / opened issues and unresolved conversations.
  *
@@ -28,10 +28,10 @@ function PulseContent() {
   const state = useAsync(
     () =>
       loadPulse(api, loc.owner, loc.repo, repo.default_branch, period, {
-        issue: (n) => `#${base}/issues/${n}`,
-        pull: (n) => `#${base}/pull/${n}`,
-        release: () => `#${releasesPath(loc)}`,
-        compare: (a, b) => `#${comparePath(loc, a, b)}`,
+        issue: (n) => `${base}/issues/${n}`,
+        pull: (n) => `${base}/pull/${n}`,
+        release: () => `${releasesPath(loc)}`,
+        compare: (a, b) => `${comparePath(loc, a, b)}`,
       }),
     [api, loc.owner, loc.repo, repo.default_branch, period],
   );
@@ -42,7 +42,7 @@ function PulseContent() {
   return (
     <Stack gap="condensed">
       <PulseHeader rangeLabel={o?.rangeLabel ?? ' '} loaded={!!o} />
-      {o ? <PulseOverview overviewData={o} repoHref={`#${base}`} /> : <SkeletonLoaderOverview />}
+      {o ? <PulseOverview overviewData={o} repoHref={`${base}`} /> : <SkeletonLoaderOverview />}
       <PulseSummary owner={loc.owner} repo={loc.repo} committerData={data?.committers ?? []} diffstatSummary={data?.diffstat ?? null} loaded={state.status !== 'loading'} error={error} />
       {o ? (
         <>

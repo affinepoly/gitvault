@@ -122,7 +122,7 @@ export function GlobalNavUserMenu({ owner, onSignOut }: { owner: UserMenuOwner; 
               onSelect={() => {
                 setOpen(false);
                 onSignOut();
-                void navigate('/signin');
+                void navigate('/login');
               }}
             >
               <ActionList.LeadingVisual>

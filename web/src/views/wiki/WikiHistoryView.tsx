@@ -1,5 +1,5 @@
 /**
- * Page history (`#/{owner}/{repo}/wiki/{page}/_history?page=`), after decoded
+ * Page history (`/{owner}/{repo}/wiki/{page}/_history?page=`), after decoded
  * app/views/wiki/history.html.erb: "History / {title}" header with Edit page / New page, a
  * condensed "Revisions" Box (message, avatar, author, "committed …", short SHA linking to the
  * page at that revision) and the Newer / Older paginator (`simple_paginate`).

@@ -1,5 +1,5 @@
 /**
- * Repository security advisory (`#/{owner}/{repo}/security/advisories/{ghsa}`),
+ * Repository security advisory (`/{owner}/{repo}/security/advisories/{ghsa}`),
  * after /work/decoded/app/views/repos/advisories/show_wrapper.html.erb (crumbs
  * repo / Security / Advisories / GHSA id), _title (gh-header title, state badge,
  * meta line), _show + _published_advisory (affected products Box, description)

@@ -62,8 +62,8 @@ export function CrumbSubhead({ to, label, children }: { to: string; label: strin
   );
 }
 
-/** Hash href for legacy components that render plain anchors. */
-export const hashHref = (path: string) => `#${path}`;
+/** `href` for legacy components that render plain anchors (the router path itself). */
+export const hashHref = (path: string) => path;
 
 export const errorMessage = (e: unknown, fallback: string): string => (e instanceof ApiError || e instanceof Error) && e.message ? e.message : fallback;
 

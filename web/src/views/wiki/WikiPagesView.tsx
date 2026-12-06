@@ -1,5 +1,5 @@
 /**
- * All wiki pages (`#/{owner}/{repo}/wiki/_pages`), after decoded app/views/wiki/pages.html.erb:
+ * All wiki pages (`/{owner}/{repo}/wiki/_pages`), after decoded app/views/wiki/pages.html.erb:
  * `gh-header` with "Pages" and New page, then a Box listing every page (file icon, title,
  * "Last updated …"), Home first (`Wiki::PagesView#pages`).
  */

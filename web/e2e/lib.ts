@@ -200,10 +200,10 @@ export class Session {
     return url.startsWith(this.base) ? url.slice(this.base.length) : url;
   }
 
-  /** Navigate to a hash route and wait for data to settle. */
-  async go(hash: string) {
-    await this.page.goto(`${this.base}/#${hash.startsWith('/') ? hash : `/${hash}`}`, { waitUntil: 'domcontentloaded' });
-    // A hash change does not reload: after a crash (empty #root) reload so the next page renders.
+  /** Navigate to an app path (`/dev/hello/issues`) and wait for data to settle. */
+  async go(path: string) {
+    await this.page.goto(`${this.base}${path.startsWith('/') ? path : `/${path}`}`, { waitUntil: 'domcontentloaded' });
+    // After a crash (empty #root) reload once so the next page renders.
     if (await this.crashed()) await this.page.reload({ waitUntil: 'domcontentloaded' });
     await this.settle();
   }
@@ -220,7 +220,7 @@ export class Session {
   }
 
   async signIn(token: string) {
-    await this.page.goto(`${this.base}/#/signin`, { waitUntil: 'domcontentloaded' });
+    await this.page.goto(`${this.base}/login`, { waitUntil: 'domcontentloaded' });
     await this.page.getByLabel('Personal access token').fill(token);
     await this.page.getByRole('button', { name: 'Sign in' }).click();
     await this.settle();

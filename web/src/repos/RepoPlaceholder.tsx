@@ -15,7 +15,7 @@ export function RepoPlaceholder() {
         </Blankslate.Visual>
         <Blankslate.Heading>Not available yet</Blankslate.Heading>
         <Blankslate.Description>This part of the repository is not served by this GitVault build yet.</Blankslate.Description>
-        <Blankslate.SecondaryAction href={`#${repoPath(loc)}`}>Back to the code</Blankslate.SecondaryAction>
+        <Blankslate.SecondaryAction href={`${repoPath(loc)}`}>Back to the code</Blankslate.SecondaryAction>
       </Blankslate>
       <p className="sr-only">
         <Link to={repoPath(loc)}>Back to the code</Link>

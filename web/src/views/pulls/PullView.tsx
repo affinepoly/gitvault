@@ -1,5 +1,5 @@
 /**
- * Pull request page (`#/{owner}/{repo}/pull/{n}[/commits|/checks|/files]`), after the legacy
+ * Pull request page (`/{owner}/{repo}/pull/{n}[/commits|/checks|/files]`), after the legacy
  * pull-requests Layout.tsx (PullRequestHeader with TabNav) and its routes:
  * - Conversation (legacy Conversations.tsx, the issue-viewer layout): description, timeline with
  *   reviews and commits merged in, merge box, comment composer, and the metadata sidebar with
@@ -64,10 +64,12 @@ import { buildPullEntries, participantsOf } from '../issues/timeline-entries';
 import { latestOpinionatedReviews, latestReviews, pullState } from './pull-state';
 import { threadsOfReview } from './review-threads';
 import { useReviewThreads } from './use-review-threads';
+import { useLoginPath } from '../../app/useLoginPath';
 
 const TAB_KEYS: PullRequestTabKey[] = ['conversation', 'commits', 'checks', 'files'];
 
 export function PullView() {
+  const loginHere = useLoginPath();
   const { loc, repo: repoInfo } = useCurrentRepo();
   const { owner, repo } = loc;
   const { number: numberParam, tab: tabParam } = useParams();
@@ -397,7 +399,7 @@ export function PullView() {
                 }}
               />
             </div>
-            {!viewer && <SignedOutBanner signInHref="#/signin" />}
+            {!viewer && <SignedOutBanner signInHref={loginHere} />}
             {viewer && (
               <IssueCommentComposer
                 ref={composerRef}

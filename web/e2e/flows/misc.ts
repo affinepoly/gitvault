@@ -25,7 +25,7 @@ export async function searchFlow(s: Session, token: string) {
     await box.fill('contributing');
     await box.press('Enter');
     await s.settle();
-    check(/#\/search\?/.test(page.url()), `Enter in the quick search did not open the search page: ${s.rel(page.url())}`);
+    check(/\/search\?/.test(page.url()), `Enter in the quick search did not open the search page: ${s.rel(page.url())}`);
     await rec.screenshot(page, 'search-global');
     check(clicked, `the header search button on the dashboard cannot be clicked: ${hit || 'another element'} from <main> covers it (the "/" shortcut works)`);
   });
@@ -134,7 +134,7 @@ export async function tabsFlow(s: Session, token: string) {
     await s.go(`/${SLUG}/activity`);
     const text = await s.mainText();
     const ev = await api(token, 'GET', `/repos/${SLUG}/events`);
-    rec.note(`#/${SLUG}/activity: ${/not available yet/i.test(text) ? '"Not available yet"' : 'renders'}; GET /repos/${SLUG}/events -> ${ev.status} ${Array.isArray(ev.data) ? `(${ev.data.length} events)` : ''}`);
+    rec.note(`/${SLUG}/activity: ${/not available yet/i.test(text) ? '"Not available yet"' : 'renders'}; GET /repos/${SLUG}/events -> ${ev.status} ${Array.isArray(ev.data) ? `(${ev.data.length} events)` : ''}`);
     check(!/not available yet/i.test(text) || ev.status !== 200, `Activity page "Not available yet" although GET /repos/${SLUG}/events -> 200`);
     await seeText(page, /./);
   });

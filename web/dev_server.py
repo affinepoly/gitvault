@@ -22,6 +22,11 @@ restarting the server.
 Static files are gzip-compressed when the client accepts it (compressed once
 and kept in memory), hashed files under /assets/ are cached for a year,
 index.html is always revalidated, and connections are kept alive.
+
+The app uses browser-history routing with the legacy web paths
+(`/dev/hello/pull/3`): a GET for a path that is not a file, not proxied and not
+under /assets/, and that has no file extension or accepts text/html, is answered
+with index.html (`Cache-Control: no-cache`), so deep links and reloads work.
 """
 import argparse
 import email.utils
@@ -47,6 +52,29 @@ _gz_cache = {}  # (path, mtime_ns, size) -> gzip bytes
 _gz_lock = threading.Lock()
 
 
+def spa_fallback(path, accept, is_file):
+    """Whether a GET for `path` should get index.html (an app route, not a file).
+
+    >>> spa_fallback("/dev/hello/pull/3", "*/*", False)
+    True
+    >>> spa_fallback("/dev/hello/blob/main/README.md", "text/html,*/*", False)
+    True
+    >>> spa_fallback("/missing.js", "*/*", False)
+    False
+    >>> spa_fallback("/assets/app-1.js", "text/html", False)
+    False
+    >>> spa_fallback("/api/user", "text/html", False)
+    False
+    >>> spa_fallback("/favicon.svg", "*/*", True)
+    False
+    """
+    path = path.split("?", 1)[0].split("#", 1)[0]
+    if is_file or path.startswith(PROXIED) or path.startswith("/assets/"):
+        return False
+    last = path.rsplit("/", 1)[-1]
+    return "." not in last or "text/html" in (accept or "")
+
+
 def _gzipped(path, st):
     key = (path, st.st_mtime_ns, st.st_size)
     with _gz_lock:
@@ -70,9 +98,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=self.root, **kw)
 
+    def route_to_index(self):
+        """App routes (see spa_fallback) are served as /index.html."""
+        fs = self.translate_path(self.path)
+        exists = os.path.isfile(fs) or os.path.isfile(os.path.join(fs, "index.html"))
+        if spa_fallback(self.path, self.headers.get("Accept", ""), exists):
+            self.path = "/index.html"
+
     def do_GET(self):
         if self.path.startswith(PROXIED):
             return self.proxy()
+        self.route_to_index()
         if self.serve_static():
             return
         return super().do_GET()
@@ -121,6 +157,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_HEAD(self):
         if self.path.startswith(PROXIED):
             return self.proxy()
+        self.route_to_index()
         return super().do_HEAD()
 
     def _write(self):

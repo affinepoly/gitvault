@@ -144,7 +144,7 @@ function PageEntry({ loc, page, isCurrent, currentToc }: { loc: RepoLoc; page: W
               <li key={e.anchor} className={styles.TocItem} style={{ paddingLeft: e.level * 12 }}>
                 {isCurrent ? (
                   <a
-                    href={`#${wikiPath(loc, page.slug)}?h=${encodeURIComponent(e.anchor)}`}
+                    href={`${wikiPath(loc, page.slug)}?h=${encodeURIComponent(e.anchor)}`}
                     onClick={(ev) => {
                       ev.preventDefault();
                       scrollToHeading(e.anchor);

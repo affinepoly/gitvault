@@ -1,5 +1,5 @@
 // Legacy source: packages/actions-workflows/components/SidebarNavItem.tsx (imports rewritten; app-relative
-// hrefs of hard-navigation items get the `#` of the hash router).
+// app-relative hrefs are plain paths, routed by the app).
 import {useCollapsibleSidebarContext} from '../../layout-primitives/CollapsibleSidebar/CollapsibleSidebar'
 import {CollapsibleNavList} from '../../layout-primitives/CollapsibleNavList/CollapsibleNavList'
 import {useSidebarPageLayoutActions} from '../../layout-primitives/SidebarPageLayout/SidebarPageLayout'
@@ -48,7 +48,7 @@ export function SidebarNavItem({
       ) : null}
     </CollapsibleNavList.Item>
   ) : (
-    <CollapsibleNavList.Item id={id} href={href.startsWith('/') ? `#${href}` : href} aria-current={isCurrent ? 'page' : undefined}>
+    <CollapsibleNavList.Item id={id} href={href} aria-current={isCurrent ? 'page' : undefined}>
       <CollapsibleNavList.LeadingVisual>
         <IconComponent />
       </CollapsibleNavList.LeadingVisual>

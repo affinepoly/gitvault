@@ -80,8 +80,8 @@ interface DirectoryContentsProps extends CommonProps {
 const isNewTabClick = (e: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>) =>
   e.metaKey || e.ctrlKey || (e as React.MouseEvent<HTMLElement>).button === 1;
 
-/** Router paths live in the hash; build an absolute URL for "open in new tab". */
-const newTabUrl = (to: string) => `${window.location.pathname}${window.location.search}#${to}`;
+/** URL for "open in new tab": router paths are real paths. */
+const newTabUrl = (to: string) => to;
 
 function WrappedFileTreeRow({ isActive, file, onItemSelected, getItemUrl, selectedItemRef, navigate }: FileTreeRowProps) {
   const isSubModule = file.data.contentType === 'submodule';

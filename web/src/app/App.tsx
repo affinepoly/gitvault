@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useLocation, useRoutes } from 'react-router-dom';
+import { useLocation, useNavigate, useRoutes } from 'react-router-dom';
 import { BaseStyles } from '@primer/react';
 import { ApiProvider, useApi } from './ApiContext';
 import { AppThemeProvider } from './theme';
@@ -7,6 +7,7 @@ import { appRoutes } from './routes';
 import { PageSuspense } from '../components/lazy';
 import { ShellProvider } from '../shell/ShellContext';
 import { GlobalNavBar } from '../shell/global-navigation/bar/GlobalNavBar';
+import { isPlainClick, routablePath } from './navigation';
 
 /** App frame: legacy global navigation bar, routed page, rate-limit footer. */
 export function App() {
@@ -38,6 +39,7 @@ function Main() {
   const ref = useRef<HTMLElement>(null);
   const location = useLocation();
   const element = useRoutes(appRoutes);
+  useRoutedAnchors();
   // Move focus to the main region on navigation, as the old router did.
   useEffect(() => {
     ref.current?.focus({ preventScroll: true });
@@ -47,6 +49,26 @@ function Main() {
       <PageSuspense>{element}</PageSuspense>
     </main>
   );
+}
+
+/**
+ * Plain anchors (`<a href="/dev/hello">`, Primer `Link href`, legacy components) navigate through
+ * the router instead of reloading the page, as router `Link`s do.
+ */
+function useRoutedAnchors() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
+      if (!(a instanceof HTMLAnchorElement) || !isPlainClick(e, a)) return;
+      const path = routablePath(a.getAttribute('href') ?? '', window.location);
+      if (path === null) return;
+      e.preventDefault();
+      void navigate(path);
+    };
+    document.addEventListener('click', onClick);
+    return () => document.removeEventListener('click', onClick);
+  }, [navigate]);
 }
 
 function RateLimitFooter() {

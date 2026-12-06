@@ -1,5 +1,5 @@
 /**
- * Repository Projects tab (`#/{owner}/{repo}/projects[/templates]?state=&q=&sort=`): the ported legacy
+ * Repository Projects tab (`/{owner}/{repo}/projects[/templates]?state=&q=&sort=`): the ported legacy
  * repository-projects page (src/legacy/repository-projects) fed by `GET /repos/{o}/{r}/projectsV2`.
  * That endpoint is not served yet (mocked in dev); a 404 shows the calm "not available yet" state.
  * Filtering, counts and sorting are done client-side (`filterProjects`), as the legacy server did.
@@ -73,7 +73,7 @@ function toRow(p: ProjectV2, loc: { owner: string; repo: string }, signedIn: boo
     number: p.number,
     title: p.title ?? 'Untitled project',
     shortDescription: p.short_description,
-    url: `#${projectPath(loc, p.number)}`,
+    url: `${projectPath(loc, p.number)}`,
     public: p.public,
     updatedAt: p.updated_at,
     viewerCanWrite: signedIn,

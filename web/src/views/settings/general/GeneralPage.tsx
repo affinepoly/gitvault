@@ -342,7 +342,7 @@ function Features({ repo, save }: { repo: RepoSettings; save: (b: RepoUpdate) =>
                   <p className="pr-6 mb-0">Give contributors issue templates that help you cut through the noise and help them push your project forward.</p>
                 </div>
                 <div>
-                  <Button as="a" variant="primary" href={`#${repoTabPath(loc, 'issues')}/templates/edit`}>
+                  <Button as="a" variant="primary" href={`${repoTabPath(loc, 'issues')}/templates/edit`}>
                     Set up templates
                   </Button>
                 </div>

@@ -28,7 +28,7 @@ export function IssueResult({item, isPullRequest}: {item: IssueResultItem; isPul
   const repositoryName = item.repo.repository.name
   const repositoryOwnerName = item.repo.repository.owner_login
   // Ported: hash-routed app path.
-  const repositoryUrl = `#/${encodeURIComponent(repositoryOwnerName)}/${encodeURIComponent(repositoryName)}`
+  const repositoryUrl = `/${encodeURIComponent(repositoryOwnerName)}/${encodeURIComponent(repositoryName)}`
   const issueNumber = item.number
   const issueUrl = `${repositoryUrl}/${isPullRequest ? 'pull' : 'issues'}/${issueNumber}`
   const issueTitle = item.hl_title

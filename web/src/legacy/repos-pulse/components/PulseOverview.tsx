@@ -2,7 +2,7 @@
  * Legacy source: packages/repos-pulse/components/PulseOverview.tsx (and loaders/OverviewLoaders.tsx).
  * Changed: the removed global `Box`/`Box-header`/`Box-title`/`Box-row` classes are
  * PulseOverview.module.css (values from @primer/css-legacy box.scss); `Link--muted` is
- * styles/legacy.module.css; links use hash routes (`#/{owner}/{repo}/pulls?q=…`) and the in-page
+ * styles/legacy.module.css; links use hash routes (`/{owner}/{repo}/pulls?q=…`) and the in-page
  * anchors scroll instead of changing the hash (hash routing); `hpcAttrs` dropped.
  */
 import { GitMergeIcon, GitPullRequestIcon, IssueClosedIcon, IssueOpenedIcon } from '@primer/octicons-react';

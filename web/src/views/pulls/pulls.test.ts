@@ -88,7 +88,7 @@ test('pull timeline merges reviews and groups consecutive commits by author', ()
 test('pull rows take labels and assignees from the issue side; page filters apply', () => {
   const mp = PULLS.find((p) => p.pull.number === 46)!;
   const issue = issues.find((i) => i.number === 46);
-  const row = pullRow(mp.pull, '#/x', (t) => t, issue, 'CHANGES_REQUESTED');
+  const row = pullRow(mp.pull, '/x', (t) => t, issue, 'CHANGES_REQUESTED');
   assert.equal(row.state, 'OPEN');
   assert.deepEqual(row.labels.map((l) => l.name).sort(), ['area: api', 'bug']);
   assert.equal(row.reviewDecision, 'CHANGES_REQUESTED');

@@ -29,7 +29,7 @@ export function AlertPagination({ page, last, toPath }: { page: number; last: nu
   if (last <= 1) return null;
   return (
     <div className="mt-3">
-      <Pagination pageCount={last} currentPage={page} hrefBuilder={(p) => `#${toPath(p)}`} />
+      <Pagination pageCount={last} currentPage={page} hrefBuilder={(p) => `${toPath(p)}`} />
     </div>
   );
 }

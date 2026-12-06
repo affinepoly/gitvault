@@ -20,7 +20,7 @@ export const NoResults = ({ state, repository }: { state: DependabotAlertState; 
         <AlertIcon size="medium" />
       </Blankslate.Visual>
       <Blankslate.Heading as="h3">{NO_RESULTS_MESSAGE}</Blankslate.Heading>
-      <Blankslate.SecondaryAction href={`#${dependabotAlertListPath({ repository, state })}`}>Clear current search filters.</Blankslate.SecondaryAction>
+      <Blankslate.SecondaryAction href={`${dependabotAlertListPath({ repository, state })}`}>Clear current search filters.</Blankslate.SecondaryAction>
     </Blankslate>
   );
 };

@@ -1,5 +1,5 @@
 /**
- * Secret scanning alerts (`#/{owner}/{repo}/security/secret-scanning?q=&page=`),
+ * Secret scanning alerts (`/{owner}/{repo}/security/secret-scanning?q=&page=`),
  * the legacy secret-scanning-alerts Index page (IndexHeading, filter bar, IndexTable)
  * with the table ported in src/legacy/secret-scanning-alerts/IndexTable.tsx.
  *

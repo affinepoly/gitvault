@@ -1,6 +1,6 @@
 /**
- * Organisation pages: overview (`#/{org}`, `#/orgs/{org}`), repositories
- * (`#/orgs/{org}/repositories`), people and teams. The header and overview are
+ * Organisation pages: overview (`/{org}`, `/orgs/{org}`), repositories
+ * (`/orgs/{org}/repositories`), people and teams. The header and overview are
  * server-rendered in legacy (orgs/_header, orgs/show), so they are our own
  * markup with the legacy sizes; the repositories tab is the legacy
  * `OrgReposPage` layout with the imported `OrgSidebar` type links and
@@ -181,7 +181,7 @@ function Overview({ org }: { org: Organization }) {
             <ul className={styles.recentList}>
               {recent.map((r) => (
                 <li key={r.id} className={styles.recentRow}>
-                  <a className={styles.recentName} href={`#/${encodeURIComponent(r.owner.login)}/${encodeURIComponent(r.name)}`}>
+                  <a className={styles.recentName} href={`/${encodeURIComponent(r.owner.login)}/${encodeURIComponent(r.name)}`}>
                     {r.name}
                   </a>
                   <Label variant="secondary">{r.private ? 'Private' : 'Public'}</Label>

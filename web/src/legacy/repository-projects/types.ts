@@ -7,7 +7,7 @@ export interface Project {
   number: number
   title: string
   shortDescription: string | null
-  /** Link to the project (a `#/...` route here). */
+  /** Link to the project (a `/...` route here). */
   url: string
   public: boolean
   updatedAt: string | null

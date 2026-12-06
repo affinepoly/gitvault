@@ -1,5 +1,5 @@
 /**
- * User profile (`#/{login}`, tabs by `?tab=`: overview, repositories, stars,
+ * User profile (`/{login}`, tabs by `?tab=`: overview, repositories, stars,
  * followers, following). Legacy renders the profile on the server
  * (`users/show`, vcard partials; only `profile-reference` and the profile
  * bundle CSS are in the dump), so the frame is our own code reproducing the
@@ -35,7 +35,7 @@ import { ProfileSidebar } from './ProfileSidebar';
 
 export type ProfileTab = 'overview' | 'repositories' | 'stars' | 'followers' | 'following';
 
-/** `#/{login}`: a user profile or, for an organisation login, the organisation page. */
+/** `/{login}`: a user profile or, for an organisation login, the organisation page. */
 export function OwnerPage() {
   const { owner = '' } = useParams();
   const { api } = useApi();

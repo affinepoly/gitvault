@@ -21,6 +21,7 @@ import { ContextRegion } from './items/ContextRegion';
 import { HeaderLogo } from './items/HeaderLogo';
 import { Search } from './items/Search';
 import { LocalNavigation } from './LocalNavigation';
+import { useLoginPath } from '../../../app/useLoginPath';
 
 export interface GlobalNavBarProps {
   /** Identity for the user menu; null when signed out. */
@@ -29,6 +30,7 @@ export interface GlobalNavBarProps {
 }
 
 export function GlobalNavBar({ owner, onSignOut }: GlobalNavBarProps) {
+  const loginHere = useLoginPath();
   const header = useShellState();
   const hasLocalNavigation = !!header.localNavigation?.length;
   return (
@@ -59,7 +61,7 @@ export function GlobalNavBar({ owner, onSignOut }: GlobalNavBarProps) {
               <GlobalNavUserMenu owner={owner} onSignOut={onSignOut} />
             </>
           ) : (
-            <Button as={Link} to="/signin" variant="default">
+            <Button as={Link} to={loginHere} variant="default">
               Sign in
             </Button>
           )}

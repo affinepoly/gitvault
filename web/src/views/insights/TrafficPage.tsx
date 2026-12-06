@@ -1,5 +1,5 @@
 /**
- * Traffic (`#/{owner}/{repo}/graphs/traffic`): `GET /traffic/views?per=day`,
+ * Traffic (`/{owner}/{repo}/graphs/traffic`): `GET /traffic/views?per=day`,
  * `/traffic/clones?per=day`, `/traffic/popular/referrers` and `/traffic/popular/paths`, rendered
  * by the ported legacy page (src/legacy/repos-traffic/Traffic.tsx). 404: "not available yet";
  * 403: the legacy push-access message.

@@ -1,5 +1,5 @@
 /**
- * Notifications inbox (`#/notifications?query=`). Legacy renders it on the
+ * Notifications inbox (`/notifications?query=`). Legacy renders it on the
  * server (notifications/index, `notifications-list-item` partials; the list
  * item CSS survived in bundles/notifications/list-item.scss), so this page
  * reproduces that layout with Primer React and CSS modules:
@@ -183,20 +183,20 @@ export function NotificationsPage() {
     <div className={styles.page}>
       <nav className={styles.sidebar} aria-label="Notifications">
         <NavList>
-          <NavList.Item href="#/notifications" aria-current={view === 'inbox' && !query ? 'page' : undefined} onClick={(e) => (e.preventDefault(), setQuery('', { view: null }))}>
+          <NavList.Item href="/notifications" aria-current={view === 'inbox' && !query ? 'page' : undefined} onClick={(e) => (e.preventDefault(), setQuery('', { view: null }))}>
             <NavList.LeadingVisual>
               <InboxIcon />
             </NavList.LeadingVisual>
             Inbox
             {counts.unread ? <NavList.TrailingVisual>{counts.unread}</NavList.TrailingVisual> : null}
           </NavList.Item>
-          <NavList.Item aria-disabled="true" href="#/notifications?query=is:saved" onClick={(e) => e.preventDefault()}>
+          <NavList.Item aria-disabled="true" href="/notifications?query=is:saved" onClick={(e) => e.preventDefault()}>
             <NavList.LeadingVisual>
               <BookmarkIcon />
             </NavList.LeadingVisual>
             Saved
           </NavList.Item>
-          <NavList.Item href="#/notifications?view=done" aria-current={view === 'done' ? 'page' : undefined} onClick={(e) => (e.preventDefault(), setQuery('', { view: 'done' }))}>
+          <NavList.Item href="/notifications?view=done" aria-current={view === 'done' ? 'page' : undefined} onClick={(e) => (e.preventDefault(), setQuery('', { view: 'done' }))}>
             <NavList.LeadingVisual>
               <CheckIcon />
             </NavList.LeadingVisual>
@@ -204,7 +204,7 @@ export function NotificationsPage() {
           </NavList.Item>
           <NavList.Group title="Filters">
             {DEFAULT_FILTERS.map((f) => (
-              <NavList.Item key={f.id} href={`#/notifications?query=${encodeURIComponent(f.query)}`} aria-current={query === f.query ? 'page' : undefined} onClick={(e) => (e.preventDefault(), setQuery(f.query, { view: null }))}>
+              <NavList.Item key={f.id} href={`/notifications?query=${encodeURIComponent(f.query)}`} aria-current={query === f.query ? 'page' : undefined} onClick={(e) => (e.preventDefault(), setQuery(f.query, { view: null }))}>
                 <NavList.LeadingVisual>
                   <f.icon />
                 </NavList.LeadingVisual>
@@ -217,7 +217,7 @@ export function NotificationsPage() {
               {repos.map((r) => (
                 <NavList.Item
                   key={r.id}
-                  href={`#/notifications?query=${encodeURIComponent(`repo:${r.full_name}`)}`}
+                  href={`/notifications?query=${encodeURIComponent(`repo:${r.full_name}`)}`}
                   aria-current={repoFilter === r.full_name.toLowerCase() ? 'page' : undefined}
                   onClick={(e) => (e.preventDefault(), setQuery(`repo:${r.full_name}`, { view: null }))}
                 >

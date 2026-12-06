@@ -183,7 +183,7 @@ function VariableNote() {
   return (
     <p>
       Note: Variable values are exposed as plain text. If you need to encrypt and mask sensitive information,{' '}
-      <PrimerLink inline href={`#${settingsPaths.newSecret(loc)}`}>
+      <PrimerLink inline href={`${settingsPaths.newSecret(loc)}`}>
         create a secret
       </PrimerLink>{' '}
       instead.

@@ -17,7 +17,7 @@ export function StarButton({path, starred, onToggleCallback, signInPath, ...butt
   const {api} = useApi()
 
   const onToggle = useCallback(async () => {
-    // Ported: `path` is the app repository path (`#/owner/repo`); the Rails star/unstar form
+    // Ported: `path` is the app repository path (`/owner/repo`); the Rails star/unstar form
     // posts become `PUT` / `DELETE /user/starred/{owner}/{repo}`.
     const [owner = '', repo = ''] = path.replace(/^#?\//, '').split('/').map(decodeURIComponent)
     setCurrentlyStarred(!currentlyStarred)

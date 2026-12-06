@@ -140,7 +140,7 @@ function UserResult({
 
 function Title({user}: {user: UserResultType}) {
   // Ported: hash-routed app path.
-  const userHref = `#/${encodeURIComponent(user.display_login)}`
+  const userHref = `/${encodeURIComponent(user.display_login)}`
   return (
     <>
       {user.hl_name && (

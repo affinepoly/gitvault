@@ -1,5 +1,5 @@
 /**
- * Security policy (`#/{owner}/{repo}/security/policy`), after
+ * Security policy (`/{owner}/{repo}/security/policy`), after
  * /work/decoded/app/components/repos/security/policy_component.html.erb: a
  * condensed Box with the policy path in the header and the rendered SECURITY.md,
  * or the "No security policy detected" blankslate with the legacy copy.

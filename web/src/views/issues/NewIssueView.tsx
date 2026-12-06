@@ -1,5 +1,5 @@
 /**
- * New issue page (`#/{owner}/{repo}/issues/new`), after the legacy issue-create IssueCreatePage.tsx
+ * New issue page (`/{owner}/{repo}/issues/new`), after the legacy issue-create IssueCreatePage.tsx
  * (avatar + "Create new issue" heading), CreateIssueForm.tsx (title, description, metadata side
  * panel, footer), CreateIssueFormTitle.tsx and CreateIssueFooter.tsx ("Create more", Cancel,
  * Create). The metadata side panel reuses the issue sidebar pickers on a draft issue.
@@ -25,6 +25,7 @@ import { useCurrentRepo } from '../../repos/RepoContext';
 import { IssueSidebar } from './IssueSidebar';
 import { useFilterData } from './IssuesListView';
 import { href, issuePath, issuesPath, userPath } from './paths';
+import { useLoginPath } from '../../app/useLoginPath';
 
 /** Applies a sidebar update to the draft issue (labels, assignees and milestone by name or number). */
 export function applyDraftUpdate(draft: Issue, patch: IssueUpdate, data: { labels: Issue['labels']; milestones: NonNullable<Issue['milestone']>[]; users: Issue['assignees'] } | undefined): Issue {
@@ -38,6 +39,7 @@ export function applyDraftUpdate(draft: Issue, patch: IssueUpdate, data: { label
 const emptyDraft = (): Issue => ({ number: 0, user: null, labels: [], assignees: [], milestone: null, state: 'open' }) as unknown as Issue;
 
 export function NewIssueView() {
+  const loginHere = useLoginPath();
   const { loc } = useCurrentRepo();
   const { owner, repo } = loc;
   const { api, user } = useApi();
@@ -52,7 +54,7 @@ export function NewIssueView() {
   const [error, setError] = useState<string>();
   const [titleError, setTitleError] = useState<string>();
 
-  if (!user) return <Navigate to="/signin" replace />;
+  if (!user) return <Navigate to={loginHere} replace />;
 
   const submit = async () => {
     if (!title.trim()) {

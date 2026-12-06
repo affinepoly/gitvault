@@ -4,11 +4,11 @@ import { ORG, OWNER, REPO, SLUG, api, check, clickOrReport, seeText, step, type 
 export async function accountFlow(s: Session, token: string) {
   const { page, rec } = s;
   await step(s, 'sign in', async () => {
-    await s.page.goto(`${s.base}/#/signin`, { waitUntil: 'domcontentloaded' });
+    await s.page.goto(`${s.base}/login`, { waitUntil: 'domcontentloaded' });
     await seeText(page, 'Sign in to GitVault');
     await rec.screenshot(page, 'signin');
     await s.signIn(token);
-    check(!page.url().includes('/signin'), `still on the sign-in page: ${page.url()}`);
+    check(!page.url().includes('/login'), `still on the sign-in page: ${page.url()}`);
     await page.getByRole('heading', { name: 'Home', level: 1 }).waitFor();
   });
 
@@ -205,7 +205,7 @@ export async function codeFlow(s: Session, token: string) {
     await s.go(`/${SLUG}/releases/tag/v0.1.0`);
     await rec.screenshot(page, 'release-v0.1.0');
     const text = await s.mainText();
-    check(!/not available yet|not found|doesn.t exist/i.test(text), `release page #/${SLUG}/releases/tag/v0.1.0: "${text.slice(0, 120)}" (backend serves GET /repos/${SLUG}/releases/tags/v0.1.0)`);
+    check(!/not available yet|not found|doesn.t exist/i.test(text), `release page /${SLUG}/releases/tag/v0.1.0: "${text.slice(0, 120)}" (backend serves GET /repos/${SLUG}/releases/tags/v0.1.0)`);
     check(/The first development release/.test(text), 'release page does not show the v0.1.0 notes');
   });
 

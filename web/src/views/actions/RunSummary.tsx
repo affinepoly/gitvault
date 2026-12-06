@@ -1,5 +1,5 @@
 /**
- * Run summary (`#/{o}/{r}/actions/runs/{id}`), after decoded
+ * Run summary (`/{o}/{r}/actions/runs/{id}`), after decoded
  * app/views/actions/workflow_runs/_workflow_overview.html.erb: the summary bar
  * (summary_bar_component.html.erb), the run graph (app/components/actions/graph/*), annotations
  * (annotations_component.html.erb) and artifacts (artifacts_component.html.erb).

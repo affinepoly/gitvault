@@ -1,5 +1,5 @@
 /**
- * Dependency graph (`#/{owner}/{repo}/network/dependencies`, `/network/dependents`,
+ * Dependency graph (`/{owner}/{repo}/network/dependencies`, `/network/dependents`,
  * `/network/dependabot`). Server-rendered in legacy, rebuilt with Primer React from
  * /work/decoded/app/views/network/dependencies/index.html.erb and _dependency_tabs.erb:
  * Subhead "Dependency graph" with the last update, the TabNav (Dependencies, Dependents for

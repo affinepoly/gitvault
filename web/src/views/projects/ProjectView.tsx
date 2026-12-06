@@ -1,5 +1,5 @@
 /**
- * Project page under a repository (`#/{owner}/{repo}/projects/{n}[/views/{v}]`): the repository owner's
+ * Project page under a repository (`/{owner}/{repo}/projects/{n}[/views/{v}]`): the repository owner's
  * project `n`, laid out like the legacy memex app (packages/memex): top bar with the title, view tabs, then
  * the selected view as a table or a board (src/legacy/memex). Roadmap and list views fall back to the table.
  *
@@ -140,7 +140,7 @@ function ProjectBody({ data, viewParam, loc }: { data: Loaded; viewParam?: strin
           isTemplate={project.is_template}
         />
       </TopBar>
-      <ViewNavigation views={views} selectedNumber={view?.number ?? 0} hrefFor={(v) => `#${projectPath(loc, project.number, v.number)}`} projectViewId={viewId} />
+      <ViewNavigation views={views} selectedNumber={view?.number ?? 0} hrefFor={(v) => `${projectPath(loc, project.number, v.number)}`} projectViewId={viewId} />
       {moveError ? (
         <Flash variant="danger" className="m-3">
           Could not move the item: {moveError instanceof Error ? moveError.message : String(moveError)}

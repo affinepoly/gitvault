@@ -1,5 +1,5 @@
 /**
- * Pull request index (`#/{owner}/{repo}/pulls?q=&page=`). Shares the issues list page
+ * Pull request index (`/{owner}/{repo}/pulls?q=&page=`). Shares the issues list page
  * (views/issues/IssuesListView.tsx) with `kind="pulls"`: default query `is:pr state:open`,
  * rows from `GET /pulls` rendered with the legacy PullRequestItem layout (state icon,
  * draft/merged states, review decision).

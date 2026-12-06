@@ -86,7 +86,7 @@ export function PullRequestsList({ userDisplayLogin }: { userDisplayLogin: strin
           </Stack>
         </DashboardListViewHeaderTitle>
         <DashboardListViewHeaderMetadata>
-          <Link href="#/pulls">
+          <Link href="/pulls">
             View all<span className="sr-only"> pull requests</span>
           </Link>
           <ListActionMenu
@@ -148,7 +148,7 @@ export function IssuesList({ userDisplayLogin }: { userDisplayLogin: string }) {
           </Stack>
         </DashboardListViewHeaderTitle>
         <DashboardListViewHeaderMetadata>
-          <Link href="#/issues">
+          <Link href="/issues">
             View all<span className="sr-only"> issues</span>
           </Link>
           <ListActionMenu

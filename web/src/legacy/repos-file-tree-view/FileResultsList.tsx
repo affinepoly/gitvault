@@ -168,14 +168,11 @@ function useTreeList(loadFiles: () => Promise<string[]>, preload: boolean) {
 
 /**
  * Whether the URL contains ?search=1 which indicates user is searching for a file
- * (legacy FilesSearchBox `isSearchUrl`; our routes live in the hash).
+ * (legacy FilesSearchBox `isSearchUrl`).
  */
 export function isSearchUrl() {
   if (typeof window === 'undefined') return false;
-  const hash = window.location.hash;
-  const q = hash.indexOf('?');
-  const params = new URLSearchParams(q >= 0 ? hash.slice(q + 1) : window.location.search);
-  return params.get('search') === '1';
+  return new URLSearchParams(window.location.search).get('search') === '1';
 }
 
 type SearchBoxProps = {

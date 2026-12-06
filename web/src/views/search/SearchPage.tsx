@@ -1,5 +1,5 @@
 /**
- * Search (`#/search?q=&type=&s=&o=&p=`), the legacy blackbird-search page
+ * Search (`/search?q=&type=&s=&o=&p=`), the legacy blackbird-search page
  * layout: "Filter by" pane with the imported TypeGroup (counts from each REST
  * endpoint's `total_count`) and qualifier dropdowns (imported SearchDropdown),
  * a sub header with result count and the imported SortMenu, the imported
@@ -175,7 +175,7 @@ export function SearchPage() {
     page,
     facets: [],
     logged_in: true,
-    sign_in_path: '#/signin',
+    sign_in_path: '/login',
   };
 
   return (
@@ -331,7 +331,7 @@ export function SearchPage() {
                 <Pagination
                   pageCount={response.page_count}
                   currentPage={page}
-                  hrefBuilder={(n) => `#/search?${new URLSearchParams({ ...Object.fromEntries(params), p: String(n) }).toString()}`}
+                  hrefBuilder={(n) => `/search?${new URLSearchParams({ ...Object.fromEntries(params), p: String(n) }).toString()}`}
                   onPageChange={(e, n) => {
                     e.preventDefault();
                     window.scrollTo({ top: 0 });

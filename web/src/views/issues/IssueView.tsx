@@ -1,5 +1,5 @@
 /**
- * Issue page (`#/{owner}/{repo}/issues/{number}`), after the legacy issue-viewer IssueViewer.tsx
+ * Issue page (`/{owner}/{repo}/issues/{number}`), after the legacy issue-viewer IssueViewer.tsx
  * (non-sticky layout): Header, then content (IssueBody, IssueTimeline, IssueCommentComposer) beside
  * the metadata sidebar, inside the `issueViewerContainer` container query.
  *
@@ -40,8 +40,10 @@ import { participantsOf } from './timeline-entries';
 import { useFilterData } from './IssuesListView';
 import { commitPath, href, issuePath, issuesPath, newIssuePath, pullPath, userPath } from './paths';
 import styles from './IssueView.module.css';
+import { useLoginPath } from '../../app/useLoginPath';
 
 export function IssueView() {
+  const loginHere = useLoginPath();
   const { loc, repo: repoInfo } = useCurrentRepo();
   const { owner, repo } = loc;
   const { number: numberParam } = useParams();
@@ -191,7 +193,7 @@ export function IssueView() {
                   }
                   highlightedId={anchor}
                 />
-                {!viewer && <SignedOutBanner signInHref="#/signin" />}
+                {!viewer && <SignedOutBanner signInHref={loginHere} />}
               </div>
               {viewer && (
                 <IssueCommentComposer

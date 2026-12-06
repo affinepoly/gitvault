@@ -174,7 +174,7 @@ export class Client {
   user(): Promise<User> {
     return this.get('/user');
   }
-  /** Look a repository up by numeric id (used to redirect old `#/repo/{id}` links). */
+  /** Look a repository up by numeric id (used to redirect old `/repo/{id}` links). */
   repoById(id: number | string): Promise<Repo> {
     return this.get(`/repositories/${encodeURIComponent(String(id))}`);
   }

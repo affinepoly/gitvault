@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { useNavigate } from 'react-router-dom';
 import { ApiError, Client, type RateLimit, type User } from '../api';
 import { session } from '../session';
+import { loginPath } from './navigation';
 
 interface ApiState {
   api: Client;
@@ -40,7 +41,7 @@ export function ApiProvider({ children }: { children: ReactNode }) {
           session.clear();
           setToken(null);
           authMsg.current = e.message;
-          void navRef.current('/signin');
+          void navRef.current(loginPath(`${window.location.pathname}${window.location.search}`));
         },
       }),
   );

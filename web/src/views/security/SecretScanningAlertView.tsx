@@ -1,5 +1,5 @@
 /**
- * Secret scanning alert (`#/{owner}/{repo}/security/secret-scanning/{n}`), the
+ * Secret scanning alert (`/{owner}/{repo}/security/secret-scanning/{n}`), the
  * legacy secret-scanning-alerts Show page: ShowHeader (secret type title,
  * "GitVault detected a secret", Close as / Reopen), the closed / bypassed notice,
  * ShowLocations, and the metadata sidebar (Secret type, Validity, Tags).

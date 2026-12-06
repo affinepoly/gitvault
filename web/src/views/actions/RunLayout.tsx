@@ -1,5 +1,5 @@
 /**
- * Workflow run page frame (`#/{o}/{r}/actions/runs/{id}[/job/{jobId}]`).
+ * Workflow run page frame (`/{o}/{r}/actions/runs/{id}[/job/{jobId}]`).
  *
  * After decoded app/views/layouts/repository/actions_workflow_run.html.erb (SplitPageLayout:
  * header region, pane, content) and app/components/actions/workflow_runs/header_component.html.erb
@@ -100,12 +100,12 @@ export function RunLayout() {
       </div>
       <nav className={styles.runPane} aria-label="Workflow run">
         <ActionsRunJobsList
-          summaryHref={`#${base}`}
+          summaryHref={`${base}`}
           summarySelected={selectedJobId === null}
           jobGroups={jobGroups}
           selectedJobId={selectedJobId}
           showRunDetails
-          workflowFileHref={`#/${owner}/${name}/blob/${encodeURIComponent(run.head_branch ?? run.head_sha)}/${run.path}`}
+          workflowFileHref={`/${owner}/${name}/blob/${encodeURIComponent(run.head_branch ?? run.head_sha)}/${run.path}`}
           workflowFileSelected={false}
           viewingCurrent
           onRerunJob={(id) => {

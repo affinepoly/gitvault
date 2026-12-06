@@ -1,5 +1,5 @@
 /**
- * Dependabot alert (`#/{owner}/{repo}/security/dependabot/{n}`), after the
+ * Dependabot alert (`/{owner}/{repo}/security/dependabot/{n}`), after the
  * server-rendered /work/decoded/app/components/dependabot_alerts/show_component.html.erb
  * inside Repos::Security::SecurityShowPageComponent: the ported
  * dependabot-alert-show-header (title, state, package and manifest, dismiss /

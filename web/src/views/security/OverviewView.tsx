@@ -1,5 +1,5 @@
 /**
- * Security overview (`#/{owner}/{repo}/security`), after the server-rendered
+ * Security overview (`/{owner}/{repo}/security`), after the server-rendered
  * /work/decoded/app/views/repos/security/overview.html.erb: a responsive Box
  * with one row per feature (bold name, `•`, Enabled / Disabled / Needs setup
  * indicator, muted description, action link or small button on the right).

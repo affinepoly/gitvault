@@ -1,6 +1,6 @@
 /**
  * Router paths of the issue and pull request views, on the public URL scheme
- * (`#/{owner}/{repo}/issues`, `/issues/{n}`, `/pulls`, `/pull/{n}[/{tab}]`).
+ * (`/{owner}/{repo}/issues`, `/issues/{n}`, `/pulls`, `/pull/{n}[/{tab}]`).
  * Builders return router paths; `href()` adds the `#` for plain anchors
  * (Primer `Link`, list rows).
  */
@@ -36,5 +36,5 @@ export const treePath = (owner: string, repo: string, ref: string) => `${repoHom
 export const commitPath = (owner: string, repo: string, sha: string) => `${repoHome(owner, repo)}/commit/${sha}`;
 export const userPath = (login: string) => `/${seg(login)}`;
 
-/** Router path to an `href` usable on a plain anchor under hash routing. */
-export const href = (path: string) => `#${path}`;
+/** `href` of a plain anchor for a router path (the same string since the app left hash routing). */
+export const href = (path: string) => path;

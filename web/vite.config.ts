@@ -10,8 +10,9 @@ const proxy = {
 
 export default defineConfig({
   plugins: [react()],
-  // Relative asset URLs, so dist/ can be served from any path.
-  base: './',
+  // Absolute asset URLs: the app routes real paths (/dev/hello/pull/3), so index.html is served for
+  // deep URLs and must not resolve /assets relative to them.
+  base: '/',
   resolve: {
     // Imported legacy sources keep their `import {clsx} from 'clsx'`; a local shim answers it.
     alias: { clsx: fileURLToPath(new URL('./src/legacy/shims/clsx.ts', import.meta.url)) },

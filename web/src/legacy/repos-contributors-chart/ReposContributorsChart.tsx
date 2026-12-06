@@ -39,7 +39,7 @@ export interface ReposContributorsChartProps {
   place?: number;
   /** Shared y max of the author charts (legacy CalculatedMaxContext). */
   max?: number;
-  /** `#/{owner}/{repo}` for the commit links. */
+  /** `/{owner}/{repo}` for the commit links. */
   repoHref: string;
 }
 

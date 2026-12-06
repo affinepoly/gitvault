@@ -1,5 +1,5 @@
 /**
- * Issues index (`#/{owner}/{repo}/issues?q=&page=`), after the legacy
+ * Issues index (`/{owner}/{repo}/issues?q=&page=`), after the legacy
  * issues-react IssueIndexPage → List → Search (SearchBar + SearchBarActions)
  * → ListItems (ListView with ListItemsHeaderWithoutBulkActions: OpenClosedTabs,
  * filter pickers, SortingDropdown) → Pagination.

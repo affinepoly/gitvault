@@ -1,5 +1,5 @@
 /**
- * Code scanning alerts (`#/{owner}/{repo}/security/code-scanning?q=&page=`).
+ * Code scanning alerts (`/{owner}/{repo}/security/code-scanning?q=&page=`).
  * Server-rendered in legacy: /work/decoded/app/views/repos/code_scanning/index.html.erb
  * with components/code_scanning/table_component (Box--condensed Box--responsive),
  * alert_table_header_component (Open / Closed, Tool, Branch, Severity, Sort menus)
@@ -197,7 +197,7 @@ export function CodeScanningListView() {
                       <ShieldCheckIcon size="medium" />
                     </Blankslate.Visual>
                     <Blankslate.Heading as="h3">{queryString === defaultQuery ? 'No code scanning alerts here!' : 'No results matched your search.'}</Blankslate.Heading>
-                    {queryString !== defaultQuery && <Blankslate.SecondaryAction href={`#${codeScanningListPath(loc)}`}>Clear current search query, filters, and sorts</Blankslate.SecondaryAction>}
+                    {queryString !== defaultQuery && <Blankslate.SecondaryAction href={`${codeScanningListPath(loc)}`}>Clear current search query, filters, and sorts</Blankslate.SecondaryAction>}
                   </Blankslate>
                 )}
               </div>
