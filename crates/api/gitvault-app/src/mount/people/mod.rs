@@ -7,12 +7,13 @@
 //! Organizations and teams are the core `MemOrgStore`, tokens the core
 //! token store.
 //!
-//! Mounted: accounts, audit, billing, gists, keys, meta (without
+//! Mounted: accounts, apps, audit, billing, gists, keys, meta (without
 //! `POST /markdown[/raw]`), moderation, oauth, scim, sso.
 //!
 //! Held back: see each submodule.
 
 pub mod accounts;
+pub mod apps;
 pub mod audit;
 pub mod billing;
 pub mod gists;
@@ -34,11 +35,9 @@ use gitvault_api_audit::gitvault_audit::MemAuditLog;
 
 use crate::state::{Core, Full};
 
-// Crates of this group not mounted yet (remove each line when mounting).
-use gitvault_api_apps as _;
-
 pub struct Stores {
     pub accounts: accounts::Stores,
+    pub apps: apps::Stores,
     pub audit: audit::Stores,
     pub billing: billing::Stores,
     pub gists: gists::Stores,
@@ -57,6 +56,7 @@ impl Stores {
         let accounts = accounts::Stores::new(core);
         let moderation = moderation::Stores::new(core, &accounts);
         Stores {
+            apps: apps::Stores::new(core, &accounts),
             gists: gists::Stores::new(core, &accounts, &moderation),
             audit: audit::Stores::default(),
             billing: billing::Stores::new(core),
@@ -75,6 +75,7 @@ impl Stores {
 pub fn routes() -> Router<Arc<Full>> {
     Router::new()
         .merge(accounts::routes())
+        .merge(apps::routes())
         .merge(audit::routes())
         .merge(billing::routes())
         .merge(gists::routes())
@@ -89,7 +90,7 @@ pub fn routes() -> Router<Arc<Full>> {
 /// Paths whose handlers authenticate on their own (the auth middleware
 /// lets them through): the app JWT routes, the OAuth routes.
 pub fn skip_auth(path: &str) -> bool {
-    gitvault_api_oauth::is_oauth_route(path)
+    gitvault_api_apps::is_jwt_route(path) || gitvault_api_oauth::is_oauth_route(path)
 }
 
 /// Mutating-verb paths that change no state (allowed when ephemeral writes

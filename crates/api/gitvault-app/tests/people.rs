@@ -332,9 +332,58 @@ fn skip_auth_and_write_exempt() {
     use gitvault_app::mount::people::{skip_auth, write_exempt};
     assert!(skip_auth("/login/oauth/access_token"));
     assert!(skip_auth("/applications/abc/token"));
+    assert!(skip_auth("/app"));
+    assert!(skip_auth("/app/installations/3/access_tokens"));
+    assert!(skip_auth("/repositories/1/installation"));
+    assert!(!skip_auth("/app/7"));
     assert!(!skip_auth("/user"));
     assert!(write_exempt(&Method::POST, "/applications/abc/token"));
     assert!(!write_exempt(&Method::PATCH, "/applications/abc/token"));
     assert!(!write_exempt(&Method::POST, "/applications/abc/token/scoped"));
     assert!(!write_exempt(&Method::POST, "/markdown"));
+}
+
+/// A public app (id 7, `my-app`) owned by acme, in the apps registry.
+fn seed_app(full: &gitvault_app::Full) {
+    use gitvault_api_apps::gitvault_apps::{Account as AppAccount, AppState, Integration, IntegrationId, IntegrationVersion, Visibility};
+    use gitvault_api_apps::AppDetails;
+    let app = Integration {
+        id: IntegrationId(7),
+        client_id: "Iv1.abc".into(),
+        name: "My App".into(),
+        slug: "my-app".into(),
+        owner: AppAccount::org(2),
+        visibility: Visibility::Public,
+        state: AppState::Active,
+        gitvault_owned: false,
+        connect_app: false,
+        attribution_only: false,
+        latest_version: 1,
+    };
+    let version = IntegrationVersion { integration_id: IntegrationId(7), number: 1, permissions: Default::default(), events: vec![] };
+    full.people.apps.service.apps.put_app(app, AppDetails::default(), "unused", version);
+}
+
+#[tokio::test]
+async fn apps_are_mounted() {
+    let w = world_with(|full| {
+        seed_acme(full);
+        seed_app(full);
+    });
+    // JWT routes skip the token middleware: a bogus bearer is the JWT
+    // extractor's refusal, not the middleware's "Bad credentials".
+    let r = w.send_as("GET", "/app", Some("not-a-jwt"), None).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.raw);
+    assert_ne!(r.body["message"], "Bad credentials", "{}", r.raw);
+    // The internal id path (the rewrite cannot resolve `/apps/{slug}` yet).
+    let r = w.send_as("GET", "/app/7", None, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body["slug"], "my-app");
+    assert_eq!(r.body["owner"]["login"], "acme");
+    assert_eq!(r.body["owner"]["type"], "Organization");
+    let r = w.send_as("GET", "/apps/my-app", None, None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+    // Also a JWT route: octo's token is not an app JWT.
+    let r = w.send("GET", "/repos/octo/hello/installation", None).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.raw);
 }
