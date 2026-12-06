@@ -399,6 +399,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-activity"
+version = "0.1.0"
+dependencies = [
+ "gitvault-core",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "gitvault-admin"
 version = "0.1.0"
 dependencies = [
@@ -464,6 +473,21 @@ dependencies = [
  "http-body-util",
  "serde",
  "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "gitvault-api-activity"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "gitvault-activity",
+ "gitvault-api",
+ "gitvault-core",
+ "http-body-util",
+ "serde_json",
+ "sha2",
  "tokio",
  "tower",
 ]
