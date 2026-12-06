@@ -25,7 +25,10 @@
 //! requests.
 //!
 //! The bare repository is created with the git CLI directly: no endpoint
-//! creates a repository's first commit. It never touches an existing
+//! creates a repository's first commit. That commit is authored as `dev`
+//! with the identity commits made through the endpoints get
+//! (`gitvault_app::identity`: the login and the noreply address), so commit
+//! bodies link it to the account. It never touches an existing
 //! repository, and the endpoint steps skip what an existing repository
 //! already has (the `feature` branch, the `v0.1.0` tag).
 
@@ -42,6 +45,7 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
+use gitvault_app::identity::Identities;
 use gitvault_app::Full;
 use gitvault_auth::format::{generate_oauth, TokenKind};
 use gitvault_auth::token::{StoredToken, TokenAccess};
@@ -65,10 +69,10 @@ pub const DEV_TEAM_NAME: &str = "Core";
 pub async fn seed(full: &Arc<Full>, locator: &FlatLocator, token_file: &Path, now: u64) -> Result<(), String> {
     let core = &full.core;
     let repo_id = RepoId::new(DEV_REPO_ID).ok_or("invalid repository id")?;
-    ensure_bare_repo(&locator.path_for(repo_id))?;
-
     let user = Account::user(DEV_USER_ID, DEV_USER_LOGIN).created(now as i64);
     core.accounts.insert(user.clone());
+    let author = Identities::of(full).git_author(DEV_USER_ID).ok_or("no development user")?;
+    ensure_bare_repo(&locator.path_for(repo_id), &author)?;
     core.repos.put(Repository {
         id: repo_id,
         owner_id: user.id,
@@ -266,7 +270,7 @@ impl Api<'_> {
 
 /// Creates `dir` as a bare repository with one commit on `main`, unless it
 /// already exists (an existing repository is left untouched).
-fn ensure_bare_repo(dir: &Path) -> Result<(), String> {
+fn ensure_bare_repo(dir: &Path, author: &(String, String)) -> Result<(), String> {
     if dir.exists() {
         return Ok(());
     }
@@ -281,24 +285,25 @@ fn ensure_bare_repo(dir: &Path) -> Result<(), String> {
         return Err("git init failed".into());
     }
     let readme = "# hello\n\nDevelopment sample repository created by gitvault-server.\n";
-    let blob = git(dir, &["hash-object", "-w", "--stdin"], readme)?;
-    let tree = git(dir, &["mktree"], &format!("100644 blob {blob}\tREADME.md\n"))?;
-    let commit = git(dir, &["commit-tree", &tree, "-m", "Initial commit"], "")?;
-    git(dir, &["update-ref", "refs/heads/main", &commit], "")?;
+    let blob = git(dir, author, &["hash-object", "-w", "--stdin"], readme)?;
+    let tree = git(dir, author, &["mktree"], &format!("100644 blob {blob}\tREADME.md\n"))?;
+    let commit = git(dir, author, &["commit-tree", &tree, "-m", "Initial commit"], "")?;
+    git(dir, author, &["update-ref", "refs/heads/main", &commit], "")?;
     Ok(())
 }
 
-fn git(dir: &Path, args: &[&str], stdin: &str) -> Result<String, String> {
+/// `git --git-dir <dir> <args>`, as `(name, email)` for author and committer.
+fn git(dir: &Path, (name, email): &(String, String), args: &[&str], stdin: &str) -> Result<String, String> {
     let mut child = Command::new("git")
         .arg("--git-dir")
         .arg(dir)
         .args(args)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_AUTHOR_NAME", "GitVault Dev")
-        .env("GIT_AUTHOR_EMAIL", "dev@example.invalid")
-        .env("GIT_COMMITTER_NAME", "GitVault Dev")
-        .env("GIT_COMMITTER_EMAIL", "dev@example.invalid")
+        .env("GIT_AUTHOR_NAME", name)
+        .env("GIT_AUTHOR_EMAIL", email)
+        .env("GIT_COMMITTER_NAME", name)
+        .env("GIT_COMMITTER_EMAIL", email)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -365,13 +370,24 @@ mod tests {
         assert!(titles.contains(&"Add a contributing guide"), "{issues}");
         let first = get("/repos/dev/hello/issues/1").await;
         assert_eq!(first["labels"][0]["name"], "bug", "{first}");
-        // The issue body's `comments` count is not filled in yet
-        // (gitvault-api-issues renders 0); the comment itself is listed.
+        assert_eq!(first["comments"], 1, "{first}");
+        assert_eq!(first["author_association"], "OWNER", "{first}");
         let comments = get("/repos/dev/hello/issues/1/comments").await;
         assert_eq!(comments.as_array().unwrap().len(), 1, "{comments}");
         let pulls = get("/repos/dev/hello/pulls").await;
         assert_eq!(pulls[0]["head"]["ref"], "feature", "{pulls}");
         assert_eq!(pulls[0]["state"], "open", "{pulls}");
+        // Commits name `dev`: the initial one and the one the contents
+        // endpoint made on `feature`, in the pull request's commits too.
+        let commits = get("/repos/dev/hello/commits?sha=feature").await;
+        let commits = commits.as_array().unwrap();
+        assert_eq!(commits.len(), 2, "{commits:?}");
+        for c in commits {
+            assert_eq!(c["author"]["login"], "dev", "{c}");
+            assert_eq!(c["commit"]["author"]["email"], "1+dev@users.noreply.gitvault.test", "{c}");
+        }
+        let pr_commits = api.get(&format!("/repos/dev/hello/pulls/{}/commits", pulls[0]["number"])).await.unwrap().unwrap();
+        assert_eq!(pr_commits[0]["author"]["login"], "dev", "{pr_commits}");
         let release = get("/repos/dev/hello/releases/latest").await;
         assert_eq!(release["tag_name"], "v0.1.0", "{release}");
         let org = get("/orgs/devorg").await;
