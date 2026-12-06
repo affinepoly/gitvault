@@ -5,6 +5,7 @@ use std::sync::Mutex;
 
 use gitvault_core::StorageError;
 
+use crate::blocklist::MemBlocklist;
 use crate::gpg::GpgKey;
 use crate::gpgverify::MemGpgVerify;
 use crate::ports::{
@@ -12,6 +13,7 @@ use crate::ports::{
     UserEmail,
 };
 use crate::public_key::{accessed_within_throttling_period, PublicKey, UnverifyReason};
+use crate::service::KeyPorts;
 use crate::signing::{NoSmime, SigningPorts};
 use crate::signing_key::SigningKey;
 use crate::UnixTime;
@@ -306,6 +308,7 @@ pub struct MemKeys {
     pub users: MemUsers,
     pub gpg: MemGpgVerify,
     pub commits: MemAuthenticCommits,
+    pub blocklist: MemBlocklist,
 }
 
 impl MemKeys {
@@ -339,5 +342,33 @@ impl SigningPorts for MemKeys {
     }
     fn smime(&self) -> &NoSmime {
         &NoSmime
+    }
+}
+
+impl KeyPorts for MemKeys {
+    type PublicKeys = MemPublicKeys;
+    type SigningKeys = MemSigningKeys;
+    type GpgKeys = MemGpgKeys;
+    type Users = MemUsers;
+    type Blocklist = MemBlocklist;
+    type Gpg = MemGpgVerify;
+
+    fn public_keys(&self) -> &MemPublicKeys {
+        &self.public_keys
+    }
+    fn signing_keys(&self) -> &MemSigningKeys {
+        &self.signing_keys
+    }
+    fn gpg_keys(&self) -> &MemGpgKeys {
+        &self.gpg_keys
+    }
+    fn users(&self) -> &MemUsers {
+        &self.users
+    }
+    fn blocklist(&self) -> &MemBlocklist {
+        &self.blocklist
+    }
+    fn gpg(&self) -> &MemGpgVerify {
+        &self.gpg
     }
 }
