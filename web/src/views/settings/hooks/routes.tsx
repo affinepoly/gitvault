@@ -1,7 +1,11 @@
 import type { RouteObject } from 'react-router-dom';
-import { SettingsPlaceholder } from '../components';
+import { HookPage, NewHookPage } from './HookPages';
+import { HooksPage } from './HooksPage';
 
-/** Settings routes for hooks (relative to `/{owner}/{repo}/settings`). */
+/** Webhook settings routes (relative to `/{owner}/{repo}/settings`), as the legacy hooks routes. */
 export const hooksRoutes: RouteObject[] = [
-  { path: 'hooks/*', element: <SettingsPlaceholder title="Webhooks" /> },
+  { path: 'hooks', element: <HooksPage /> },
+  { path: 'hooks/new', element: <NewHookPage /> },
+  { path: 'hooks/:id', element: <HookPage tab="settings" /> },
+  { path: 'hooks/:id/deliveries', element: <HookPage tab="deliveries" /> },
 ];
