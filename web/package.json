@@ -10,7 +10,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "serve": "python3 dev_server.py",
     "lint": "tsc -p tsconfig.json --noUnusedLocals --noUnusedParameters",
-    "screenshots": "node scripts/screenshots.mjs"
+    "screenshots": "node scripts/screenshots.mjs",
+    "assets": "node scripts/assets/generate.mjs"
   },
   "dependencies": {
     "@primer/css": "^22.3.3",

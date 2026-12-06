@@ -79,6 +79,29 @@ tree, file, branches, refs, compare, releases) at 1280px in light and dark to
 (subfolder) and `SHOT_WIDTH` change the run. Chromium comes from
 `npx playwright install chromium`.
 
+## Brand assets
+
+Logo, favicons, app icons, the social preview image and default avatars are generated, never
+drawn by hand. `src/brand/mark.ts` defines the mark (geometry on a 32 grid, light and dark
+palettes from the Primer tokens) and the wordmark; `src/brand/identicon.ts` is the default avatar
+(5x5 mirrored identicon from a login or user id, FNV-1a hash; the legacy frontend has no identicon
+code because avatars came from the server's avatar host, so this is our own, and it keeps the
+pattern the header already showed). The app uses both directly (`GitVaultMark`, `UserAvatar`).
+
+```sh
+npm run assets            # rewrite public/ from src/brand/
+npm run assets -- --check # fail if a committed file differs
+```
+
+Outputs in `public/`: `favicon.svg` (switches with `prefers-color-scheme`), `favicon-dark.svg`,
+`favicon.png`/`favicon-dark.png` (legacy names, see `packages/favicon`), `favicon.ico`
+(16/32/48), `icons/icon-{16..512}.png`, `icons/maskable-{192,512}.png`, `apple-touch-icon.png`,
+`site.webmanifest`, `og-image.png` (1200x630), `brand/{mark,wordmark}-{light,dark}.svg`,
+`brand/social-preview.svg`, `brand/identicons/*.svg` (samples). Rasters are rendered offline by
+Playwright's Chromium. Commit the generated files with the source change; `npm test` checks that
+regenerating gives identical bytes (the raster part is skipped without Chromium; the social
+preview's text uses system fonts, so its PNG can differ on a machine with other fonts).
+
 ## URLs
 
 Hash routes with public paths (`src/app/paths.ts` builds them):

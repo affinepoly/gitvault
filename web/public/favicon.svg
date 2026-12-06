@@ -1,18 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
-  <!-- GitVault mark: a vault door with a branch keyhole. Neutral, no third-party branding. -->
-  <style>
-    .door { fill: #1f2328; }
-    .glyph { fill: none; stroke: #ffffff; }
-    @media (prefers-color-scheme: dark) {
-      .door { fill: #f0f6fc; }
-      .glyph { stroke: #0d1117; }
-    }
-  </style>
-  <rect class="door" x="1" y="1" width="30" height="30" rx="8"/>
-  <g class="glyph" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-    <circle cx="11" cy="9.5" r="2.6"/>
-    <circle cx="11" cy="22.5" r="2.6"/>
-    <circle cx="21" cy="12.5" r="2.6"/>
-    <path d="M11 12.1v7.8M21 15.1c0 3.9-4.5 4.4-8.2 6"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32"><style>.d{fill:#1f2328}.g{stroke:#ffffff}@media (prefers-color-scheme: dark){.d{fill:#f0f6fc}.g{stroke:#0d1117}}</style><rect x="1" y="1" width="30" height="30" rx="8" class="d"/><g fill="none" class="g" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="9.5" r="2.6"/><circle cx="11" cy="22.5" r="2.6"/><circle cx="21" cy="12.5" r="2.6"/><path d="M11 12.1v7.8"/><path d="M21 15.1c0 3.9-4.5 4.4-8.2 6"/></g></svg>
