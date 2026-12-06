@@ -5,6 +5,7 @@
  * once in the calling view (`issueRow`, `pullRow`).
  */
 import type { Issue, Label, SimpleUser } from '../../api/issues';
+import type { PullRequest } from '../../api/pulls';
 
 export type RowState = 'OPEN' | 'CLOSED' | 'MERGED';
 export type ReviewDecisionValue = 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED';
@@ -56,5 +57,38 @@ export function issueRow(i: Issue, href: string, milestoneHref: (title: string) 
     milestone: i.milestone ? { title: i.milestone.title, url: milestoneHref(i.milestone.title) } : null,
     assignees: i.assignees,
     totalCommentsCount: i.comments,
+  };
+}
+
+/**
+ * A pull request row. `issue` (the same number from the issue endpoint) supplies labels,
+ * assignees, milestone and the comment count, which the pulls serializer leaves empty.
+ */
+export function pullRow(
+  p: PullRequest,
+  href: string,
+  milestoneHref: (title: string) => string,
+  issue?: Issue,
+  reviewDecision?: ReviewDecisionValue | null,
+): RowData {
+  const milestone = issue?.milestone ?? p.milestone;
+  return {
+    __typename: 'PullRequest',
+    id: p.node_id,
+    number: p.number,
+    title: p.title,
+    href,
+    state: p.merged_at ? 'MERGED' : p.state === 'open' ? 'OPEN' : 'CLOSED',
+    stateReason: null,
+    isDraft: p.draft,
+    author: p.user,
+    createdAt: p.created_at,
+    updatedAt: p.updated_at,
+    closedAt: p.closed_at,
+    labels: issue?.labels.length ? issue.labels : p.labels,
+    milestone: milestone ? { title: milestone.title, url: milestoneHref(milestone.title) } : null,
+    assignees: issue?.assignees.length ? issue.assignees : p.assignees,
+    totalCommentsCount: issue?.comments ?? 0,
+    reviewDecision: reviewDecision ?? null,
   };
 }

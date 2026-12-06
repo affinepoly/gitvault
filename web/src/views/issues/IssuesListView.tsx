@@ -9,8 +9,15 @@
  * come from the `Link: rel="last"` page of a `per_page=1` request. Free text
  * is matched against titles on the loaded page (the REST list has no text
  * search).
+ *
+ * The pull request index (`kind="pulls"`, views/pulls/PullsListView.tsx) uses the same page
+ * frame, like the legacy issues-react list did for `is:pr` queries: rows come from
+ * `GET /pulls` (state, sort), joined with the issue endpoint for labels, assignees,
+ * milestone and comment counts, and the review decision from each open pull request's
+ * reviews. The label, milestone, assignee and author qualifiers filter the loaded page,
+ * since `GET /pulls` has no such parameters.
  */
-import { IssueOpenedIcon, MilestoneIcon, SearchIcon, TagIcon, XIcon } from '@primer/octicons-react';
+import { GitPullRequestIcon, IssueOpenedIcon, MilestoneIcon, SearchIcon, TagIcon, XIcon } from '@primer/octicons-react';
 import { Button, Pagination, Spinner, TextInput } from '@primer/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
@@ -32,27 +39,32 @@ import {
   type Issue,
   type IssueListParams,
 } from '../../api/issues';
+import { countPulls, listPulls, listReviews, reviewDecision, type PullListParams } from '../../api/pulls';
 import type { Client } from '../../api/client';
 import { useCurrentRepo } from '../../repos/RepoContext';
 import { useRepositoryFilterActions, type RepositoryFilterData } from '../../legacy/issues-shared/RepositoryFilterActions';
 import { IssueItem, type MetadataField } from '../../legacy/list-view-items-issues-prs/IssueItem';
-import { issueRow, type RowData } from '../../legacy/list-view-items-issues-prs/types';
+import { issueRow, pullRow, type RowData } from '../../legacy/list-view-items-issues-prs/types';
 import { NoResults } from '../../legacy/list-view-items-issues-prs/NoResults';
 import { SortingDropdown, sortingItemSelected } from '../../legacy/list-view-items-issues-prs/sorting/SortingDropdown';
 import { ListView } from '../../legacy/list-view/ListView/ListView';
 import { ListViewMetadata } from '../../legacy/list-view/ListView/Metadata';
 import { ListViewSectionFilterLink } from '../../legacy/list-view/ListView/SectionFilterLink';
-import { href, issuePath, issuesPath, labelsPath, milestonesPath, newIssuePath } from './paths';
+import { comparePath, href, issuePath, issuesPath, labelsPath, milestonesPath, newIssuePath, pullPath, pullsPath } from './paths';
 import styles from './IssuesListView.module.css';
 
 export const DEFAULT_ISSUE_QUERY = 'is:issue state:open';
+/** Legacy `REPO_PULLS_DEFAULT_QUERY` (pull-requests/routes/repo-pulls-dashboard-content-route.ts). */
+export const DEFAULT_PULL_QUERY = 'is:pr state:open';
+
+export type ListKind = 'issues' | 'pulls';
 export const PAGE_SIZE = 25;
 
 /** Legacy `kFormatter` (issues-shared/descriptions.ts). */
 export const kFormatter = (num: number): string => Math.abs(num).toLocaleString();
 
-export interface ListPage<T> {
-  items: T[];
+export interface ListPage {
+  rows: RowData[];
   open: number;
   closed: number;
   totalPages: number;
@@ -82,42 +94,105 @@ export function useFilterData(owner: string, repo: string): RepositoryFilterData
   return data;
 }
 
+/** `GET /pulls` sorts: comments map to legacy `popularity`. */
+function pullListParams(p: IssueListParams): PullListParams {
+  const sort = p.sort === 'comments' ? 'popularity' : p.sort;
+  return { state: p.state ?? 'open', ...(sort ? { sort, direction: p.direction ?? 'desc' } : {}) };
+}
+
+/** Page-local filtering of pull request rows by the qualifiers `GET /pulls` does not take. */
+export function filterPullRows(rows: RowData[], p: IssueListParams, text: string): RowData[] {
+  const eq = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase();
+  const labels = p.labels ? p.labels.split(',') : [];
+  return rows.filter(
+    (r) =>
+      labels.every((l) => r.labels.some((x) => eq(x.name, l))) &&
+      (!p.creator || eq(r.author?.login, p.creator)) &&
+      (!p.assignee || (p.assignee === 'none' ? r.assignees.length === 0 : r.assignees.some((a) => eq(a.login, p.assignee ?? '')))) &&
+      (!p.milestone || (p.milestone === 'none' ? !r.milestone : eq(r.milestone?.title, p.milestone))) &&
+      (!text || r.title.toLowerCase().includes(text)),
+  );
+}
+
+async function loadPulls(
+  api: Client,
+  owner: string,
+  repo: string,
+  query: string,
+  page: number,
+  rowHref: (n: number) => string,
+  milestoneHref: (t: string) => string,
+): Promise<ListPage> {
+  const parsed = parseQuery(query);
+  const params = pullListParams(parsed.params);
+  const [list, open, closed] = await Promise.all([
+    listPulls(api, owner, repo, { ...params, per_page: PAGE_SIZE, page }),
+    countPulls(api, owner, repo, { state: 'open' }),
+    countPulls(api, owner, repo, { state: 'closed' }),
+  ]);
+  const numbers = new Set(list.items.map((p) => p.number));
+  const [issueList, decisions] = await Promise.all([
+    listIssues(api, owner, repo, { state: params.state, per_page: 100 }).then(
+      (r) => r.items.filter((i) => numbers.has(i.number)),
+      () => [] as Issue[],
+    ),
+    Promise.all(
+      list.items.map((p) => (p.state === 'open' ? listReviews(api, owner, repo, p.number).then(reviewDecision, () => null) : Promise.resolve(null))),
+    ),
+  ]);
+  const byNumber = new Map(issueList.map((i) => [i.number, i]));
+  const rows = list.items.map((p, i) =>
+    pullRow(p, rowHref(p.number), milestoneHref, byNumber.get(p.number), decisions[i] ?? (p.requested_reviewers.length ? 'REVIEW_REQUIRED' : null)),
+  );
+  const total = params.state === 'closed' ? closed : params.state === 'all' ? open + closed : open;
+  return {
+    rows: filterPullRows(rows, parsed.params, parsed.text.toLowerCase()),
+    open,
+    closed,
+    totalPages: list.links.last ?? Math.max(page, Math.ceil(total / PAGE_SIZE)),
+  };
+}
+
 /**
  * The list endpoint answers 404 (or 501) when this server does not serve it yet: the repository
  * frame has already loaded, so the repository itself exists.
  */
 export const isUnavailable = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 501);
 
-function Unavailable() {
+function Unavailable({ isPulls }: { isPulls: boolean }) {
+  const noun = isPulls ? 'Pull requests' : 'Issues';
   return (
     <Blankslate spacious>
-      <Blankslate.Visual>
-        <IssueOpenedIcon size={24} />
-      </Blankslate.Visual>
-      <Blankslate.Heading>Issues are not available</Blankslate.Heading>
-      <Blankslate.Description>This server does not serve issues for this repository yet.</Blankslate.Description>
+      <Blankslate.Visual>{isPulls ? <GitPullRequestIcon size={24} /> : <IssueOpenedIcon size={24} />}</Blankslate.Visual>
+      <Blankslate.Heading>{noun} are not available</Blankslate.Heading>
+      <Blankslate.Description>This server does not serve {noun.toLowerCase()} for this repository yet.</Blankslate.Description>
     </Blankslate>
   );
 }
 
-export function IssuesListView() {
+export function IssuesListView({ kind = 'issues' }: { kind?: ListKind }) {
+  const isPulls = kind === 'pulls';
+  const defaultQuery = isPulls ? DEFAULT_PULL_QUERY : DEFAULT_ISSUE_QUERY;
+  const listPath = isPulls ? pullsPath : issuesPath;
   const { loc } = useCurrentRepo();
   const { owner, repo } = loc;
   const { api } = useApi();
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const query = params.get('q') ?? DEFAULT_ISSUE_QUERY;
+  const query = params.get('q') ?? defaultQuery;
   const page = Math.max(1, Number(params.get('page') ?? 1) || 1);
   const [draft, setDraft] = useState(query);
   useEffect(() => setDraft(query), [query]);
 
-  const [state, setState] = useState<{ status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ok'; data: ListPage<Issue> }>({ status: 'loading' });
+  const [state, setState] = useState<{ status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ok'; data: ListPage }>({ status: 'loading' });
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     let live = true;
     setRefreshing(true);
-    void (async () => {
+    const milestoneLink = (title: string) => href(listPath(owner, repo, setQualifier(defaultQuery, 'milestone', title)));
+    void (async (): Promise<ListPage> => {
+      if (isPulls) return loadPulls(api, owner, repo, query, page, (n) => href(pullPath(owner, repo, n)), milestoneLink);
       const parsed = parseQuery(query);
       const base = await resolveParams(api, owner, repo, parsed.params);
       const [list, open, closed] = await Promise.all([
@@ -128,7 +203,8 @@ export function IssuesListView() {
       const text = parsed.text.toLowerCase();
       const items = list.items.filter((i) => !i.pull_request && (!text || i.title.toLowerCase().includes(text)));
       const total = base.state === 'closed' ? closed : base.state === 'all' ? open + closed : open;
-      return { items, open, closed, totalPages: list.links.last ?? Math.max(page, Math.ceil(total / PAGE_SIZE)) };
+      const rows = items.map((i) => issueRow(i, href(issuePath(owner, repo, i.number)), milestoneLink));
+      return { rows, open, closed, totalPages: list.links.last ?? Math.max(page, Math.ceil(total / PAGE_SIZE)) };
     })().then(
       (data) => live && setState({ status: 'ok', data }),
       (error: unknown) => live && setState({ status: 'error', error }),
@@ -136,21 +212,20 @@ export function IssuesListView() {
     return () => {
       live = false;
     };
-  }, [api, owner, repo, query, page]);
+  }, [api, owner, repo, query, page, isPulls, defaultQuery, listPath]);
 
   useEffect(() => {
-    document.title = `Issues · ${owner}/${repo}`;
-  }, [owner, repo]);
+    document.title = `${isPulls ? 'Pull requests' : 'Issues'} · ${owner}/${repo}`;
+  }, [owner, repo, isPulls]);
 
-  const applyQuery = useCallback((q: string) => void navigate(issuesPath(owner, repo, q.trim())), [navigate, owner, repo]);
+  const applyQuery = useCallback((q: string) => void navigate(listPath(owner, repo, q.trim())), [navigate, owner, repo, listPath]);
   const filterData = useFilterData(owner, repo);
   const filterActions = useRepositoryFilterActions({ data: filterData, applySectionFilter: applyQuery, query });
 
   const getMetadataHref = useCallback(
-    (type: MetadataField, name: string) => href(issuesPath(owner, repo, setQualifier(DEFAULT_ISSUE_QUERY, type, name))),
-    [owner, repo],
+    (type: MetadataField, name: string) => href(listPath(owner, repo, setQualifier(defaultQuery, type, name))),
+    [owner, repo, listPath, defaultQuery],
   );
-  const milestoneHref = useCallback((title: string) => getMetadataHref('milestone', title), [getMetadataHref]);
 
   const actions = useMemo(
     () => [
@@ -164,7 +239,8 @@ export function IssuesListView() {
   const parsed = parseQuery(query);
   const isClosedTab = parsed.params.state === 'closed';
   const data = state.status === 'ok' ? state.data : null;
-  const rows: RowData[] = (data?.items ?? []).map((i) => issueRow(i, href(issuePath(owner, repo, i.number)), milestoneHref));
+  const rows: RowData[] = data?.rows ?? [];
+  const noun = isPulls ? 'Pull requests' : 'Issues';
 
   const tabs = (
     <div data-testid="list-view-section-filters">
@@ -175,7 +251,7 @@ export function IssuesListView() {
             isSelected={!isClosedTab}
             isLoading={!data}
             count={data ? kFormatter(data.open) : undefined}
-            href={href(issuesPath(owner, repo, setStateQualifier(query, 'open')))}
+            href={href(listPath(owner, repo, setStateQualifier(query, 'open')))}
           />
         </li>
         <li>
@@ -184,7 +260,7 @@ export function IssuesListView() {
             isSelected={isClosedTab}
             isLoading={!data}
             count={data ? kFormatter(data.closed) : undefined}
-            href={href(issuesPath(owner, repo, setStateQualifier(query, 'closed')))}
+            href={href(listPath(owner, repo, setStateQualifier(query, 'closed')))}
           />
         </li>
       </ul>
@@ -193,29 +269,29 @@ export function IssuesListView() {
 
   return (
     <div className="container-xl px-3 px-md-4 px-lg-5 py-4">
-      <h1 className="sr-only">Issues</h1>
+      <h1 className="sr-only">{noun}</h1>
       <div className={styles.SearchContainer}>
         <div className={`${styles.filterContainer} ${styles.gap8} d-flex flex-row flex-1 min-width-0`}>
           <form
             className={`${styles.filter} d-flex flex-1 flex-column`}
             role="search"
-            aria-label="Issues"
+            aria-label={noun}
             onSubmit={(e) => {
               e.preventDefault();
               applyQuery(draft);
             }}
           >
             <TextInput
-              aria-label="Search Issues"
-              placeholder="Search Issues"
+              aria-label={`Search ${noun}`}
+              placeholder={`Search ${noun}`}
               leadingVisual={SearchIcon}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               className={styles.searchInput}
               block
               trailingAction={
-                draft !== DEFAULT_ISSUE_QUERY ? (
-                  <TextInput.Action onClick={() => applyQuery(DEFAULT_ISSUE_QUERY)} aria-label="Clear filter" icon={XIcon} />
+                draft !== defaultQuery ? (
+                  <TextInput.Action onClick={() => applyQuery(defaultQuery)} aria-label="Clear filter" icon={XIcon} />
                 ) : undefined
               }
             />
@@ -229,8 +305,8 @@ export function IssuesListView() {
                 Milestones
               </Button>
             </div>
-            <Button as={RouterLink} to={newIssuePath(owner, repo)} variant="primary">
-              New issue
+            <Button as={RouterLink} to={isPulls ? comparePath(owner, repo) : newIssuePath(owner, repo)} variant="primary">
+              {isPulls ? 'New pull request' : 'New issue'}
             </Button>
           </div>
         </div>
@@ -243,8 +319,8 @@ export function IssuesListView() {
               title="Search results"
               totalCount={data ? (isClosedTab ? data.closed : data.open) : 0}
               titleHeaderTag="h2"
-              singularUnits="issue"
-              pluralUnits="issues"
+              singularUnits={isPulls ? 'pull request' : 'issue'}
+              pluralUnits={isPulls ? 'pull requests' : 'issues'}
               metadata={
                 <ListViewMetadata
                   sectionFilters={tabs}
@@ -269,7 +345,7 @@ export function IssuesListView() {
                 </div>
               ))}
               {data && rows.length === 0 ? <NoResults /> : null}
-              {state.status === 'error' && isUnavailable(state.error) ? <Unavailable /> : null}
+              {state.status === 'error' && isUnavailable(state.error) ? <Unavailable isPulls={isPulls} /> : null}
               {state.status === 'loading' ? (
                 <div className="p-4 d-flex flex-justify-center" aria-busy="true">
                   <Spinner size="medium" />
@@ -283,9 +359,9 @@ export function IssuesListView() {
               currentPage={page}
               onPageChange={(e, n) => {
                 e.preventDefault();
-                void navigate(issuesPath(owner, repo, query, n));
+                void navigate(listPath(owner, repo, query, n));
               }}
-              hrefBuilder={(n) => href(issuesPath(owner, repo, query, n))}
+              hrefBuilder={(n) => href(listPath(owner, repo, query, n))}
               marginPageCount={2}
               surroundingPageCount={2}
             />
