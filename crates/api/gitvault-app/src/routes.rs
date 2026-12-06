@@ -34,6 +34,7 @@ use gitvault_api::app::{app_with, core_routes, AppOptions, StateKeys};
 use gitvault_api::response::ApiError;
 use gitvault_api::shared::request::Authed;
 
+use crate::headers;
 use crate::mount;
 use crate::state::Full;
 
@@ -42,7 +43,9 @@ use crate::state::Full;
 pub fn app(full: Arc<Full>) -> Router {
     let keys = Arc::new(StateKeys(full.core.clone()));
     let opts = AppOptions { keys, skip_auth, extra_serves_get_commit: true, write_exempt, extra_serves_core: true };
+    let tls = headers::Tls::for_api_base(&full.api_config().api_base);
     app_with(full.core.clone(), routes(full), opts)
+        .layer(axum::middleware::map_response_with_state(tls, headers::add))
 }
 
 /// Every route, with state applied; [`app`] adds the middleware.
