@@ -15,3 +15,15 @@ export function filterPullRows(rows: RowData[], p: IssueListParams, text: string
       (!text || r.title.toLowerCase().includes(text)),
   );
 }
+
+/**
+ * The search query that counts the issues of a list tab (legacy counts with the search index,
+ * `is:issue`, so pull requests never count; REST `/issues` includes them): the list query without
+ * its state, sort and type qualifiers, plus `repo:` `is:issue` and the tab's state.
+ */
+export function issueCountQuery(query: string, owner: string, repo: string, state: 'open' | 'closed'): string {
+  const kept = query
+    .split(/\s+/)
+    .filter((w) => w && !/^(is:(open|closed|issue|pr|pull-request)|state:\S+|type:\S+|repo:\S+|sort:\S+)$/i.test(w));
+  return [`repo:${owner}/${repo}`, 'is:issue', `is:${state}`, ...kept].join(' ');
+}

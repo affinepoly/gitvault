@@ -34,7 +34,8 @@ export function toRepositoryItem(r: Repository): RepositoryItem {
     // `open_issues_count` counts issues and pull requests together; legacy shows them apart.
     issueCount: null,
     pullRequestCount: null,
-    lastUpdated: { hasBeenPushedTo: Boolean(r.pushed_at), timestamp: r.pushed_at ?? r.updated_at },
+    // Legacy: "Updated {pushed_at}" once pushed to, else "Created {created_at}".
+    lastUpdated: { hasBeenPushedTo: Boolean(r.pushed_at), timestamp: r.pushed_at ?? r.created_at },
     // No participation endpoint: an empty series hides the sparkline.
     participation: [],
   };

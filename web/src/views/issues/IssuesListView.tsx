@@ -45,7 +45,8 @@ import { useCurrentRepo } from '../../repos/RepoContext';
 import { useRepositoryFilterActions, type RepositoryFilterData } from '../../legacy/issues-shared/RepositoryFilterActions';
 import { IssueItem, type MetadataField } from '../../legacy/list-view-items-issues-prs/IssueItem';
 import { issueRow, pullRow, type RowData } from '../../legacy/list-view-items-issues-prs/types';
-import { filterPullRows } from './list-filters';
+import { filterPullRows, issueCountQuery } from './list-filters';
+import { searchIssues } from '../../api/search';
 import { NoResults } from '../../legacy/list-view-items-issues-prs/NoResults';
 import { SortingDropdown, sortingItemSelected } from '../../legacy/list-view-items-issues-prs/sorting/SortingDropdown';
 import { ListView } from '../../legacy/list-view/ListView/ListView';
@@ -72,6 +73,19 @@ export interface ListPage {
 }
 
 /** Resolve a `milestone:"title"` qualifier to the milestone number the REST endpoint expects. */
+/**
+ * Issue count of a list tab without pull requests: the search API's `total_count` for `is:issue`
+ * (as legacy); where search is not served, the REST count minus the pull requests in that state.
+ */
+async function countIssuesOnly(api: Client, owner: string, repo: string, query: string, base: IssueListParams, state: 'open' | 'closed'): Promise<number> {
+  try {
+    return (await searchIssues(api, issueCountQuery(query, owner, repo, state), { per_page: 1 })).total_count;
+  } catch {
+    const [all, pulls] = await Promise.all([countIssues(api, owner, repo, { ...base, state }), countPulls(api, owner, repo, { state }).catch(() => 0)]);
+    return Math.max(0, all - pulls);
+  }
+}
+
 export async function resolveParams(api: Client, owner: string, repo: string, params: IssueListParams): Promise<IssueListParams> {
   if (!params.milestone || params.milestone === 'none' || params.milestone === '*' || /^\d+$/.test(params.milestone)) return params;
   const ms = await listMilestones(api, owner, repo, 'all');
@@ -184,8 +198,8 @@ export function IssuesListView({ kind = 'issues' }: { kind?: ListKind }) {
       const base = await resolveParams(api, owner, repo, parsed.params);
       const [list, open, closed] = await Promise.all([
         listIssues(api, owner, repo, { ...base, per_page: PAGE_SIZE, page }),
-        countIssues(api, owner, repo, { ...base, state: 'open' }),
-        countIssues(api, owner, repo, { ...base, state: 'closed' }),
+        countIssuesOnly(api, owner, repo, query, base, 'open'),
+        countIssuesOnly(api, owner, repo, query, base, 'closed'),
       ]);
       const text = parsed.text.toLowerCase();
       const items = list.items.filter((i) => !i.pull_request && (!text || i.title.toLowerCase().includes(text)));
