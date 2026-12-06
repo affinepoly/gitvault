@@ -19,7 +19,8 @@ export const seg = (s: string): string => encodeURIComponent(s);
 
 /**
  * Send a write request with the client's base URL and token. JSON bodies are
- * serialised; 204/205 and empty bodies resolve to `undefined`.
+ * serialised; 204/205 and empty bodies resolve to `undefined`. A successful
+ * write drops the client's GET cache, so the next read sees the change.
  */
 export async function send<T = undefined>(api: Client, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
@@ -40,6 +41,7 @@ export async function send<T = undefined>(api: Client, method: 'POST' | 'PUT' | 
     if (res.status === 401) api.onUnauthorized(err);
     throw err;
   }
+  api.clearCache();
   if (!text.trim()) return undefined as T;
   try {
     return JSON.parse(text) as T;
