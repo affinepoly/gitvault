@@ -296,4 +296,12 @@ export const repoSettingsMockRoutes: MockRoute[] = [
       return json(e);
     },
   },
+  {
+    method: 'DELETE',
+    path: re('/notifications/email'),
+    handler: (m) => {
+      emails.set(key(m), { addresses: [], approved_header: null, active: false });
+      return { status: 204 };
+    },
+  },
 ];

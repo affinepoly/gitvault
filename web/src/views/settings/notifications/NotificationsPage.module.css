@@ -1,0 +1,34 @@
+/*
+ * `.listgroup` / `.listgroup-item.hook-item` of the legacy notifications page, rebuilt with
+ * tokens (the hooks stylesheet bundle is not in the dump): bordered list, 6px radius, items with
+ * 8px/16px padding and a muted divider; the status column keeps the legacy 69px min width.
+ */
+.listgroup {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.item {
+  min-height: 48px;
+  padding: var(--base-size-8) var(--base-size-16);
+  line-height: 32px;
+}
+
+.item + .item {
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.status {
+  min-width: 69px;
+  white-space: nowrap;
+}
+
+.addresses {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

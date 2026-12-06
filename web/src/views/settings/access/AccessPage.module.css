@@ -1,0 +1,101 @@
+/*
+ * Access management layout from managed_access.html.erb and the access_management partials,
+ * rebuilt with tokens (global `.Box`, `.Box-header`, `.Box-row`, `.avatar` were dropped from
+ * @primer/css 22): summary cards (`border color-border-muted p-3 rounded-2`), the table header
+ * box (`Box rounded-0 rounded-top-2 border-bottom-0` + `Box-header pl-3 py-2 pr-2`), the body
+ * box (`rounded-bottom-2 border-top-0 color-border-muted`) and rows (`Box-row d-flex
+ * flex-items-center`), the role radio list of RoleSelectionComponent.
+ */
+.visibilityIcon {
+  display: flex;
+  flex-direction: column;
+  padding: var(--base-size-16);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.card {
+  flex: 1;
+  padding: var(--base-size-16);
+  border: var(--borderWidth-thin) solid var(--borderColor-muted);
+  border-radius: var(--borderRadius-medium);
+}
+
+.box {
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.tableHeaderBox {
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-bottom: 0;
+  border-radius: var(--borderRadius-medium) var(--borderRadius-medium) 0 0;
+}
+
+.tableHeader {
+  display: flex;
+  gap: var(--base-size-8);
+  align-items: center;
+  padding: var(--base-size-8) var(--base-size-8) var(--base-size-8) var(--base-size-16);
+  background-color: var(--bgColor-muted);
+  border-radius: var(--borderRadius-medium) var(--borderRadius-medium) 0 0;
+}
+
+.search {
+  width: 320px;
+  max-width: 100%;
+}
+
+.tableBody {
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: 0 0 var(--borderRadius-medium) var(--borderRadius-medium);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  padding: var(--base-size-16);
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.row:first-of-type {
+  border-top-color: var(--borderColor-default);
+}
+
+.name {
+  color: var(--fgColor-default);
+}
+
+.teamAvatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  color: var(--fgColor-muted);
+  background-color: var(--bgColor-muted);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.trash {
+  color: var(--fgColor-danger);
+}
+
+.roleList {
+  max-height: 40vh;
+  overflow: auto;
+  border-top: var(--borderWidth-thin) solid var(--borderColor-default);
+}
+
+.roleRow {
+  display: flex;
+  padding: var(--base-size-8) var(--base-size-16);
+  line-height: 1.25;
+  cursor: pointer;
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.roleRow:hover {
+  background-color: var(--bgColor-muted);
+}

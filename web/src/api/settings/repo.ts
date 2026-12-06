@@ -167,3 +167,13 @@ export interface EmailNotificationSettings {
 export const emailNotifications = (api: Client, r: RepoLocLike) => api.get<EmailNotificationSettings>(`${base(r)}/notifications/email`);
 export const updateEmailNotifications = (api: Client, r: RepoLocLike, body: Partial<EmailNotificationSettings>) =>
   send<EmailNotificationSettings>(api, 'PUT', `${base(r)}/notifications/email`, body);
+export const clearEmailNotifications = (api: Client, r: RepoLocLike) => send(api, 'DELETE', `${base(r)}/notifications/email`);
+
+/** Legacy hook validation: whitespace separated addresses, at most two, each `x@y`. */
+export function emailAddressError(input: string): string | null {
+  const list = input.trim().split(/\s+/).filter(Boolean);
+  if (!list.length) return 'Address can\'t be blank';
+  if (list.length > 2) return 'Address may contain at most two email addresses';
+  const bad = list.find((a) => !/^[^@\s]+@[^@\s]+$/.test(a));
+  return bad ? `${bad} is not a valid email address` : null;
+}

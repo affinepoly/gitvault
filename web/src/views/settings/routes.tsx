@@ -4,6 +4,7 @@ import { SettingsLayout } from './SettingsLayout';
 import { SettingsPlaceholder } from './components';
 import { AccessPage } from './access/AccessPage';
 import { GeneralPage } from './general/GeneralPage';
+import { TransferPage } from './general/TransferPage';
 import { NotificationsPage } from './notifications/NotificationsPage';
 import { actionsRoutes } from './actions/routes';
 import { autolinksRoutes } from './autolinks/routes';
@@ -24,6 +25,8 @@ export const settingsRoute: RouteObject = {
     { index: true, element: <GeneralPage /> },
     { path: 'access', element: <AccessPage /> },
     { path: 'notifications', element: <NotificationsPage /> },
+    { path: 'notifications/edit', element: <NotificationsPage edit /> },
+    { path: 'transfer', element: <TransferPage /> },
     ...rulesRoutes,
     ...hooksRoutes,
     ...keysRoutes,
