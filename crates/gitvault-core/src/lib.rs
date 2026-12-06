@@ -12,6 +12,7 @@ pub mod error;
 pub mod ids;
 pub mod memory;
 pub mod ports;
+pub mod protection;
 pub mod refs;
 pub mod service;
 

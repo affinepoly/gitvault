@@ -14,8 +14,26 @@ pub fn legacy_encode(s: &str) -> String {
         let safe = b.is_ascii_alphanumeric()
             || matches!(
                 b,
-                b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' | b';' | b'/' | b'?' | b':' | b'@'
-                    | b'&' | b'=' | b'+' | b'$' | b',' | b'[' | b']'
+                b'-' | b'_'
+                    | b'.'
+                    | b'!'
+                    | b'~'
+                    | b'*'
+                    | b'\''
+                    | b'('
+                    | b')'
+                    | b';'
+                    | b'/'
+                    | b'?'
+                    | b':'
+                    | b'@'
+                    | b'&'
+                    | b'='
+                    | b'+'
+                    | b'$'
+                    | b','
+                    | b'['
+                    | b']'
             );
         if safe {
             out.push(b as char);
@@ -113,7 +131,10 @@ mod tests {
     #[test]
     fn legacy_encode_keeps_slashes_and_escapes_unsafe_bytes() {
         assert_eq!(legacy_encode("refs/heads/main"), "refs/heads/main");
-        assert_eq!(legacy_encode("refs/heads/a b#c%"), "refs/heads/a%20b%23c%25");
+        assert_eq!(
+            legacy_encode("refs/heads/a b#c%"),
+            "refs/heads/a%20b%23c%25"
+        );
         assert_eq!(legacy_encode("refs/heads/é"), "refs/heads/%C3%A9");
     }
 
@@ -123,7 +144,10 @@ mod tests {
         // msgpack: 93 00 01 af "refs/heads/main" (15 bytes, fixstr)
         let mut expected = vec![0x93, 0x00, 0x01, 0xaf];
         expected.extend_from_slice(b"refs/heads/main");
-        assert_eq!(ref_node_id(repo, "refs/heads/main"), format!("REF_{}", URL_SAFE_NO_PAD.encode(expected)));
+        assert_eq!(
+            ref_node_id(repo, "refs/heads/main"),
+            format!("REF_{}", URL_SAFE_NO_PAD.encode(expected))
+        );
     }
 
     #[test]

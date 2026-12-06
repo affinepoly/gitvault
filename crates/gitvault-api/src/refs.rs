@@ -15,11 +15,12 @@ use axum::response::{IntoResponse, Response};
 use serde_json::Value;
 
 use gitvault_core::auth::{Action, AuthError, Authenticator, Authorizer, Decision, Principal};
-use gitvault_core::error::{GitError, ServiceError};
+use gitvault_core::error::{GitError, Rejection, ServiceError};
 use gitvault_core::ids::RepoId;
 use gitvault_core::ports::{RefEntry, RefReader, RepoDirectory, RepoInfo};
+use gitvault_core::protection::AUTHORIZATION_DOCS_PLACEHOLDER;
 use gitvault_core::refs::{ObjectType, Oid, RefName, UpdateRef};
-use gitvault_core::service::UpdateRefService;
+use gitvault_core::service::{write_name_guard, UpdateRefService};
 
 use crate::response::{json_response, ref_body, with_poll_interval, ApiError, RefBody};
 use crate::Backend;
@@ -47,9 +48,16 @@ pub async fn get_all<B: Backend>(
         let all = ensure_repo_content(&*b, &repo).await?;
         let name = name_from_splat(&splat);
         if let Some(exact) = all.iter().find(|r| r.name.as_str() == name) {
-            return Ok(with_poll_interval(json_response(StatusCode::OK, &ref_body(&cfg, &repo, exact))));
+            return Ok(with_poll_interval(json_response(
+                StatusCode::OK,
+                &ref_body(&cfg, &repo, exact),
+            )));
         }
-        let subset = bodies(&cfg, &repo, all.iter().filter(|r| r.name.as_str().starts_with(&name)));
+        let subset = bodies(
+            &cfg,
+            &repo,
+            all.iter().filter(|r| r.name.as_str().starts_with(&name)),
+        );
         if subset.is_empty() {
             return Err(ApiError::not_found());
         }
@@ -69,8 +77,14 @@ pub async fn get_one<B: Backend>(
         let (_, repo) = authorize_repo(&*b, &headers, &id, Action::ReadRefs).await?;
         let all = ensure_repo_content(&*b, &repo).await?;
         let name = name_from_splat(&splat);
-        let entry = all.iter().find(|r| r.name.as_str() == name).ok_or_else(ApiError::not_found)?;
-        Ok(with_poll_interval(json_response(StatusCode::OK, &ref_body(&cfg, &repo, entry))))
+        let entry = all
+            .iter()
+            .find(|r| r.name.as_str() == name)
+            .ok_or_else(ApiError::not_found)?;
+        Ok(with_poll_interval(json_response(
+            StatusCode::OK,
+            &ref_body(&cfg, &repo, entry),
+        )))
     })
     .await
 }
@@ -86,16 +100,29 @@ pub async fn matching<B: Backend>(
 }
 
 /// `matching-refs/` with an empty name: the legacy name is `refs/`.
-pub async fn matching_all<B: Backend>(State(b): State<Arc<B>>, Path(id): Path<String>, headers: HeaderMap) -> Response {
+pub async fn matching_all<B: Backend>(
+    State(b): State<Arc<B>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
     matching_impl(b, id, "refs/".to_owned(), headers).await
 }
 
-async fn matching_impl<B: Backend>(b: Arc<B>, id: String, name: String, headers: HeaderMap) -> Response {
+async fn matching_impl<B: Backend>(
+    b: Arc<B>,
+    id: String,
+    name: String,
+    headers: HeaderMap,
+) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
         let (_, repo) = authorize_repo(&*b, &headers, &id, Action::ReadRefs).await?;
         let all = ensure_repo_content(&*b, &repo).await?;
-        let subset = bodies(&cfg, &repo, all.iter().filter(|r| r.name.as_str().starts_with(&name)));
+        let subset = bodies(
+            &cfg,
+            &repo,
+            all.iter().filter(|r| r.name.as_str().starts_with(&name)),
+        );
         Ok(with_poll_interval(json_response(StatusCode::OK, &subset)))
     })
     .await
@@ -111,9 +138,11 @@ pub async fn list_all<B: Backend>(
 ) -> Response {
     let cfg = b.config().clone();
     respond(&cfg, async {
-        let (_, repo) = authorize_repo(&*b, &headers, &id, Action::ReadRefs).await
+        let (_, repo) = authorize_repo(&*b, &headers, &id, Action::ReadRefs)
+            .await
             .map_err(|e| with_doc(e, "/rest/reference/git#get-all-references"))?;
-        let all = ensure_repo_content(&*b, &repo).await
+        let all = ensure_repo_content(&*b, &repo)
+            .await
             .map_err(|e| with_doc(e, "/rest/reference/git#get-all-references"))?;
 
         let per_page = query
@@ -121,7 +150,11 @@ pub async fn list_all<B: Backend>(
             .and_then(|v| v.parse::<usize>().ok())
             .filter(|&n| n > 0)
             .map_or(DEFAULT_PER_PAGE, |n| n.min(MAX_PER_PAGE));
-        let page = query.get("page").and_then(|v| v.parse::<usize>().ok()).filter(|&n| n > 0).unwrap_or(1);
+        let page = query
+            .get("page")
+            .and_then(|v| v.parse::<usize>().ok())
+            .filter(|&n| n > 0)
+            .unwrap_or(1);
         let last_page = all.len().div_ceil(per_page).max(1);
         let start = (page - 1).saturating_mul(per_page);
         let items = bodies(&cfg, &repo, all.iter().skip(start).take(per_page));
@@ -153,7 +186,7 @@ pub async fn create<B: Backend>(
         let oid = sha_param(&data)?;
         // control_access, ensure_repo_content!, ensure_repo_writable!
         let repo = repo_for(&*b, &principal, &id, Action::WriteRef).await?;
-        ensure_repo_content(&*b, &repo).await?;
+        let all = ensure_repo_content(&*b, &repo).await?;
         ensure_repo_writable(&repo)?;
         // validate_ref_name(name, action: "create")
         let ref_name = reject_invalid_refs(&name)?;
@@ -166,20 +199,49 @@ pub async fn create<B: Backend>(
             .map_err(|e| ApiError::from_service(&e.into()))?
             .ok_or_else(|| ApiError::validation("Object does not exist"))?;
 
+        // Legacy `Ref#create`: ExistsError first, then its name guards
+        // (including 'HEAD'), all before `update` runs the protection rules.
+        if all.iter().any(|r| r.name.as_str() == name) {
+            return Err(ApiError::validation("Reference already exists"));
+        }
+        write_name_guard(&name).map_err(ApiError::validation)?;
+        if name == "refs/heads/HEAD" {
+            return Err(ApiError::validation(
+                "Sorry, branches named 'HEAD' are not allowed.",
+            ));
+        }
+
         let cmd = update_ref(repo.id, ref_name.clone(), zero_oid(), oid.clone())?;
         match service(&*b).update_ref(&principal, cmd).await {
             Ok(_) => {}
             Err(ServiceError::Git(GitError::RefMoved { .. })) => {
                 return Err(ApiError::validation("Reference already exists"));
             }
+            Err(ServiceError::Rejected(Rejection::HookFailed { output })) => {
+                return Err(ApiError::validation(format!(
+                    "Could not create ref because a Git pre-receive hook failed.\n\n{output}"
+                )));
+            }
+            Err(ServiceError::Rejected(Rejection::InvalidName(m))) => {
+                return Err(ApiError::validation(m))
+            }
+            // Legacy create has no ProtectedBranchUpdateError rescue: the bare
+            // `rescue` turns it into "Reference update failed" below.
             // A failure after the git write (Storage) means the ref may exist:
             // report it as retryable, never as "failed" (fundamental 01).
             Err(e @ ServiceError::Storage(_)) => return Err(ApiError::from_service(&e)),
             // Legacy: any other error is 422 "Reference update failed".
             Err(_) => return Err(ApiError::validation("Reference update failed")),
         }
-        let entry = RefEntry { name: ref_name, oid, object_type };
-        Ok(json_response(StatusCode::CREATED, &ref_body(&cfg, &repo, &entry)))
+        let entry = RefEntry {
+            name: ref_name,
+            oid,
+            object_type,
+        };
+        Ok(json_response(
+            StatusCode::CREATED,
+            &ref_body(&cfg, &repo, &entry),
+        ))
     })
     .await
 }
@@ -224,10 +286,17 @@ pub async fn update<B: Backend>(
         if name.starts_with("refs/heads/") && object_type != ObjectType::Commit {
             return Err(ApiError::validation("Object is not a commit"));
         }
-        let entry = RefEntry { name: current.name.clone(), oid: oid.clone(), object_type };
+        let entry = RefEntry {
+            name: current.name.clone(),
+            oid: oid.clone(),
+            object_type,
+        };
         if current.oid == oid {
             // Nothing to move. The legacy update succeeds without a change.
-            return Ok(json_response(StatusCode::OK, &ref_body(&cfg, &repo, &entry)));
+            return Ok(json_response(
+                StatusCode::OK,
+                &ref_body(&cfg, &repo, &entry),
+            ));
         }
         if !force {
             let ff = b
@@ -242,11 +311,15 @@ pub async fn update<B: Backend>(
 
         let cmd = update_ref(repo.id, current.name.clone(), current.oid.clone(), oid)?;
         match service(&*b).update_ref(&principal, cmd).await {
-            Ok(_) => Ok(json_response(StatusCode::OK, &ref_body(&cfg, &repo, &entry))),
+            Ok(_) => Ok(json_response(
+                StatusCode::OK,
+                &ref_body(&cfg, &repo, &entry),
+            )),
             // Legacy Git::Ref::ComparisonMismatch.
             Err(ServiceError::Git(GitError::RefMoved { .. })) => {
                 Err(ApiError::validation("Reference cannot be updated"))
             }
+            Err(ServiceError::Rejected(r)) => Err(write_rejection(&cfg, r)),
             Err(e) => Err(ApiError::from_service(&e)),
         }
     })
@@ -277,18 +350,25 @@ pub async fn delete<B: Backend>(
             return Err(ApiError::validation("Cannot delete the default branch"));
         }
 
-        let cmd = update_ref(repo.id, current.name.clone(), current.oid.clone(), zero_oid())?;
+        let cmd = update_ref(
+            repo.id,
+            current.name.clone(),
+            current.oid.clone(),
+            zero_oid(),
+        )?;
         match service(&*b).update_ref(&principal, cmd).await {
             Ok(_) => Ok(StatusCode::NO_CONTENT.into_response()),
             // Legacy Git::Ref::ComparisonMismatch on delete.
             Err(ServiceError::Git(GitError::RefMoved { .. })) => {
                 Err(ApiError::new(404, "Reference does not exist"))
             }
+            Err(ServiceError::Rejected(r)) => Err(write_rejection(&cfg, r)),
             // Legacy ThreepcBusyError: 429. The legacy message comes from the
             // replication layer and is not reproduced.
-            Err(ServiceError::Git(GitError::Locked)) => {
-                Err(ApiError::new(429, "Reference is being updated by another request."))
-            }
+            Err(ServiceError::Git(GitError::Locked)) => Err(ApiError::new(
+                429,
+                "Reference is being updated by another request.",
+            )),
             Err(e) => Err(ApiError::from_service(&e)),
         }
     })
@@ -297,7 +377,30 @@ pub async fn delete<B: Backend>(
 
 // ---------------------------------------------------------------- shared steps
 
-async fn respond(cfg: &crate::ApiConfig, work: impl std::future::Future<Output = Result<Response>>) -> Response {
+/// Legacy rescues shared by update-ref and delete-ref.
+fn write_rejection(cfg: &crate::ApiConfig, r: Rejection) -> ApiError {
+    match r {
+        Rejection::ProtectedBranch { message } => {
+            let url = format!(
+                "{}/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches",
+                cfg.docs_base
+            );
+            ApiError {
+                documentation_path: Some("/articles/about-protected-branches"),
+                ..ApiError::validation(message.replace(AUTHORIZATION_DOCS_PLACEHOLDER, &url))
+            }
+        }
+        Rejection::HookFailed { output } => {
+            ApiError::validation(format!("Custom Hook Failed:\n\n{output}"))
+        }
+        Rejection::InvalidName(m) => ApiError::validation(m),
+    }
+}
+
+async fn respond(
+    cfg: &crate::ApiConfig,
+    work: impl std::future::Future<Output = Result<Response>>,
+) -> Response {
     match work.await {
         Ok(res) => res,
         Err(e) => e.render(cfg),
@@ -309,8 +412,18 @@ fn with_doc(mut e: ApiError, path: &'static str) -> ApiError {
     e
 }
 
-fn service<B: Backend>(b: &B) -> UpdateRefService<'_, B::Refs, B::Tx, B::Reconcile, B::Authz> {
-    UpdateRefService { refs: b.refs(), tx: b.tx(), reconcile: b.reconcile(), authz: b.authz() }
+#[allow(clippy::type_complexity)]
+fn service<B: Backend>(
+    b: &B,
+) -> UpdateRefService<'_, B::Refs, B::Tx, B::Reconcile, B::Authz, B::Protections, B::Hooks> {
+    UpdateRefService {
+        refs: b.refs(),
+        tx: b.tx(),
+        reconcile: b.reconcile(),
+        authz: b.authz(),
+        protections: b.protections(),
+        hooks: b.hooks(),
+    }
 }
 
 /// `Authorization: token <t>` or `Authorization: Bearer <t>`.
@@ -327,18 +440,34 @@ fn authenticate<B: Backend>(b: &B, headers: &HeaderMap) -> Result<Principal> {
             Some(token.trim().to_owned())
         }
     };
-    b.authn().authenticate(credential.as_deref()).map_err(|AuthError::BadCredentials| bad())
+    b.authn()
+        .authenticate(credential.as_deref())
+        .map_err(|AuthError::BadCredentials| bad())
 }
 
 /// Finds the repository and checks access. A repository the caller cannot read
 /// is a 404, the same as one that does not exist (fundamental 07, decision 9).
-async fn repo_for<B: Backend>(b: &B, principal: &Principal, id: &str, action: Action) -> Result<RepoInfo> {
-    let repo_id = id.parse::<u64>().ok().and_then(RepoId::new).ok_or_else(ApiError::not_found)?;
-    let repo = b.directory().get(repo_id).await.ok_or_else(ApiError::not_found)?;
+async fn repo_for<B: Backend>(
+    b: &B,
+    principal: &Principal,
+    id: &str,
+    action: Action,
+) -> Result<RepoInfo> {
+    let repo_id = id
+        .parse::<u64>()
+        .ok()
+        .and_then(RepoId::new)
+        .ok_or_else(ApiError::not_found)?;
+    let repo = b
+        .directory()
+        .get(repo_id)
+        .await
+        .ok_or_else(ApiError::not_found)?;
     if b.authz().decide(principal, Action::ReadRefs, repo_id) == Decision::Deny {
         return Err(ApiError::not_found());
     }
-    if action != Action::ReadRefs && b.authz().decide(principal, action, repo_id) == Decision::Deny {
+    if action != Action::ReadRefs && b.authz().decide(principal, action, repo_id) == Decision::Deny
+    {
         return Err(ApiError::not_found());
     }
     Ok(repo)
@@ -358,7 +487,11 @@ async fn authorize_repo<B: Backend>(
 /// `ensure_repo_content!`: an empty repository is a 409. Returns every ref, so
 /// the handler does not list them twice.
 async fn ensure_repo_content<B: Backend>(b: &B, repo: &RepoInfo) -> Result<Vec<RefEntry>> {
-    let all = b.refs().list_refs(repo.id, "").await.map_err(|e| ApiError::from_service(&e.into()))?;
+    let all = b
+        .refs()
+        .list_refs(repo.id, "")
+        .await
+        .map_err(|e| ApiError::from_service(&e.into()))?;
     if all.is_empty() {
         return Err(ApiError::new(409, "Git Repository is empty."));
     }
@@ -369,7 +502,10 @@ async fn ensure_repo_content<B: Backend>(b: &B, repo: &RepoInfo) -> Result<Vec<R
 /// quotas are not modelled yet.
 fn ensure_repo_writable(repo: &RepoInfo) -> Result<()> {
     if repo.archived {
-        return Err(ApiError::new(403, "Repository was archived so is read-only."));
+        return Err(ApiError::new(
+            403,
+            "Repository was archived so is read-only.",
+        ));
     }
     if repo.locked {
         return Err(ApiError::new(403, "Repository has been locked."));
@@ -379,14 +515,19 @@ fn ensure_repo_writable(repo: &RepoInfo) -> Result<()> {
 
 /// `reject_invalid_refs!` (create only), in the legacy order.
 fn reject_invalid_refs(name: &str) -> Result<RefName> {
-    let ref_name = RefName::new(name).map_err(|_| ApiError::validation(format!("{name} is not a valid ref name.")))?;
+    let ref_name = RefName::new(name)
+        .map_err(|_| ApiError::validation(format!("{name} is not a valid ref name.")))?;
     let Some(rest) = name.strip_prefix("refs/") else {
-        return Err(ApiError::validation("Reference name must start with 'refs/'."));
+        return Err(ApiError::validation(
+            "Reference name must start with 'refs/'.",
+        ));
     };
     // `\Arefs/[^/]+/[^/]`: a second component followed by a non-empty third.
     let three = matches!(rest.split_once('/'), Some((second, third)) if !second.is_empty() && !third.is_empty() && !third.starts_with('/'));
     if !three {
-        return Err(ApiError::validation("Reference name must contain at least three slash-separated components."));
+        return Err(ApiError::validation(
+            "Reference name must contain at least three slash-separated components.",
+        ));
     }
     Ok(ref_name)
 }
@@ -398,10 +539,14 @@ fn reject_internal_refs(name: &str, repo: &RepoInfo) -> Result<()> {
         return Err(ApiError::validation("refs/pull/* is read-only."));
     }
     if repo.merge_queue_enabled && under(MERGE_QUEUE_PREFIX.trim_end_matches('/')) {
-        return Err(ApiError::validation(format!("{MERGE_QUEUE_PREFIX}* is read-only.")));
+        return Err(ApiError::validation(format!(
+            "{MERGE_QUEUE_PREFIX}* is read-only."
+        )));
     }
     if under("refs/__gh__") {
-        return Err(ApiError::validation("refs/__gh__/* is reserved for internal use."));
+        return Err(ApiError::validation(
+            "refs/__gh__/* is reserved for internal use.",
+        ));
     }
     Ok(())
 }
@@ -411,12 +556,17 @@ fn name_from_splat(splat: &str) -> String {
     format!("refs/{splat}")
 }
 
-fn bodies<'a>(cfg: &crate::ApiConfig, repo: &RepoInfo, refs: impl Iterator<Item = &'a RefEntry>) -> Vec<RefBody> {
+fn bodies<'a>(
+    cfg: &crate::ApiConfig,
+    repo: &RepoInfo,
+    refs: impl Iterator<Item = &'a RefEntry>,
+) -> Vec<RefBody> {
     refs.map(|r| ref_body(cfg, repo, r)).collect()
 }
 
 fn parse_json(body: &Bytes) -> Result<Value> {
-    let value: Value = serde_json::from_slice(body).map_err(|_| ApiError::new(400, "Problems parsing JSON"))?;
+    let value: Value =
+        serde_json::from_slice(body).map_err(|_| ApiError::new(400, "Problems parsing JSON"))?;
     if !value.is_object() {
         return Err(invalid_request("Request body must be a JSON object."));
     }
@@ -454,8 +604,15 @@ fn update_ref(repo: RepoId, name: RefName, old: Oid, new: Oid) -> Result<UpdateR
 }
 
 /// RFC 8288 `Link` header for the deprecated list, in the legacy style.
-fn link_header(api_base: &str, id: &str, page: usize, per_page: usize, last: usize) -> Option<HeaderValue> {
-    let url = |p: usize| format!("<{api_base}/repositories/{id}/git/refs?page={p}&per_page={per_page}>");
+fn link_header(
+    api_base: &str,
+    id: &str,
+    page: usize,
+    per_page: usize,
+    last: usize,
+) -> Option<HeaderValue> {
+    let url =
+        |p: usize| format!("<{api_base}/repositories/{id}/git/refs?page={p}&per_page={per_page}>");
     let mut parts = Vec::new();
     if page > 1 {
         parts.push(format!("{}; rel=\"prev\"", url(page - 1)));
@@ -479,8 +636,14 @@ mod tests {
 
     #[test]
     fn create_name_rules_follow_legacy_order() {
-        assert_eq!(reject_invalid_refs("refs/heads/a b").unwrap_err().message, "refs/heads/a b is not a valid ref name.");
-        assert_eq!(reject_invalid_refs("heads/main").unwrap_err().message, "Reference name must start with 'refs/'.");
+        assert_eq!(
+            reject_invalid_refs("refs/heads/a b").unwrap_err().message,
+            "refs/heads/a b is not a valid ref name."
+        );
+        assert_eq!(
+            reject_invalid_refs("heads/main").unwrap_err().message,
+            "Reference name must start with 'refs/'."
+        );
         assert_eq!(
             reject_invalid_refs("refs/heads").unwrap_err().message,
             "Reference name must contain at least three slash-separated components."
@@ -499,13 +662,25 @@ mod tests {
             locked: false,
             merge_queue_enabled: false,
         };
-        assert_eq!(reject_internal_refs("refs/pull/1/head", &repo).unwrap_err().message, "refs/pull/* is read-only.");
+        assert_eq!(
+            reject_internal_refs("refs/pull/1/head", &repo)
+                .unwrap_err()
+                .message,
+            "refs/pull/* is read-only."
+        );
         assert!(reject_internal_refs("refs/pullx/1", &repo).is_ok());
         assert!(reject_internal_refs("refs/gh/queue/main", &repo).is_ok());
         repo.merge_queue_enabled = true;
-        assert_eq!(reject_internal_refs("refs/gh/queue/main", &repo).unwrap_err().message, "refs/gh/queue/* is read-only.");
         assert_eq!(
-            reject_internal_refs("refs/__gh__/x", &repo).unwrap_err().message,
+            reject_internal_refs("refs/gh/queue/main", &repo)
+                .unwrap_err()
+                .message,
+            "refs/gh/queue/* is read-only."
+        );
+        assert_eq!(
+            reject_internal_refs("refs/__gh__/x", &repo)
+                .unwrap_err()
+                .message,
             "refs/__gh__/* is reserved for internal use."
         );
     }

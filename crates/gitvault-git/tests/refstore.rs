@@ -7,7 +7,7 @@ use std::sync::Arc;
 use gitvault_core::auth::Principal;
 use gitvault_core::error::{ErrorKind, GitError, ServiceError};
 use gitvault_core::ids::RepoId;
-use gitvault_core::memory::{AllowAll, MemDb, MemReconcile};
+use gitvault_core::memory::{AllowAll, MemDb, MemHooks, MemProtections, MemReconcile};
 use gitvault_core::ports::{RefReader, RefStore};
 use gitvault_core::refs::ObjectType;
 use gitvault_core::refs::{Oid, RefName, UpdateRef};
@@ -195,7 +195,8 @@ async fn service_end_to_end_with_real_git() {
     let (a, b) = (&f.commits[0], &f.commits[1]);
     f.store.compare_and_swap(&cmd(&f, &zero(), a)).await.unwrap();
     let (db, rec) = (MemDb::default(), MemReconcile::default());
-    let svc = UpdateRefService { refs: &f.store, tx: &db, reconcile: &rec, authz: &AllowAll };
+    let (prot, hooks) = (MemProtections::default(), MemHooks::default());
+    let svc = UpdateRefService { refs: &f.store, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks };
 
     let out = svc.update_ref(&Principal::Anonymous, cmd(&f, a, b)).await.unwrap();
 
@@ -247,4 +248,19 @@ async fn object_type_and_ancestry() {
     assert!(f.store.is_ancestor(f.repo, a, &child).await.unwrap());
     assert!(!f.store.is_ancestor(f.repo, &child, a).await.unwrap());
     assert!(!f.store.is_ancestor(f.repo, a, &missing).await.unwrap());
+}
+
+#[tokio::test]
+async fn merge_commit_detection_respects_the_excluded_base() {
+    let f = fixture(1);
+    let a = &f.commits[0];
+    let tree = git(&f.dir, &["mktree"], Some(""));
+    let side = git(&f.dir, &["commit-tree", &tree, "-p", a.as_str(), "-m", "side"], None);
+    let merge = Oid::new(&git(&f.dir, &["commit-tree", &tree, "-p", a.as_str(), "-p", &side, "-m", "merge"], None)).unwrap();
+    let after = Oid::new(&git(&f.dir, &["commit-tree", &tree, "-p", merge.as_str(), "-m", "after"], None)).unwrap();
+
+    assert!(!f.store.contains_merge_commit(f.repo, a, None).await.unwrap());
+    assert!(f.store.contains_merge_commit(f.repo, &after, Some(a)).await.unwrap());
+    // Excluding the merge itself leaves only a linear commit.
+    assert!(!f.store.contains_merge_commit(f.repo, &after, Some(&merge)).await.unwrap());
 }

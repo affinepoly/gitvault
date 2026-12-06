@@ -1,16 +1,28 @@
-//! The `UpdateRef` service: the ordering from fundamental 01.
+//! The `UpdateRef` service: the one write path for refs (fundamental 01).
+//!
+//! Order, following legacy `Git::Ref#update` and `#write_ref`:
 //!
 //! 1. authorize (no write)
-//! 2. git compare-and-swap (external, idempotent by CAS)
-//! 3. one database transaction: history + outbox
+//! 2. branch protection rules (`check_rules`)
+//! 3. name guards for non-deletions (`write_ref`)
+//! 4. custom pre-receive hooks (`check_custom_hooks`, inside `batch_write_refs`)
+//! 5. git compare-and-swap
+//! 6. one database transaction: history + outbox
 //!
-//! If step 3 fails after step 2 succeeded, the command is handed to the
-//! reconciler and the caller gets a `Retryable` error.
+//! If step 6 fails after step 5 succeeded, the command is handed to the
+//! reconciler and the caller gets a retryable error.
 
-use crate::error::ServiceError;
 use crate::auth::{Action, Authorizer, Decision, Principal};
-use crate::ports::{OutboxEvent, PushRecord, ReconcileQueue, RefStore, Transactional};
+use crate::error::{Rejection, ServiceError};
+use crate::ports::{
+    HookOutcome, OutboxEvent, PreReceiveHooks, ProtectionStore, PushRecord, ReconcileQueue, RefReader, RefStore,
+    Transactional,
+};
+use crate::protection::{self, Actor, Facts, Outcome, UpdateKind};
 use crate::refs::UpdateRef;
+
+/// Legacy `GitVault::MAX_REF_LENGTH`.
+pub const MAX_REF_LENGTH: usize = 255;
 
 /// Proof that authorization passed. Only `authorize` can construct it, so the
 /// write path cannot be reached without a decision (fundamental 07, decision 3).
@@ -34,11 +46,13 @@ pub fn authorize<A: Authorizer>(
     }
 }
 
-pub struct UpdateRefService<'a, R, T, Q, A> {
+pub struct UpdateRefService<'a, R, T, Q, A, P, H> {
     pub refs: &'a R,
     pub tx: &'a T,
     pub reconcile: &'a Q,
     pub authz: &'a A,
+    pub protections: &'a P,
+    pub hooks: &'a H,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -48,21 +62,42 @@ pub struct Updated {
     pub after: crate::refs::Oid,
 }
 
-impl<'a, R, T, Q, A> UpdateRefService<'a, R, T, Q, A>
+impl<R, T, Q, A, P, H> UpdateRefService<'_, R, T, Q, A, P, H>
 where
-    R: RefStore,
+    R: RefStore + RefReader,
     T: Transactional,
     Q: ReconcileQueue,
     A: Authorizer,
+    P: ProtectionStore,
+    H: PreReceiveHooks,
 {
     pub async fn update_ref(&self, principal: &Principal, cmd: UpdateRef) -> Result<Updated, ServiceError> {
         // 1. authorize: no write yet.
         let cmd = authorize(self.authz, principal, cmd)?.into_inner();
 
-        // 2. git CAS. On RefMoved nothing was written anywhere, so return the conflict.
+        // 2. branch protection rules.
+        self.check_protection(principal, &cmd).await?;
+
+        // 3. name guards (legacy `write_ref`). The namespace guard applies to
+        // every write, deletions included; the rest skip deletions.
+        if !cmd.name.as_str().starts_with("refs/") {
+            return Err(ServiceError::Rejected(Rejection::InvalidName(
+                "Refusing to write ref outside the refs/ namespace".into(),
+            )));
+        }
+        if !cmd.is_delete() {
+            write_name_guard(cmd.name.as_str()).map_err(|m| ServiceError::Rejected(Rejection::InvalidName(m)))?;
+        }
+
+        // 4. custom pre-receive hooks.
+        if let HookOutcome::Rejected { output } = self.hooks.run(&cmd, principal).await? {
+            return Err(ServiceError::Rejected(Rejection::HookFailed { output }));
+        }
+
+        // 5. git CAS. On RefMoved nothing was written anywhere, so return the conflict.
         self.refs.compare_and_swap(&cmd).await?;
 
-        // 3. one transaction for history and outbox.
+        // 6. one transaction for history and outbox.
         let record = PushRecord {
             repo: cmd.repo,
             ref_name: cmd.name.clone(),
@@ -80,10 +115,109 @@ where
             Ok(()) => Ok(Updated { repo: cmd.repo, ref_name: cmd.name, after: cmd.new }),
             Err(e) => {
                 // The git write already happened. Record the gap for repair and
-                // report a retryable error, never a silent success.
+                // report the error, never a silent success.
                 self.reconcile.enqueue(&cmd).await;
                 Err(ServiceError::Storage(e))
             }
         }
+    }
+
+    async fn check_protection(&self, principal: &Principal, cmd: &UpdateRef) -> Result<(), ServiceError> {
+        let all = self.protections.protections(cmd.repo).await?;
+        let Some(rule) = protection::select(&all, cmd.name.as_str()) else {
+            return Ok(());
+        };
+        let kind = if cmd.is_create() {
+            UpdateKind::Creation
+        } else if cmd.is_delete() {
+            UpdateKind::Deletion
+        } else {
+            UpdateKind::Update
+        };
+        let ref_exists = !cmd.is_create();
+
+        // Look up only the git facts the rules will read.
+        let needed = protection::needed_facts(rule, kind, ref_exists);
+        let fast_forward = if needed.fast_forward {
+            self.refs.is_ancestor(cmd.repo, &cmd.expected_old, &cmd.new).await?
+        } else {
+            true
+        };
+        let contains_merge_commit = if needed.merge_commits {
+            let exclude = (!cmd.is_create()).then_some(&cmd.expected_old);
+            self.refs.contains_merge_commit(cmd.repo, &cmd.new, exclude).await?
+        } else {
+            false
+        };
+
+        let actor = Actor {
+            id: match principal {
+                Principal::Actor { id } => Some(*id),
+                Principal::Anonymous => None,
+            },
+            is_admin: self.authz.decide(principal, Action::AdminRepo, cmd.repo) == Decision::Allow,
+        };
+        match protection::evaluate(rule, Facts { kind, fast_forward, contains_merge_commit }, ref_exists, actor) {
+            Outcome::Allowed => Ok(()),
+            Outcome::Rejected { message } => Err(ServiceError::Rejected(Rejection::ProtectedBranch { message })),
+        }
+    }
+}
+
+/// Legacy `write_ref` name guards, for every write except deletions.
+pub fn write_name_guard(name: &str) -> Result<(), String> {
+    if is_sha_like_ref_name(name) {
+        return Err("Sorry, branch or tag names consisting of 40 or 64 hex characters are not allowed.".into());
+    }
+    if has_refs_prefix_in_name(name) {
+        return Err("Sorry, branch or tag names starting with 'refs/' are not allowed.".into());
+    }
+    if name.len() > MAX_REF_LENGTH {
+        return Err(format!("Sorry, refs longer than {MAX_REF_LENGTH} bytes are not allowed."));
+    }
+    Ok(())
+}
+
+/// Legacy `SHA_LIKE_REF_NAME_REGEXP` (case-sensitive, the default):
+/// `\Arefs/(heads|tags)/(?:[a-f0-9]{40}(?:[a-f0-9]{24})?)(?:/.*)?\z`.
+pub fn is_sha_like_ref_name(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("refs/heads/").or_else(|| name.strip_prefix("refs/tags/")) else {
+        return false;
+    };
+    let hex = rest.bytes().take_while(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')).count();
+    // 64 hex characters, or exactly 40 (41-63 would make the optional group fail).
+    let len = if hex >= 64 { 64 } else if hex >= 40 { 40 } else { return false };
+    let tail = &rest[len..];
+    tail.is_empty() || tail.starts_with('/')
+}
+
+/// Legacy `REFS_PREFIX_REF_NAME = /\Arefs\/(heads|tags)\/(refs\/.*)\z/`.
+pub fn has_refs_prefix_in_name(name: &str) -> bool {
+    name.strip_prefix("refs/heads/").or_else(|| name.strip_prefix("refs/tags/")).is_some_and(|r| r.starts_with("refs/"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sha_like_names_match_the_legacy_regex() {
+        let h40 = "a".repeat(40);
+        let h64 = "b".repeat(64);
+        assert!(is_sha_like_ref_name(&format!("refs/heads/{h40}")));
+        assert!(is_sha_like_ref_name(&format!("refs/tags/{h64}")));
+        assert!(is_sha_like_ref_name(&format!("refs/heads/{h40}/x")));
+        assert!(!is_sha_like_ref_name(&format!("refs/heads/{h40}x")));
+        assert!(!is_sha_like_ref_name(&format!("refs/heads/{}", "a".repeat(41))));
+        assert!(!is_sha_like_ref_name(&format!("refs/heads/{}", "A".repeat(40))));
+        assert!(!is_sha_like_ref_name(&format!("refs/notes/{h40}")));
+    }
+
+    #[test]
+    fn write_guards_in_legacy_order() {
+        assert!(write_name_guard("refs/heads/refs/x").unwrap_err().contains("starting with 'refs/'"));
+        let long = format!("refs/heads/{}", "x".repeat(250));
+        assert_eq!(write_name_guard(&long).unwrap_err(), "Sorry, refs longer than 255 bytes are not allowed.");
+        assert!(write_name_guard("refs/heads/main").is_ok());
     }
 }

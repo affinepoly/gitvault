@@ -11,8 +11,10 @@ use crate::auth::{Action, AuthError, Authenticator, Authorizer, Decision, Princi
 use crate::error::{GitError, StorageError};
 use crate::ids::RepoId;
 use crate::ports::{
-    OutboxEvent, PushRecord, ReconcileQueue, RefEntry, RefReader, RefStore, RepoDirectory, RepoInfo, Transactional,
+    HookOutcome, OutboxEvent, PreReceiveHooks, ProtectionStore, PushRecord, ReconcileQueue, RefEntry, RefReader,
+    RefStore, RepoDirectory, RepoInfo, Transactional,
 };
+use crate::protection::BranchProtection;
 use crate::refs::{ObjectType, Oid, RefName, UpdateRef};
 
 #[derive(Default)]
@@ -21,6 +23,8 @@ pub struct MemRefs {
     objects: Mutex<HashMap<Oid, ObjectType>>,
     /// `(ancestor, descendant)` pairs; reflexive pairs are implied.
     ancestry: Mutex<HashSet<(Oid, Oid)>>,
+    /// Commits whose history (as pushed) contains a merge commit.
+    merges: Mutex<HashSet<Oid>>,
     cas_calls: AtomicU32,
 }
 
@@ -39,6 +43,11 @@ impl MemRefs {
 
     pub fn add_ancestry(&self, ancestor: Oid, descendant: Oid) {
         self.ancestry.lock().unwrap().insert((ancestor, descendant));
+    }
+
+    /// Marks `new` as bringing a merge commit into any range it ends.
+    pub fn add_merge_tip(&self, new: Oid) {
+        self.merges.lock().unwrap().insert(new);
     }
 
     pub fn cas_calls(&self) -> u32 {
@@ -120,6 +129,15 @@ impl RefReader for MemRefs {
         let yes = ancestor == descendant
             || self.ancestry.lock().unwrap().contains(&(ancestor.clone(), descendant.clone()));
         std::future::ready(Ok(yes))
+    }
+
+    fn contains_merge_commit<'a>(
+        &'a self,
+        _repo: RepoId,
+        new: &'a Oid,
+        _exclude: Option<&'a Oid>,
+    ) -> impl Future<Output = Result<bool, GitError>> + Send + 'a {
+        std::future::ready(Ok(self.merges.lock().unwrap().contains(new)))
     }
 }
 
@@ -228,6 +246,7 @@ pub struct MemGrants {
 enum ActionKey {
     Read,
     Write,
+    Admin,
 }
 
 impl From<Action> for ActionKey {
@@ -235,6 +254,7 @@ impl From<Action> for ActionKey {
         match a {
             Action::ReadRefs => Self::Read,
             Action::WriteRef => Self::Write,
+            Action::AdminRepo => Self::Admin,
         }
     }
 }
@@ -258,9 +278,13 @@ impl Authorizer for MemGrants {
             Principal::Anonymous => false,
             Principal::Actor { id } => {
                 let grants = self.grants.lock().unwrap();
-                // Write implies read.
-                grants.contains(&(*id, action.into(), repo))
-                    || (action == Action::ReadRefs && grants.contains(&(*id, ActionKey::Write, repo)))
+                let has = |k: ActionKey| grants.contains(&(*id, k, repo));
+                // Admin implies write; write implies read.
+                match action {
+                    Action::ReadRefs => has(ActionKey::Read) || has(ActionKey::Write) || has(ActionKey::Admin),
+                    Action::WriteRef => has(ActionKey::Write) || has(ActionKey::Admin),
+                    Action::AdminRepo => has(ActionKey::Admin),
+                }
             }
         };
         if allowed { Decision::Allow } else { Decision::Deny }
@@ -291,5 +315,59 @@ impl Authenticator for MemTokens {
                 .map(|&id| Principal::Actor { id })
                 .ok_or(AuthError::BadCredentials),
         }
+    }
+}
+
+/// Protections per repository.
+#[derive(Default)]
+pub struct MemProtections {
+    by_repo: Mutex<HashMap<RepoId, Vec<BranchProtection>>>,
+}
+
+impl MemProtections {
+    pub fn add(&self, repo: RepoId, protection: BranchProtection) {
+        self.by_repo.lock().unwrap().entry(repo).or_default().push(protection);
+    }
+}
+
+impl ProtectionStore for MemProtections {
+    fn protections(&self, repo: RepoId) -> impl Future<Output = Result<Vec<BranchProtection>, StorageError>> + Send + '_ {
+        std::future::ready(Ok(self.by_repo.lock().unwrap().get(&repo).cloned().unwrap_or_default()))
+    }
+}
+
+/// Hooks that reject refs whose name contains a configured substring, and
+/// record every invocation.
+#[derive(Default)]
+pub struct MemHooks {
+    reject_containing: Mutex<Option<(String, String)>>,
+    calls: AtomicU32,
+}
+
+impl MemHooks {
+    /// Reject any ref whose name contains `needle`, with `output`.
+    pub fn reject_when_name_contains(&self, needle: &str, output: &str) {
+        *self.reject_containing.lock().unwrap() = Some((needle.to_owned(), output.to_owned()));
+    }
+
+    pub fn calls(&self) -> u32 {
+        self.calls.load(Ordering::SeqCst)
+    }
+}
+
+impl PreReceiveHooks for MemHooks {
+    fn run<'a>(
+        &'a self,
+        cmd: &'a UpdateRef,
+        _principal: &'a Principal,
+    ) -> impl Future<Output = Result<HookOutcome, GitError>> + Send + 'a {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let outcome = match &*self.reject_containing.lock().unwrap() {
+            Some((needle, output)) if cmd.name.as_str().contains(needle.as_str()) => {
+                HookOutcome::Rejected { output: output.clone() }
+            }
+            _ => HookOutcome::Accepted,
+        };
+        std::future::ready(Ok(outcome))
     }
 }

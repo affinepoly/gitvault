@@ -55,8 +55,16 @@ impl ApiError {
     }
 
     pub fn render(&self, cfg: &ApiConfig) -> Response {
-        let doc = format!("{}{}", cfg.docs_base, self.documentation_path.unwrap_or("/rest"));
-        let body = ErrorBody { message: &self.message, documentation_url: &doc, status: self.status.as_u16().to_string() };
+        let doc = format!(
+            "{}{}",
+            cfg.docs_base,
+            self.documentation_path.unwrap_or("/rest")
+        );
+        let body = ErrorBody {
+            message: &self.message,
+            documentation_url: &doc,
+            status: self.status.as_u16().to_string(),
+        };
         json_response(self.status, &body)
     }
 
@@ -113,11 +121,22 @@ pub fn ref_body(cfg: &ApiConfig, repo: &RepoInfo, entry: &RefEntry) -> RefBody {
     RefBody {
         name: entry.name.as_str().to_owned(),
         node_id: ref_node_id(repo.id, entry.name.as_str()),
-        url: format!("{}/repos/{}/git/{}", cfg.api_base, repo_path, legacy_encode(entry.name.as_str())),
+        url: format!(
+            "{}/repos/{}/git/{}",
+            cfg.api_base,
+            repo_path,
+            legacy_encode(entry.name.as_str())
+        ),
         object: ObjectBody {
             sha: entry.oid.as_str().to_owned(),
             object_type: ty,
-            url: format!("{}/repos/{}/git/{}s/{}", cfg.api_base, repo_path, ty, entry.oid.as_str()),
+            url: format!(
+                "{}/repos/{}/git/{}s/{}",
+                cfg.api_base,
+                repo_path,
+                ty,
+                entry.oid.as_str()
+            ),
         },
     }
 }
@@ -125,11 +144,17 @@ pub fn ref_body(cfg: &ApiConfig, repo: &RepoInfo, entry: &RefEntry) -> RefBody {
 pub fn json_response<T: Serialize>(status: StatusCode, body: &T) -> Response {
     let bytes = serde_json::to_vec(body).expect("response bodies serialize");
     let mut res = (status, bytes).into_response();
-    res.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json; charset=utf-8"));
+    res.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json; charset=utf-8"),
+    );
     res
 }
 
 pub fn with_poll_interval(mut res: Response) -> Response {
-    res.headers_mut().insert("x-poll-interval", HeaderValue::from_static(POLL_INTERVAL_SECONDS));
+    res.headers_mut().insert(
+        "x-poll-interval",
+        HeaderValue::from_static(POLL_INTERVAL_SECONDS),
+    );
     res
 }

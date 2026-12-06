@@ -15,7 +15,10 @@ use axum::routing::get;
 use axum::Router;
 
 use gitvault_core::auth::{Authenticator, Authorizer};
-use gitvault_core::ports::{ReconcileQueue, RefReader, RefStore, RepoDirectory, Transactional};
+use gitvault_core::ports::{
+    PreReceiveHooks, ProtectionStore, ReconcileQueue, RefReader, RefStore, RepoDirectory,
+    Transactional,
+};
 
 /// Deployment settings that appear in responses.
 #[derive(Clone, Debug)]
@@ -34,6 +37,8 @@ pub trait Backend: Send + Sync + 'static {
     type Authz: Authorizer;
     type Authn: Authenticator;
     type Dir: RepoDirectory + Send + Sync;
+    type Protections: ProtectionStore + Send + Sync;
+    type Hooks: PreReceiveHooks + Send + Sync;
 
     fn refs(&self) -> &Self::Refs;
     fn tx(&self) -> &Self::Tx;
@@ -41,21 +46,25 @@ pub trait Backend: Send + Sync + 'static {
     fn authz(&self) -> &Self::Authz;
     fn authn(&self) -> &Self::Authn;
     fn directory(&self) -> &Self::Dir;
+    fn protections(&self) -> &Self::Protections;
+    fn hooks(&self) -> &Self::Hooks;
     fn config(&self) -> &ApiConfig;
 }
 
 /// A `Backend` assembled from concrete adapters.
-pub struct Deps<R, T, Q, Z, N, D> {
+pub struct Deps<R, T, Q, Z, N, D, P, H> {
     pub refs: R,
     pub tx: T,
     pub reconcile: Q,
     pub authz: Z,
     pub authn: N,
     pub directory: D,
+    pub protections: P,
+    pub hooks: H,
     pub config: ApiConfig,
 }
 
-impl<R, T, Q, Z, N, D> Backend for Deps<R, T, Q, Z, N, D>
+impl<R, T, Q, Z, N, D, P, H> Backend for Deps<R, T, Q, Z, N, D, P, H>
 where
     R: RefStore + RefReader + Send + Sync + 'static,
     T: Transactional + Send + Sync + 'static,
@@ -63,6 +72,8 @@ where
     Z: Authorizer + 'static,
     N: Authenticator + 'static,
     D: RepoDirectory + Send + Sync + 'static,
+    P: ProtectionStore + Send + Sync + 'static,
+    H: PreReceiveHooks + Send + Sync + 'static,
 {
     type Refs = R;
     type Tx = T;
@@ -70,6 +81,8 @@ where
     type Authz = Z;
     type Authn = N;
     type Dir = D;
+    type Protections = P;
+    type Hooks = H;
 
     fn refs(&self) -> &R {
         &self.refs
@@ -89,6 +102,12 @@ where
     fn directory(&self) -> &D {
         &self.directory
     }
+    fn protections(&self) -> &P {
+        &self.protections
+    }
+    fn hooks(&self) -> &H {
+        &self.hooks
+    }
     fn config(&self) -> &ApiConfig {
         &self.config
     }
@@ -98,7 +117,10 @@ where
 pub fn router<B: Backend>(backend: Arc<B>) -> Router {
     Router::new()
         // git/create-ref (POST), deprecated list (GET)
-        .route("/repositories/{id}/git/refs", get(refs::list_all::<B>).post(refs::create::<B>))
+        .route(
+            "/repositories/{id}/git/refs",
+            get(refs::list_all::<B>).post(refs::create::<B>),
+        )
         // git/get-all-refs (GET), git/update-ref (PATCH, POST, PUT), git/delete-ref (DELETE)
         .route(
             "/repositories/{id}/git/refs/{*name}",
@@ -109,9 +131,18 @@ pub fn router<B: Backend>(backend: Arc<B>) -> Router {
                 .delete(refs::delete::<B>),
         )
         // git/get-ref
-        .route("/repositories/{id}/git/ref/{*name}", get(refs::get_one::<B>))
+        .route(
+            "/repositories/{id}/git/ref/{*name}",
+            get(refs::get_one::<B>),
+        )
         // git/list-matching-refs. The legacy splat also matches an empty name.
-        .route("/repositories/{id}/git/matching-refs/{*name}", get(refs::matching::<B>))
-        .route("/repositories/{id}/git/matching-refs/", get(refs::matching_all::<B>))
+        .route(
+            "/repositories/{id}/git/matching-refs/{*name}",
+            get(refs::matching::<B>),
+        )
+        .route(
+            "/repositories/{id}/git/matching-refs/",
+            get(refs::matching_all::<B>),
+        )
         .with_state(backend)
 }

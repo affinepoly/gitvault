@@ -18,6 +18,9 @@ pub enum Action {
     ReadRefs,
     /// Create, update, or delete a ref (legacy `:create_ref_v2`, `:update_ref_v2`, `:delete_ref_v2`).
     WriteRef,
+    /// Administer the repository. Admins can bypass protection rules whose
+    /// enforcement level is "non-admins" (legacy `actor_bypass_authorized?`).
+    AdminRepo,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -34,6 +34,7 @@ pub trait RepoLocator: Send + Sync {
 /// layout (`lib/github/dgit/routing.rb`: `"#{nw_storage_path}/#{repo_id}.git"`).
 /// The legacy network storage path needs the repository's network id, which
 /// comes from the database; a locator for that layout will take a lookup.
+#[derive(Clone, Debug)]
 pub struct FlatLocator {
     root: PathBuf,
 }
@@ -69,6 +70,8 @@ const SCRUBBED_ENV: &[&str] = &[
     "GIT_NAMESPACE",
     "GIT_CEILING_DIRECTORIES",
 ];
+
+pub mod hooks;
 
 pub struct GitCli<L> {
     git: PathBuf,
@@ -221,6 +224,21 @@ impl<L: RepoLocator> GitCli<L> {
         Ok(None)
     }
 
+    async fn merges(&self, repo: RepoId, new: &Oid, exclude: Option<&Oid>) -> Result<bool, GitError> {
+        let git_dir = self.repo_path(repo)?;
+        let mut args = vec!["rev-list".to_owned(), "--merges".into(), "--max-count=1".into(), new.as_str().to_owned()];
+        if let Some(old) = exclude {
+            args.push(format!("^{}", old.as_str()));
+        }
+        // `--end-of-options` keeps the revisions from being read as options.
+        args.insert(3, "--end-of-options".into());
+        let out = self.run(&git_dir, &args).await?;
+        if !out.success {
+            return Err(GitError::Protocol(out.stderr));
+        }
+        Ok(!out.stdout.trim().is_empty())
+    }
+
     async fn ancestor(&self, repo: RepoId, ancestor: &Oid, descendant: &Oid) -> Result<bool, GitError> {
         let git_dir = self.repo_path(repo)?;
         let out = self
@@ -262,6 +280,15 @@ impl<L: RepoLocator> RefReader for GitCli<L> {
         descendant: &'a Oid,
     ) -> impl Future<Output = Result<bool, GitError>> + Send + 'a {
         self.ancestor(repo, ancestor, descendant)
+    }
+
+    fn contains_merge_commit<'a>(
+        &'a self,
+        repo: RepoId,
+        new: &'a Oid,
+        exclude: Option<&'a Oid>,
+    ) -> impl Future<Output = Result<bool, GitError>> + Send + 'a {
+        self.merges(repo, new, exclude)
     }
 }
 

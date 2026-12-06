@@ -50,9 +50,21 @@ pub enum GitError {
     Other(String),
 }
 
+/// A write refused by policy before anything was written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Rejection {
+    /// Branch protection rules failed. `message` is the legacy rule suite message.
+    ProtectedBranch { message: String },
+    /// A pre-receive hook exited non-zero. `output` is its stdout then stderr.
+    HookFailed { output: String },
+    /// A name the write path refuses (legacy `Git::Ref::InvalidName`).
+    InvalidName(String),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ServiceError {
     Domain(DomainError),
+    Rejected(Rejection),
     Storage(StorageError),
     Git(GitError),
     NotFound,
@@ -62,7 +74,7 @@ pub enum ServiceError {
 impl ServiceError {
     pub fn kind(&self) -> ErrorKind {
         match self {
-            Self::Domain(_) => ErrorKind::Client,
+            Self::Domain(_) | Self::Rejected(_) => ErrorKind::Client,
             Self::Storage(StorageError::Conflict { .. }) => ErrorKind::Conflict,
             Self::Storage(StorageError::Deadlock | StorageError::Unavailable) => ErrorKind::Retryable,
             Self::Storage(StorageError::Other(_)) => ErrorKind::Internal,

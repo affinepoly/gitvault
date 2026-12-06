@@ -3,7 +3,9 @@
 
 use std::future::Future;
 
+use crate::auth::Principal;
 use crate::error::{GitError, StorageError};
+use crate::protection::BranchProtection;
 use crate::ids::RepoId;
 use crate::refs::{ObjectType, Oid, RefName, UpdateRef};
 
@@ -93,6 +95,41 @@ pub trait RefReader {
         ancestor: &'a Oid,
         descendant: &'a Oid,
     ) -> impl Future<Output = Result<bool, GitError>> + Send + 'a;
+
+    /// Whether the commits reachable from `new`, minus those reachable from
+    /// `exclude`, include a merge commit (legacy `rev_list(new, merges: true,
+    /// limit: 1, exclude_oids: old)`).
+    fn contains_merge_commit<'a>(
+        &'a self,
+        repo: RepoId,
+        new: &'a Oid,
+        exclude: Option<&'a Oid>,
+    ) -> impl Future<Output = Result<bool, GitError>> + Send + 'a;
+}
+
+/// Classic branch protections of a repository. Empty when the repository does
+/// not support protections or has them disabled.
+pub trait ProtectionStore {
+    fn protections(
+        &self,
+        repo: RepoId,
+    ) -> impl Future<Output = Result<Vec<BranchProtection>, StorageError>> + Send + '_;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HookOutcome {
+    Accepted,
+    Rejected { output: String },
+}
+
+/// Custom pre-receive hooks (legacy `Repository#check_custom_hooks`). Each hook
+/// reads `"<old> <new> <ref>"` on stdin.
+pub trait PreReceiveHooks {
+    fn run<'a>(
+        &'a self,
+        cmd: &'a UpdateRef,
+        principal: &'a Principal,
+    ) -> impl Future<Output = Result<HookOutcome, GitError>> + Send + 'a;
 }
 
 /// Repository metadata the API needs. In production this comes from the
