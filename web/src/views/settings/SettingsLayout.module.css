@@ -1,0 +1,51 @@
+/*
+ * Primer::Alpha::Layout (gutter: :spacious, stacking_breakpoint: :sm, sidebar width: :narrow),
+ * rebuilt with tokens: the `.Layout` global classes were dropped from @primer/css 22. Values from
+ * the Primer CSS layout recipe: narrow sidebar 240px (md) / 256px (lg); spacious gutter 16px (sm),
+ * 32px (lg), 40px (xl); below sm (544px) the sidebar stacks above the main column.
+ */
+@custom-media --viewportRange-sm (min-width: 544px);
+@custom-media --viewportRange-md (min-width: 768px);
+@custom-media --viewportRange-lg (min-width: 1012px);
+@custom-media --viewportRange-xl (min-width: 1280px);
+
+.layout {
+  --settings-sidebar-width: 220px;
+  --settings-gutter: var(--base-size-16);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--settings-gutter);
+}
+
+@media (--viewportRange-sm) {
+  .layout {
+    grid-template-columns: var(--settings-sidebar-width) minmax(0, 1fr);
+  }
+}
+
+@media (--viewportRange-md) {
+  .layout {
+    --settings-sidebar-width: 240px;
+  }
+}
+
+@media (--viewportRange-lg) {
+  .layout {
+    --settings-sidebar-width: 256px;
+    --settings-gutter: var(--base-size-32);
+  }
+}
+
+@media (--viewportRange-xl) {
+  .layout {
+    --settings-gutter: var(--base-size-40);
+  }
+}
+
+.sidebar {
+  min-width: 0;
+}
+
+.main {
+  min-width: 0;
+}

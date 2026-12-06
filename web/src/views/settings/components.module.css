@@ -1,0 +1,197 @@
+/*
+ * Global recipes used by the server-rendered legacy settings pages, rebuilt with tokens because
+ * @primer/css 22 dropped them (or because Primer ViewComponents rendered them):
+ * - Primer::Beta::Subhead (`.Subhead`, `--spacious`, `-heading`, `-heading--danger`, `-description`, `-actions`)
+ * - Primer::Beta::BorderBox (`.Box`, `.Box-header`, `.Box-title`, `.Box-row`, `.Box-footer`, `.Box--danger`)
+ * - `.form-group` / `dl.form-group > dt/dd`, `.form-checkbox`, `.note` (forms/form-group.scss in
+ *   @primer/css-legacy; values: margin 15px 0, label 600, note 12px muted)
+ * - Primer::Beta::Blankslate (narrow, bordered) is Primer React's Blankslate; not here.
+ */
+
+/* Subhead */
+.subhead {
+  display: flex;
+  flex-flow: row wrap;
+  justify-content: flex-end;
+  padding-bottom: var(--base-size-8);
+  margin-bottom: var(--base-size-16);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.subheadSpacious {
+  margin-top: var(--base-size-40);
+}
+
+.subheadNoBorder {
+  border-bottom: 0;
+}
+
+.subheadHeading {
+  flex: 1 1 auto;
+  order: 0;
+  margin: 0;
+  font-size: var(--text-title-size-medium, 24px);
+  font-weight: var(--base-text-weight-normal);
+}
+
+.subheadHeadingDanger {
+  font-weight: var(--base-text-weight-semibold);
+  color: var(--fgColor-danger);
+}
+
+.subheadDescription {
+  flex: 1 100%;
+  order: 2;
+  font-size: var(--text-body-size-medium);
+  color: var(--fgColor-muted);
+}
+
+.subheadActions {
+  align-self: center;
+  justify-content: flex-end;
+  order: 1;
+  margin: var(--base-size-4) 0 var(--base-size-4) var(--base-size-4);
+}
+
+/* BorderBox */
+.box {
+  background-color: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.boxDanger {
+  border-color: var(--borderColor-danger-emphasis);
+}
+
+.boxHeader {
+  padding: var(--base-size-16);
+  margin: -1px -1px 0;
+  background-color: var(--bgColor-muted);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-top-left-radius: var(--borderRadius-medium);
+  border-top-right-radius: var(--borderRadius-medium);
+}
+
+.boxTitle {
+  margin: 0;
+  font-size: var(--text-body-size-medium);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.boxBody {
+  padding: var(--base-size-16);
+}
+
+.boxRow {
+  padding: var(--base-size-16);
+  margin-top: -1px;
+  list-style-type: none;
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.boxRow:first-child {
+  border-top-color: transparent;
+}
+
+.boxDanger > .boxRow {
+  border-top-color: var(--borderColor-muted);
+}
+
+.boxDanger > .boxRow:first-child {
+  border-top-color: transparent;
+}
+
+.boxFooter {
+  padding: var(--base-size-16);
+  margin-top: -1px;
+  border-top: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: 0 0 var(--borderRadius-medium) var(--borderRadius-medium);
+}
+
+.boxList {
+  padding: 0;
+  margin: 0;
+}
+
+/* form-group */
+.formGroup {
+  margin: 15px 0;
+}
+
+.formGroupLabel {
+  display: block;
+  margin: 0 0 var(--base-size-8);
+  font-size: var(--text-body-size-medium);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.note {
+  display: block;
+  margin: var(--base-size-4) 0 2px;
+  font-size: var(--text-body-size-small);
+  font-weight: var(--base-text-weight-normal);
+  color: var(--fgColor-muted);
+}
+
+/* form-checkbox: checkbox floated into a 20px gutter, bold label, muted note below */
+.formCheckbox {
+  padding-left: 20px;
+  margin: 15px 0;
+  vertical-align: middle;
+}
+
+.formCheckbox > input,
+.formCheckbox > :global(.FormControl-checkbox),
+.formCheckbox > input[type='radio'] {
+  float: left;
+  margin: 2px 0 0 -20px;
+  vertical-align: middle;
+}
+
+.formCheckbox > label {
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.formCheckbox .note {
+  margin-top: 0;
+}
+
+/* Danger zone rows (BorderBox rows of flex-column flex-md-row flex-items-start flex-md-items-center gap-3 gap-md-2) */
+.dangerRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--base-size-16);
+  align-items: flex-start;
+}
+
+@media (min-width: 768px) {
+  .dangerRow {
+    flex-direction: row;
+    gap: var(--base-size-8);
+    align-items: center;
+  }
+}
+
+.dangerText {
+  flex: 1 1 auto;
+}
+
+.dangerTitle {
+  display: block;
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.dangerText p {
+  margin: 0;
+}
+
+/* `.commit-ref`-like monospace chip (branch names in tables and forms) */
+.ref {
+  padding: 2px 6px;
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-accent);
+  background-color: var(--bgColor-accent-muted);
+  border-radius: var(--borderRadius-medium);
+}
