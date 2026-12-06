@@ -26,7 +26,8 @@ export type Kind =
   | 'overflow-390'
   | 'covered-click'
   | 'nav-error'
-  | 'write-404';
+  | 'write-404'
+  | 'unsafe-url';
 
 export const SEVERITY: Record<Kind, Severity> = {
   'xss-exec': 'critical',
@@ -44,6 +45,7 @@ export const SEVERITY: Record<Kind, Severity> = {
   'covered-click': 'low',
   'nav-error': 'low',
   'write-404': 'low',
+  'unsafe-url': 'medium',
 };
 
 export interface Finding {
@@ -366,7 +368,9 @@ export class Session {
               const v = a.value.replace(/[\u0000- ]/g, '').toLowerCase();
               if (n.startsWith('on')) bad.push(`${n}= attribute on ${desc(el)}: ${a.value.slice(0, 80)}`);
               else if (['href', 'src', 'action', 'formaction', 'data', 'xlink:href', 'srcdoc', 'poster'].includes(n)) {
-                if (v.startsWith('javascript:') || v.startsWith('vbscript:')) bad.push(`${n}=${a.value.slice(0, 60)} on ${desc(el)}`);
+                // React 19 swaps javascript: URLs for a throwing stub: not executable, reported apart.
+                if (v.startsWith('javascript:') && a.value.includes('React has blocked a javascript: URL')) bad.push(`blocked: ${n}=javascript: (React-blocked) on ${desc(el)}`);
+                else if (v.startsWith('javascript:') || v.startsWith('vbscript:')) bad.push(`${n}=${a.value.slice(0, 60)} on ${desc(el)}`);
                 else if (v.startsWith('data:text/html') || (n === 'srcdoc' && v)) bad.push(`${n}=${a.value.slice(0, 60)} on ${desc(el)}`);
               }
             }
@@ -419,7 +423,10 @@ export class Session {
       .catch(() => null);
     if (!r) return false;
     if (r.marker) this.add('xss-exec', 'marker set', `window.${XSS_MARKER} was set: an injected payload executed`);
-    for (const b of r.bad) this.add('xss-dom', b.replace(/:.*$/, ''), b);
+    for (const b of r.bad) {
+      if (b.startsWith('blocked: ')) this.add('unsafe-url', b.slice(9).replace(/ on .*$/, ''), `${b.slice(9)}: a javascript: URL from data reached the DOM; React 19 replaced it with a throwing stub`);
+      else this.add('xss-dom', b.replace(/:.*$/, ''), b);
+    }
     if (r.blank) {
       const cause = this.lastError && this.lastError.step === this.stepNo ? this.lastError.msg : '';
       this.add('white-page', cause ? `after ${cause}` : 'blank page', `no visible body text (root empty) at ${url}${cause ? ` after the uncaught ${cause}` : ''}`);

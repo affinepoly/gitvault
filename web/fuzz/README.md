@@ -68,6 +68,12 @@ The app is moving from hash routes to real paths. Every URL goes through `appUrl
 - `danger` (last, on its own instance): the run-ending controls skipped elsewhere (sign out,
   rename, delete/transfer/archive repository, visibility).
 
+`--seed-content` first writes injection payloads through the API into every user-content field the
+server accepts (issue/PR titles and bodies, comments, labels, milestones, releases, branches,
+autolinks, hooks, deploy keys, repository description and homepage; `lib/storedseed.ts`), so the
+modes that follow browse stored content with the XSS oracles on. This is setup, not a substitute
+for the UI: the input mode still goes through the forms.
+
 Payloads (`lib/payloads.ts`) only ever set `window.__fuzz_xss` or call `alert`; external requests
 are aborted by the harness, so nothing leaves the machine.
 
@@ -75,7 +81,7 @@ are aborted by the harness, so nothing leaves the machine.
 
 Uncaught page errors; white page (no body text / empty `#root`) or error screen; console errors
 (classified, known noise ignored); any `dialog` or the XSS marker; live `<script>`, `on*`
-attributes, `javascript:`/`data:text/html` URLs, iframes/objects in the DOM; requests to other
+attributes, `javascript:`/`data:text/html` URLs, iframes/objects in the DOM (a `javascript:` URL React 19 replaced with its throwing stub is reported apart as `unsafe-url`); requests to other
 origins (user following a help link is not counted), the token anywhere but the `Authorization`
 header of `/api` requests; backend 5xx (request and response body recorded); write requests that
 404 (endpoint not mounted); request loops (>12 identical requests in 4s); horizontal overflow at
@@ -98,6 +104,7 @@ reproduces on replay (`--min-budget` replays, default 14), then screenshotted at
 npm run fuzz -- --replay /work/.build-cache/uifuzz/run-…/repro/001-pageerror.json   # prints steps, findings, REPRODUCED
 npm run fuzz -- --modes url --seeds 7 --steps 25 -v                                  # regenerate seed 7 with a step log
 npm run fuzz -- --merge run-a run-b                                                   # one report over several runs
+npm run fuzz -- --reminimise /work/.build-cache/uifuzz/run-…                         # retry the failures that did not reproduce
 ```
 
 Same seed, same app state, same steps: generation only reads the page to pick among visible

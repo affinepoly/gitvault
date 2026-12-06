@@ -15,6 +15,7 @@ import { MODES, type Mode } from './lib/gen.ts';
 import { Aggregator, type Agg } from './lib/report.ts';
 import { generate, minimise, replay } from './lib/runner.ts';
 import { selftest } from './lib/selftest.ts';
+import { seedContent } from './lib/storedseed.ts';
 import { signature } from './lib/session.ts';
 
 interface Args {
@@ -25,7 +26,9 @@ interface Args {
   minimise: boolean;
   minBudget: number;
   replay?: string;
+  reminimise?: string;
   selftest: boolean;
+  seedContent: boolean;
   merge?: string[];
   out?: string;
   verbose: boolean;
@@ -43,7 +46,7 @@ function parseSeeds(s: string): number[] {
 }
 
 function parseArgs(argv: string[]): Args {
-  const a: Args = { modes: MODES, seeds: parseSeeds('1-10'), steps: 30, budget: Infinity, minimise: true, minBudget: 14, verbose: false, selftest: false };
+  const a: Args = { modes: MODES, seeds: parseSeeds('1-10'), steps: 30, budget: Infinity, minimise: true, minBudget: 14, verbose: false, selftest: false, seedContent: false };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     const v = () => argv[++i] ?? '';
@@ -54,11 +57,13 @@ function parseArgs(argv: string[]): Args {
     else if (k === '--no-minimise' || k === '--no-minimize') a.minimise = false;
     else if (k === '--min-budget') a.minBudget = Number(v());
     else if (k === '--replay') a.replay = v();
+    else if (k === '--reminimise' || k === '--reminimize') a.reminimise = v();
     else if (k === '--merge') a.merge = argv.slice(i + 1);
     else if (k === '--out') a.out = v();
     else if (k === '--width') a.width = Number(v());
     else if (k === '-v' || k === '--verbose') a.verbose = true;
     else if (k === '--selftest') a.selftest = true;
+    else if (k === '--seed-content') a.seedContent = true;
     if (k === '--merge') break;
   }
   return a;
@@ -96,6 +101,13 @@ try {
   if (args.selftest) {
     console.log(`oracle self-test against ${BASE} [${routing} routing]`);
     process.exitCode = (await selftest(browser, token)) ? 0 : 1;
+  } else if (args.reminimise) {
+    // Retry minimisation for the failures of an earlier run that did not reproduce.
+    const dir = args.reminimise;
+    const j = JSON.parse(readFileSync(path.join(dir, 'findings.json'), 'utf8')) as { meta: Record<string, unknown>; sequences: number; actions: number; byMode: Record<string, { sequences: number; actions: number }>; findings: Agg[] };
+    const agg = new Aggregator();
+    agg.merge(j);
+    await finish(agg, dir, j.meta, (f) => !f.repro?.reproduced, log);
   } else if (args.replay) {
     const r = JSON.parse(readFileSync(args.replay, 'utf8')) as { sig?: string; steps: Action[]; width?: number };
     console.log(`replay ${args.replay} (${r.steps.length} steps) against ${BASE} [${routing} routing]`);
@@ -115,6 +127,10 @@ try {
     const out = args.out ?? path.join(OUT_ROOT, `run-${runId}`);
     mkdirSync(path.join(out, 'repro'), { recursive: true });
     mkdirSync(path.join(out, 'shots'), { recursive: true });
+    if (args.seedContent) {
+      const writes = await seedContent(token);
+      console.log(`stored payloads written: ${writes.join(', ')}`);
+    }
     const agg = new Aggregator();
     const corpus: string[] = [];
     console.log(`GitVault UI fuzz against ${BASE} [${routing} routing]; modes ${args.modes.join(',')}; seeds ${args.seeds[0]}..${args.seeds[args.seeds.length - 1]}; ${args.steps} steps; out ${out}`);
@@ -139,45 +155,56 @@ try {
     console.log(`fuzzing done: ${agg.sequences} sequences, ${agg.actions} actions, ${agg.map.size} unique failures in ${Math.round((Date.now() - t0) / 1000)}s`);
 
     await agg.symbolicate();
-    // Minimise, write repro files, screenshot each unique failure.
-    let n = 0;
-    for (const f of agg.sorted()) {
-      n++;
-      const file = path.join(out, 'repro', `${String(n).padStart(3, '0')}-${f.kind}.json`);
-      let steps = f.steps;
-      let reproduced = false;
-      let tries = 0;
-      if (args.minimise) {
-        console.log(`  minimise ${n}/${agg.map.size} ${f.sig.slice(0, 140)}`);
-        const m = await minimise(browser, token, f.steps, f.sig, f.steps.length - 1, args.minBudget, log);
-        steps = m.steps;
-        reproduced = m.reproduced;
-        tries = m.tries;
-      }
-      const occ = f.occurrences[0];
-      writeFileSync(file, JSON.stringify({ sig: f.sig, mode: occ?.mode, seed: occ?.seed, routing: routingMode(), reproduced, steps }, null, 2));
-      f.repro = { steps, reproduced, file, tries };
-      // Screenshot at the failing step, light; dark too for visual kinds.
-      const res = await replay(browser, token, steps, { keep: true, stopAt: f.sig });
-      if (res.session) {
-        const shot = path.join(out, 'shots', `${String(n).padStart(3, '0')}-${f.kind}-light.png`);
-        await res.session.page.screenshot({ path: shot }).catch(() => {});
-        f.shots.push(shot);
-        if (['overflow-390', 'covered-click', 'white-page', 'stuck-spinner', 'escape-overlay', 'xss-dom', 'xss-exec'].includes(f.kind)) {
-          await res.session.theme('dark');
-          await res.session.page.waitForTimeout(200);
-          const dark = shot.replace('-light.png', '-dark.png');
-          await res.session.page.screenshot({ path: dark }).catch(() => {});
-          f.shots.push(dark);
-        }
-        await res.session.close();
-      }
-      console.log(`    ${!args.minimise ? 'not minimised' : reproduced ? 'reproduced' : 'not reproduced'} in ${steps.length} steps -> ${file}`);
-      agg.write(out, { base: BASE, routing, modes: args.modes.join(','), seeds: `${args.seeds[0]}-${args.seeds[args.seeds.length - 1]}`, steps: args.steps });
-    }
-    agg.write(out, { base: BASE, routing, modes: args.modes.join(','), seeds: `${args.seeds[0]}-${args.seeds[args.seeds.length - 1]}`, steps: args.steps });
-    console.log(`report: ${out}/report-auto.md`);
+    await finish(agg, out, { base: BASE, routing, modes: args.modes.join(','), seeds: `${args.seeds[0]}-${args.seeds[args.seeds.length - 1]}`, steps: args.steps }, () => true, log);
   }
 } finally {
   await cleanup();
+}
+
+/**
+ * Minimise the selected failures, write their repro files, screenshot them (light, and dark for
+ * visual kinds) and rewrite the report after each one.
+ */
+async function finish(agg: Aggregator, out: string, meta: Record<string, unknown>, select: (f: Agg) => boolean, log?: (l: string) => void) {
+  mkdirSync(path.join(out, 'repro'), { recursive: true });
+  mkdirSync(path.join(out, 'shots'), { recursive: true });
+  const all = agg.sorted();
+  for (const [i, f] of all.entries()) {
+    if (!select(f)) continue;
+    const n = String(i + 1).padStart(3, '0');
+    const file = f.repro?.file ?? path.join(out, 'repro', `${n}-${f.kind}.json`);
+    const start = f.repro?.steps ?? f.steps;
+    let steps = start;
+    let reproduced = false;
+    let tries = 0;
+    if (args.minimise) {
+      console.log(`  minimise ${i + 1}/${all.length} ${f.sig.slice(0, 140)}`);
+      const m = await minimise(browser, token, start, f.sig, start.length - 1, args.minBudget, log);
+      steps = m.steps;
+      reproduced = m.reproduced;
+      tries = m.tries;
+    }
+    const occ = f.occurrences[0];
+    writeFileSync(file, JSON.stringify({ sig: f.sig, mode: occ?.mode, seed: occ?.seed, routing: routingMode(), reproduced, steps }, null, 2));
+    f.repro = { steps, reproduced, file, tries };
+    f.shots = [];
+    const res = await replay(browser, token, steps, { keep: true, stopAt: f.sig });
+    if (res.session) {
+      const shot = path.join(out, 'shots', `${n}-${f.kind}-light.png`);
+      await res.session.page.screenshot({ path: shot }).catch(() => {});
+      f.shots.push(shot);
+      if (['overflow-390', 'covered-click', 'white-page', 'stuck-spinner', 'escape-overlay', 'xss-dom', 'xss-exec'].includes(f.kind)) {
+        await res.session.theme('dark');
+        await res.session.page.waitForTimeout(200);
+        const dark = shot.replace('-light.png', '-dark.png');
+        await res.session.page.screenshot({ path: dark }).catch(() => {});
+        f.shots.push(dark);
+      }
+      await res.session.close();
+    }
+    console.log(`    ${!args.minimise ? 'not minimised' : reproduced ? 'reproduced' : 'not reproduced'} in ${steps.length} steps -> ${file}`);
+    agg.write(out, meta);
+  }
+  agg.write(out, meta);
+  console.log(`report: ${out}/report-auto.md`);
 }
