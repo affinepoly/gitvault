@@ -418,7 +418,6 @@ function build(s: PullSeed): MockPull {
   for (const [u, h, t] of s.comments ?? []) tl.push(timelineComment(s.number, commentId++, u, h, t));
   if (s.merged) {
     tl.push(makeEvent('merged', affinepoly, updated + 0.1, { commit_id: pull.merge_commit_sha, commit_url: `${API}/commits/${pull.merge_commit_sha}` }));
-    tl.push(makeEvent('closed', affinepoly, updated + 0.1, { state_reason: null }));
     tl.push(makeEvent('head_ref_deleted', s.user, updated));
   } else if (state === 'closed') {
     tl.push(makeEvent('closed', s.user, updated + 0.1, { state_reason: null }));
@@ -537,7 +536,6 @@ export const pullMockRoutes: MockRoute[] = [
       }
       const tl = (timelines[pull.number] ??= []);
       tl.push(makeEvent('merged', VIEWER, 0, { commit_id: merged, commit_url: `${API}/commits/${merged}`, merge_method: method }));
-      tl.push(makeEvent('closed', VIEWER, 0, { state_reason: null }));
       return json({ sha: merged, merged: true, message: 'Pull Request successfully merged' });
     },
   },

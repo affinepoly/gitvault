@@ -45,6 +45,7 @@ import { useCurrentRepo } from '../../repos/RepoContext';
 import { useRepositoryFilterActions, type RepositoryFilterData } from '../../legacy/issues-shared/RepositoryFilterActions';
 import { IssueItem, type MetadataField } from '../../legacy/list-view-items-issues-prs/IssueItem';
 import { issueRow, pullRow, type RowData } from '../../legacy/list-view-items-issues-prs/types';
+import { filterPullRows } from './list-filters';
 import { NoResults } from '../../legacy/list-view-items-issues-prs/NoResults';
 import { SortingDropdown, sortingItemSelected } from '../../legacy/list-view-items-issues-prs/sorting/SortingDropdown';
 import { ListView } from '../../legacy/list-view/ListView/ListView';
@@ -98,20 +99,6 @@ export function useFilterData(owner: string, repo: string): RepositoryFilterData
 function pullListParams(p: IssueListParams): PullListParams {
   const sort = p.sort === 'comments' ? 'popularity' : p.sort;
   return { state: p.state ?? 'open', ...(sort ? { sort, direction: p.direction ?? 'desc' } : {}) };
-}
-
-/** Page-local filtering of pull request rows by the qualifiers `GET /pulls` does not take. */
-export function filterPullRows(rows: RowData[], p: IssueListParams, text: string): RowData[] {
-  const eq = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase();
-  const labels = p.labels ? p.labels.split(',') : [];
-  return rows.filter(
-    (r) =>
-      labels.every((l) => r.labels.some((x) => eq(x.name, l))) &&
-      (!p.creator || eq(r.author?.login, p.creator)) &&
-      (!p.assignee || (p.assignee === 'none' ? r.assignees.length === 0 : r.assignees.some((a) => eq(a.login, p.assignee ?? '')))) &&
-      (!p.milestone || (p.milestone === 'none' ? !r.milestone : eq(r.milestone?.title, p.milestone))) &&
-      (!text || r.title.toLowerCase().includes(text)),
-  );
 }
 
 async function loadPulls(
