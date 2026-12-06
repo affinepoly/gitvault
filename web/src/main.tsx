@@ -20,6 +20,7 @@ import { installMockFetch, mockEnabled } from './mock';
 if (mockEnabled()) {
   await import('./mock/accounts');
   (await import('./api/mocks')).registerIssueAndPullMocks();
+  (await import('./api/mocks/repo-tabs')).registerRepoTabMocks();
   installMockFetch();
 }
 

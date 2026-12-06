@@ -12,6 +12,7 @@ import { NewIssueView } from '../views/issues/NewIssueView';
 import { PullsListView } from '../views/pulls/PullsListView';
 import { PullView } from '../views/pulls/PullView';
 import { NewPullView } from '../views/pulls/NewPullView';
+import { repoTabRoutes } from '../views/repo-tabs/routes';
 
 /**
  * Pages under `/{owner}/{repo}`. They render inside RepoLayout, which loads the repository,
@@ -33,6 +34,7 @@ export const repoChildRoutes: RouteObject[] = [
   { path: 'pulls', element: <PullsListView /> },
   { path: 'pull/new', element: <NewPullView /> },
   { path: 'pull/:number/:tab?', element: <PullView /> },
+  ...repoTabRoutes,
   { path: '*', element: <RepoPlaceholder /> },
 ];
 
