@@ -1,0 +1,8 @@
+# Fundamental 03: one schema domain, one keyspace, one owner.
+# Proposed in docs/parity/schema.md ("Issues and pull requests: proposed owner").
+owner = "issues"
+keyspace = "issues_pull_requests"
+sharding_key = "repository_id"   # legacy keyspace is sharded -80/80- (db/vschema/issues-pull-requests.json)
+source = "db/issues-pull-requests-structure.sql"
+# Issue-side tables (0001_issues.sql). `pinned_issues` from db/collab-structure.sql. Pull request tables are listed by 0002's owner.
+tables = ["issues", "labels", "issues_labels", "milestones", "repository_milestones_sequences", "assignments", "issue_comments", "issue_comment_edits", "issue_reactions", "issue_comment_reactions", "issue_events", "issue_event_details", "sub_issues", "sub_issue_lists", "pinned_issues"]
