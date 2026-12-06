@@ -1,0 +1,123 @@
+# Remaining work toward a deployable GitVault
+
+Status: Active. Written on 2026-12-06 against `main` at `5727172`.
+Related:
+- Coverage views: [`docs/parity/roadmap.md`](../parity/roadmap.md), [`docs/parity/persistence.md`](../parity/persistence.md), [`docs/parity/rest/`](../parity/rest/).
+- Unserved routes: [`tools/legacy-routes/unserved.tsv`](../../tools/legacy-routes/unserved.tsv).
+- Other roadmap items: [`clickhouse-analytics.md`](clickhouse-analytics.md), [`feature-opportunities.md`](feature-opportunities.md).
+
+## Where we are
+
+- **Backend.** One assembled application (`crates/api/gitvault-app`) serves every mounted endpoint crate over one shared state.
+  - Writes go through `UpdateRefService`.
+  - Authorization is the user's ability intersected with the credential grant, with account scopes.
+  - Every response carries security headers.
+  - Route parity: about 530 of about 2,240 distinct legacy routes are served. `unserved.tsv` may only shrink.
+- **Frontend.** Every page of the legacy app has a port on the latest Primer. Pages whose endpoints are not served show a calm "not available yet" state.
+- **Development server.** In-memory stores, a development seed, optional writes (`GITVAULT_ALLOW_EPHEMERAL_WRITES`), and the `web/dev_server.py` proxy.
+- **Testing.** Workspace unit and integration tests, route parity in both directions, smoke probes per mounted crate, and a seeded fuzzing harness (`docs/testing/fuzzing.md`). Live browser tests are in progress (`web/e2e/`).
+
+## Priorities
+
+Each item lists what "done" means. The order is the recommended order of work; items 1 to 4 are what a first real deployment needs.
+
+### 1. MySQL persistence
+
+All server state is in memory and lost on restart. MySQL adapters exist for repositories, accounts, abilities, tokens, apps, protections, rulesets, issues, timeline, pulls, checks, webhooks and the outbox, but `gitvault-server` uses none of them and refuses `GITVAULT_MYSQL_URL`. Every MySQL integration test is ignored and has never run.
+
+- Done when:
+  - `gitvault-server` runs on MySQL 8 with `GITVAULT_MYSQL_URL` (or `_FILE`);
+  - schemas are applied by a migration command;
+  - every existing adapter is wired in place of its in-memory store;
+  - the ignored integration suites pass against a real MySQL 8.4;
+  - a restart keeps all data.
+- Then: adapters and schemas for the domains that are still in memory only. Order: releases, gists, repo admin (stars, topics, deploy keys, invitations, transfers), commit and review comments, discussions, projects, packages, deployments and environments, Actions metadata, pages, security, billing.
+
+### 2. Git over HTTP, SSH and LFS
+
+The Rust server cannot be cloned from or pushed to.
+- `gitvault-git-http` exists but is not mounted. It must stream request and response bodies with size limits, timeouts and a concurrency limit before it is exposed.
+- There is no SSH git server.
+- LFS needs its own host route.
+
+- Done when `git clone`, `fetch` and `push`, over HTTP with a token and over SSH with a registered key, work against the dev server. Pushes must go through `UpdateRefService`, so protections and rulesets apply. LFS upload and download must work.
+
+### 3. Web sign-in and sessions
+
+The frontend signs in with a token. There is no password login, session, 2FA, device verification, OAuth web authorization flow or SAML/OIDC login.
+
+- Done when users sign in with a password and 2FA, OAuth apps can complete the web flow, and SAML/OIDC login works for organizations and enterprises.
+- Requirements:
+  - server-side session state with an absolute lifetime;
+  - sessions, tokens, SSH keys and passkeys revoked on password reset;
+  - uniform error responses (no account enumeration);
+  - attempt limits on every factor, for every authentication backend;
+  - an assertion replay cache for SAML;
+  - sudo mode that grants only on a positive verification.
+
+### 4. Delivery workers and secret storage
+
+- **Webhooks:** deliveries are recorded but not sent. Send them through the existing SSRF-checked client, with retries and the delivery log. Redelivery must check that the delivery belongs to the hook.
+- **Email:** no email is sent. Add an SMTP sender that requires TLS by default, for notifications, verification and password reset.
+- **Workers:** run the outbox relay as a separate worker (`gitvault-worker`), not only in process.
+- **Stored secrets:** only a plaintext codec exists. Encrypt webhook secrets, Actions secrets, TOTP seeds, recovery codes, SSO keys and third-party tokens with per-column keys and key rotation. Fail at startup when a required secret is missing.
+
+### 5. REST waves
+
+Unserved routes by area, from `unserved.tsv`:
+
+| Area | Routes | Notes |
+|---|---|---|
+| Actions (repository, organization, enterprise) | ~350 | repository endpoints are being mounted now; org and enterprise follow |
+| Enterprise and site administration (`enterprises/*`, `enterprise/*`, `admin/*`, staff) | ~340 | |
+| Internal service APIs | ~150 | port only those the Rust services need; each needs caller authentication that signs method, path and body |
+| Organization administration (settings, custom roles, custom properties, teams, org hooks) | ~90 | |
+| Security products (code scanning, secret scanning, Dependabot, advisories, dismissal requests) | ~85 | `gitvault-api-security` needs a legacy-exact credential mapping first |
+| Environments | 24 | new domain crate |
+| Pages, repository hooks, source imports | ~40 | |
+| Copilot, Codespaces, agents | ~130 | out of scope |
+
+Each wave ends with parity tests, smoke probes and a smaller `unserved.tsv`.
+
+### 6. Engines behind ports
+
+These APIs can be served today, but the work behind them is faked:
+- Actions runners and job execution;
+- Pages builds and deployments;
+- code scanning analyses;
+- package storage.
+
+Each needs a real adapter or an integration with an external service.
+
+### 7. Separate hosts
+
+User content must not share the main origin. That rules out raw files, SVG and HTML, attachments, Pages and notebooks.
+- Add the **uploads**, **codeload** (archives), **raw** and **user-content** hosts.
+- Serve user content with `nosniff`, a sandboxing CSP, and attachment disposition for active types.
+- Never derive `Content-Type` from the request.
+
+### 8. GraphQL
+
+Not started. It denies by default like legacy, and enforces visibility on every node-id lookup.
+
+### 9. Frontend gaps
+
+- Pull requests: inline review threads on a real server (needs the review comment routes), suggested changes, the Checks tab, auto-merge and merge queue, forks in new pull requests.
+- Issues: reactions, file uploads (needs the uploads host), issue templates.
+- Settings: Environments (needs item 5), Email notifications (the page calls `notifications/email`, which no backend serves; it needs an endpoint or a different page).
+- Not ported at all: the enterprise and site administration UI.
+- Quality:
+  - an accessibility pass against WCAG 2.2 AA (keyboard focus, target sizes, contrast in light and dark, accessible names);
+  - an independent review of the browser-side sealed-box code in `web/src/legacy/encryption/`.
+
+### 10. Operations
+
+- **Packaging:** container image and single-binary build.
+- **Configuration and secrets:** documented in fundamental 11.
+- **Observability:** structured logs, metrics, traces (fundamental 09).
+- **Data:** backups and restore, and the migration and upgrade procedure.
+- **Search:** the search index is in memory and needs a persistent backend.
+
+## Tracking
+
+Update this page when an item starts or finishes. Link the commits or pull requests in the item. Keep `unserved.tsv` and the parity documents as the source of truth for route coverage.
