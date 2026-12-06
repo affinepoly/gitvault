@@ -1,0 +1,17 @@
+[package]
+name = "gitvault-store-mysql-webhooks"
+description = "MySQL adapters for the webhooks ports (HookStore, DeliveryLog, ProcessedEvents) and the core outbox ProcessedLog and DeadLetters."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-webhooks = { path = "../../domain/gitvault-webhooks" }
+gitvault-store-mysql = { path = "../gitvault-store-mysql" }
+serde_json = "1"
+sqlx = { version = "0.9", default-features = false, features = ["mysql", "runtime-tokio"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

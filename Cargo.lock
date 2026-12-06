@@ -555,6 +555,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-store-mysql-checks"
+version = "0.1.0"
+dependencies = [
+ "gitvault-checks",
+ "gitvault-core",
+ "gitvault-store-mysql",
+ "sqlx",
+ "tokio",
+]
+
+[[package]]
+name = "gitvault-store-mysql-notify"
+version = "0.1.0"
+dependencies = [
+ "gitvault-core",
+ "gitvault-notify",
+ "gitvault-store-mysql",
+ "sqlx",
+ "tokio",
+]
+
+[[package]]
 name = "gitvault-store-mysql-pulls"
 version = "0.1.0"
 dependencies = [
@@ -565,6 +587,18 @@ dependencies = [
  "sqlx",
  "tokio",
  "zstd",
+]
+
+[[package]]
+name = "gitvault-store-mysql-webhooks"
+version = "0.1.0"
+dependencies = [
+ "gitvault-core",
+ "gitvault-store-mysql",
+ "gitvault-webhooks",
+ "serde_json",
+ "sqlx",
+ "tokio",
 ]
 
 [[package]]

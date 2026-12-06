@@ -22,11 +22,12 @@ pub enum TargetKind {
 }
 
 impl TargetKind {
-    /// Legacy `installation_target_type` string.
+    /// Legacy `installation_target_type` string. Organizations are STI on
+    /// `users`, so they store the base class "User" (hook.rb:109-115).
     pub fn legacy_type(self) -> &'static str {
         match self {
             Self::Repository => "Repository",
-            Self::Organization => "Organization",
+            Self::Organization => "User",
             Self::Integration => "Integration",
             Self::Business => "Business",
             Self::User => "User",

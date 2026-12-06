@@ -1,0 +1,10 @@
+# Fundamental 03: one schema domain, one keyspace, one owner.
+# Directory is `webhooks`; the legacy schema domain / keyspace is `hooks`
+# (db/schema-domains.yml:262-265), so `keyspace` keeps the legacy name.
+owner = "webhooks"
+keyspace = "hooks"
+sharding_key = "none"   # legacy keyspace is unsharded (db/topology, db/vschema)
+source = "db/structure.sql"
+# The first three are legacy tables (verbatim DDL); the last three are new,
+# designed for the rewrite (see 0001_baseline.sql).
+tables = ["hooks", "hook_config_attributes", "hook_event_subscriptions", "hook_deliveries", "processed_events", "outbox_dead_letters"]
