@@ -49,3 +49,24 @@
 .main {
   min-width: 0;
 }
+
+/*
+ * `gap-*` utilities used by the legacy settings markup (`gap-2`, `gap-3`, `gap-md-2`, ...). They
+ * come from GitHub's utility CSS, not @primer/css 22, and there is no global definition in this
+ * app yet, so they are provided here for the settings pages (scale: 4, 8, 16, 24, 32, 40px).
+ */
+.layout :global(.gap-0) { gap: 0; }
+.layout :global(.gap-1) { gap: var(--base-size-4); }
+.layout :global(.gap-2) { gap: var(--base-size-8); }
+.layout :global(.gap-3) { gap: var(--base-size-16); }
+.layout :global(.gap-4) { gap: var(--base-size-24); }
+.layout :global(.gap-5) { gap: var(--base-size-32); }
+.layout :global(.gap-6) { gap: var(--base-size-40); }
+
+@media (--viewportRange-md) {
+  .layout :global(.gap-md-0) { gap: 0; }
+  .layout :global(.gap-md-1) { gap: var(--base-size-4); }
+  .layout :global(.gap-md-2) { gap: var(--base-size-8); }
+  .layout :global(.gap-md-3) { gap: var(--base-size-16); }
+  .layout :global(.gap-md-4) { gap: var(--base-size-24); }
+}

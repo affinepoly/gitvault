@@ -1,0 +1,77 @@
+/*
+ * General settings details not covered by components.module.css, rebuilt with tokens:
+ * `.form-control.short` (250px), the default branch "Box" chip (`short form-control Box` with a
+ * `.commit-ref f6` inside), `hx_status-indicator`, the repository delete warning bullets
+ * (condensed Primer::Beta::TimelineItem with a dot-fill badge) and the danger-coloured star /
+ * watcher counts (`btn color-fg-danger cursor-default`).
+ */
+.short {
+  width: 250px;
+  max-width: 100%;
+}
+
+.renameButton {
+  align-self: flex-end;
+}
+
+.branchBox {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 250px;
+  max-width: 100%;
+  min-height: var(--control-medium-size, 32px);
+  padding: 0 var(--base-size-12);
+  background-color: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.branchName {
+  display: block;
+  max-width: 100%;
+  overflow-x: hidden;
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-accent);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background-color: var(--bgColor-accent-muted);
+  padding: 2px 6px;
+  border-radius: var(--borderRadius-medium);
+}
+
+.statusIndicator {
+  display: inline-flex;
+  align-items: center;
+  margin-left: var(--base-size-4);
+  vertical-align: text-bottom;
+}
+
+.bullet {
+  display: flex;
+  gap: var(--base-size-8);
+  align-items: flex-start;
+  padding: var(--base-size-4) 0;
+}
+
+.dangerCount {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px var(--base-size-16);
+  font-size: var(--text-body-size-medium);
+  font-weight: var(--base-text-weight-medium);
+  color: var(--fgColor-danger);
+  cursor: default;
+  background-color: var(--button-default-bgColor-rest);
+  border: var(--borderWidth-thin) solid var(--button-default-borderColor-rest);
+  border-radius: var(--borderRadius-medium);
+}
+
+.dialogFooter {
+  width: 100%;
+}
+
+.twoColumns {
+  column-count: 2;
+}

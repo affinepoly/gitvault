@@ -49,7 +49,7 @@ export interface SettingsNavGroup {
 export function settingsNav(loc: RepoLoc, repo: Repo): SettingsNavGroup[] {
   const inOrg = repo.owner.type === 'Organization';
   return [
-    { items: [{ id: 'general', label: 'General', icon: GearIcon, href: p.general(loc) }] },
+    { items: [{ id: 'general', label: 'General', icon: GearIcon, href: p.general(loc), match: ['transfer'] }] },
     {
       title: 'Access',
       items: [{ id: 'access', label: inOrg ? 'Collaborators and teams' : 'Collaborators', icon: PeopleIcon, href: p.access(loc) }],
