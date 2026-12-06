@@ -102,20 +102,18 @@ pub struct UserRowThenOrg<'a, U, O> {
 }
 
 impl<U: UserStore + Sync, O: OrgStore + Sync> OrgAccountCreator for UserRowThenOrg<'_, U, O> {
-    fn create_org_account<'a>(
+    async fn create_org_account<'a>(
         &'a self,
         login: &'a str,
         owner: UserId,
-    ) -> impl Future<Output = Result<u64, SetupError>> + Send + 'a {
-        async move {
-            let row = self
-                .users
-                .create_user(&NewUser { login: login.into(), account_type: AccountType::Organization, enterprise_managed: false })
-                .await?;
-            let org = Organization::new(OrgId(row.id.0), login, gitvault_orgs::UserId(owner.0));
-            self.orgs.create_org(&org).await?;
-            Ok(row.id.0)
-        }
+    ) -> Result<u64, SetupError> {
+        let row = self
+            .users
+            .create_user(&NewUser { login: login.into(), account_type: AccountType::Organization, enterprise_managed: false })
+            .await?;
+        let org = Organization::new(OrgId(row.id.0), login, gitvault_orgs::UserId(owner.0));
+        self.orgs.create_org(&org).await?;
+        Ok(row.id.0)
     }
 }
 

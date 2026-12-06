@@ -62,66 +62,60 @@ fn se(table: &'static str) -> impl Fn(sqlx::Error) -> StorageError {
 }
 
 impl MigrationStore for MysqlMigrations {
-    fn applied<'a>(&'a self, keyspace: &'a str) -> impl Future<Output = Result<Vec<AppliedMigration>, StorageError>> + Send + 'a {
-        async move {
-            let pool = self.pool(keyspace);
-            sqlx::raw_sql(TRACKING_DDL).execute(pool).await.map_err(se("gitvault_schema_migrations"))?;
-            let rows = sqlx::query("SELECT domain, filename, checksum FROM gitvault_schema_migrations ORDER BY domain, filename")
-                .fetch_all(pool)
-                .await
-                .map_err(se("gitvault_schema_migrations"))?;
-            rows.iter()
-                .map(|r| {
-                    Ok(AppliedMigration {
-                        domain: r.try_get("domain")?,
-                        file: r.try_get("filename")?,
-                        checksum: r.try_get("checksum")?,
-                    })
+    async fn applied<'a>(&'a self, keyspace: &'a str) -> Result<Vec<AppliedMigration>, StorageError> {
+        let pool = self.pool(keyspace);
+        sqlx::raw_sql(TRACKING_DDL).execute(pool).await.map_err(se("gitvault_schema_migrations"))?;
+        let rows = sqlx::query("SELECT domain, filename, checksum FROM gitvault_schema_migrations ORDER BY domain, filename")
+            .fetch_all(pool)
+            .await
+            .map_err(se("gitvault_schema_migrations"))?;
+        rows.iter()
+            .map(|r| {
+                Ok(AppliedMigration {
+                    domain: r.try_get("domain")?,
+                    file: r.try_get("filename")?,
+                    checksum: r.try_get("checksum")?,
                 })
-                .collect::<Result<_, sqlx::Error>>()
-                .map_err(|e| map_error(&e, "gitvault_schema_migrations"))
-        }
+            })
+            .collect::<Result<_, sqlx::Error>>()
+            .map_err(|e| map_error(&e, "gitvault_schema_migrations"))
     }
 
     /// MySQL DDL is not transactional: a file that fails half way leaves the
     /// statements before the failure applied and the file unrecorded.
-    fn apply<'a>(&'a self, keyspace: &'a str, m: &'a Migration) -> impl Future<Output = Result<(), StorageError>> + Send + 'a {
-        async move {
-            let pool = self.pool(keyspace);
-            sqlx::raw_sql(sqlx::AssertSqlSafe(m.sql.clone()))
-                .execute(pool)
-                .await
-                .map_err(|e| StorageError::Other(format!("{}/{}: {}", m.domain, m.file, map_error(&e, "migration").to_string_lossy())))?;
-            sqlx::query("INSERT INTO gitvault_schema_migrations (domain, filename, checksum, applied_at) VALUES (?, ?, ?, UTC_TIMESTAMP(6))")
-                .bind(&m.domain)
-                .bind(&m.file)
-                .bind(&m.checksum)
-                .execute(pool)
-                .await
-                .map_err(se("gitvault_schema_migrations"))?;
-            Ok(())
-        }
+    async fn apply<'a>(&'a self, keyspace: &'a str, m: &'a Migration) -> Result<(), StorageError> {
+        let pool = self.pool(keyspace);
+        sqlx::raw_sql(sqlx::AssertSqlSafe(m.sql.clone()))
+            .execute(pool)
+            .await
+            .map_err(|e| StorageError::Other(format!("{}/{}: {}", m.domain, m.file, map_error(&e, "migration").to_string_lossy())))?;
+        sqlx::query("INSERT INTO gitvault_schema_migrations (domain, filename, checksum, applied_at) VALUES (?, ?, ?, UTC_TIMESTAMP(6))")
+            .bind(&m.domain)
+            .bind(&m.file)
+            .bind(&m.checksum)
+            .execute(pool)
+            .await
+            .map_err(se("gitvault_schema_migrations"))?;
+        Ok(())
     }
 
-    fn drop_all<'a>(&'a self, keyspace: &'a str) -> impl Future<Output = Result<(), StorageError>> + Send + 'a {
-        async move {
-            let pool = self.pool(keyspace);
-            let mut conn = pool.acquire().await.map_err(se("information_schema"))?;
-            let tables: Vec<String> = sqlx::query_scalar(
-                "SELECT CAST(table_name AS CHAR) FROM information_schema.tables \
-                 WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'",
-            )
-            .fetch_all(&mut *conn)
-            .await
-            .map_err(se("information_schema"))?;
-            sqlx::raw_sql("SET FOREIGN_KEY_CHECKS = 0").execute(&mut *conn).await.map_err(se("information_schema"))?;
-            for t in tables {
-                let sql = format!("DROP TABLE `{}`", t.replace('`', "``"));
-                sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(&mut *conn).await.map_err(se("information_schema"))?;
-            }
-            sqlx::raw_sql("SET FOREIGN_KEY_CHECKS = 1").execute(&mut *conn).await.map_err(se("information_schema"))?;
-            Ok(())
+    async fn drop_all<'a>(&'a self, keyspace: &'a str) -> Result<(), StorageError> {
+        let pool = self.pool(keyspace);
+        let mut conn = pool.acquire().await.map_err(se("information_schema"))?;
+        let tables: Vec<String> = sqlx::query_scalar(
+            "SELECT CAST(table_name AS CHAR) FROM information_schema.tables \
+             WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'",
+        )
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(se("information_schema"))?;
+        sqlx::raw_sql("SET FOREIGN_KEY_CHECKS = 0").execute(&mut *conn).await.map_err(se("information_schema"))?;
+        for t in tables {
+            let sql = format!("DROP TABLE `{}`", t.replace('`', "``"));
+            sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(&mut *conn).await.map_err(se("information_schema"))?;
         }
+        sqlx::raw_sql("SET FOREIGN_KEY_CHECKS = 1").execute(&mut *conn).await.map_err(se("information_schema"))?;
+        Ok(())
     }
 }
 
@@ -145,112 +139,98 @@ pub struct MysqlRoleStore {
 }
 
 impl RoleStore for MysqlRoleStore {
-    fn preset_roles(&self) -> impl Future<Output = Result<Vec<PresetRole>, StorageError>> + Send + '_ {
-        async move {
-            let rows = sqlx::query(
-                "SELECT id, name, base_role_id, target_type FROM roles \
-                 WHERE owner_id IS NULL AND owner_type IS NULL ORDER BY id",
-            )
-            .fetch_all(&self.pool)
-            .await
-            .map_err(se("roles"))?;
-            let mut roles = Vec::with_capacity(rows.len());
-            for r in &rows {
-                let name: Vec<u8> = r.try_get("name").map_err(se("roles"))?;
-                roles.push(PresetRole {
-                    id: r.try_get("id").map_err(se("roles"))?,
-                    name: String::from_utf8(name).map_err(|_| StorageError::Other("roles.name is not UTF-8".into()))?,
-                    base_role_id: r.try_get("base_role_id").map_err(se("roles"))?,
-                    target_type: r.try_get("target_type").map_err(se("roles"))?,
-                    permissions: vec![],
-                });
-            }
-            for role in &mut roles {
-                role.permissions = sqlx::query_scalar("SELECT action FROM role_permissions WHERE role_id = ? ORDER BY id")
-                    .bind(role.id)
-                    .fetch_all(&self.pool)
-                    .await
-                    .map_err(se("role_permissions"))?;
-            }
-            Ok(roles)
+    async fn preset_roles(&self) -> Result<Vec<PresetRole>, StorageError> {
+        let rows = sqlx::query(
+            "SELECT id, name, base_role_id, target_type FROM roles \
+             WHERE owner_id IS NULL AND owner_type IS NULL ORDER BY id",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(se("roles"))?;
+        let mut roles = Vec::with_capacity(rows.len());
+        for r in &rows {
+            let name: Vec<u8> = r.try_get("name").map_err(se("roles"))?;
+            roles.push(PresetRole {
+                id: r.try_get("id").map_err(se("roles"))?,
+                name: String::from_utf8(name).map_err(|_| StorageError::Other("roles.name is not UTF-8".into()))?,
+                base_role_id: r.try_get("base_role_id").map_err(se("roles"))?,
+                target_type: r.try_get("target_type").map_err(se("roles"))?,
+                permissions: vec![],
+            });
         }
+        for role in &mut roles {
+            role.permissions = sqlx::query_scalar("SELECT action FROM role_permissions WHERE role_id = ? ORDER BY id")
+                .bind(role.id)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(se("role_permissions"))?;
+        }
+        Ok(roles)
     }
 
-    fn create_role<'a>(&'a self, name: &'a str) -> impl Future<Output = Result<u64, StorageError>> + Send + 'a {
-        async move {
-            let r = sqlx::query("INSERT INTO roles (name, created_at, updated_at) VALUES (?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))")
-                .bind(name.as_bytes())
-                .execute(&self.pool)
-                .await
-                .map_err(se("roles"))?;
-            Ok(r.last_insert_id())
-        }
+    async fn create_role<'a>(&'a self, name: &'a str) -> Result<u64, StorageError> {
+        let r = sqlx::query("INSERT INTO roles (name, created_at, updated_at) VALUES (?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))")
+            .bind(name.as_bytes())
+            .execute(&self.pool)
+            .await
+            .map_err(se("roles"))?;
+        Ok(r.last_insert_id())
     }
 
     /// `has_many :user_roles, :permissions, dependent: :destroy` (role.rb:169-170).
-    fn delete_role(&self, id: u64) -> impl Future<Output = Result<(), StorageError>> + Send + '_ {
-        async move {
-            let mut tx = self.pool.begin().await.map_err(se("roles"))?;
-            for sql in [
-                "DELETE FROM user_roles WHERE role_id = ?",
-                "DELETE FROM role_permissions WHERE role_id = ?",
-                "DELETE FROM roles WHERE id = ? AND owner_id IS NULL AND owner_type IS NULL",
-            ] {
-                sqlx::query(sql).bind(id).execute(&mut *tx).await.map_err(se("roles"))?;
-            }
-            tx.commit().await.map_err(se("roles"))
+    async fn delete_role(&self, id: u64) -> Result<(), StorageError> {
+        let mut tx = self.pool.begin().await.map_err(se("roles"))?;
+        for sql in [
+            "DELETE FROM user_roles WHERE role_id = ?",
+            "DELETE FROM role_permissions WHERE role_id = ?",
+            "DELETE FROM roles WHERE id = ? AND owner_id IS NULL AND owner_type IS NULL",
+        ] {
+            sqlx::query(sql).bind(id).execute(&mut *tx).await.map_err(se("roles"))?;
         }
+        tx.commit().await.map_err(se("roles"))
     }
 
-    fn set_base_role(&self, id: u64, base: Option<u64>) -> impl Future<Output = Result<(), StorageError>> + Send + '_ {
-        async move {
-            sqlx::query("UPDATE roles SET base_role_id = ?, updated_at = UTC_TIMESTAMP(6) WHERE id = ?")
-                .bind(base)
-                .bind(id)
-                .execute(&self.pool)
-                .await
-                .map_err(se("roles"))?;
-            Ok(())
-        }
+    async fn set_base_role(&self, id: u64, base: Option<u64>) -> Result<(), StorageError> {
+        sqlx::query("UPDATE roles SET base_role_id = ?, updated_at = UTC_TIMESTAMP(6) WHERE id = ?")
+            .bind(base)
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(se("roles"))?;
+        Ok(())
     }
 
-    fn set_target_type<'a>(&'a self, id: u64, t: &'a str) -> impl Future<Output = Result<(), StorageError>> + Send + 'a {
-        async move {
-            sqlx::query("UPDATE roles SET target_type = ?, updated_at = UTC_TIMESTAMP(6) WHERE id = ?")
-                .bind(t)
-                .bind(id)
-                .execute(&self.pool)
-                .await
-                .map_err(se("roles"))?;
-            Ok(())
-        }
+    async fn set_target_type<'a>(&'a self, id: u64, t: &'a str) -> Result<(), StorageError> {
+        sqlx::query("UPDATE roles SET target_type = ?, updated_at = UTC_TIMESTAMP(6) WHERE id = ?")
+            .bind(t)
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(se("roles"))?;
+        Ok(())
     }
 
-    fn add_permission<'a>(&'a self, id: u64, action: &'a str) -> impl Future<Output = Result<(), StorageError>> + Send + 'a {
-        async move {
-            sqlx::query(
-                "INSERT INTO role_permissions (role_id, action, created_at, updated_at) \
-                 VALUES (?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))",
-            )
+    async fn add_permission<'a>(&'a self, id: u64, action: &'a str) -> Result<(), StorageError> {
+        sqlx::query(
+            "INSERT INTO role_permissions (role_id, action, created_at, updated_at) \
+             VALUES (?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))",
+        )
+        .bind(id)
+        .bind(action)
+        .execute(&self.pool)
+        .await
+        .map_err(se("role_permissions"))?;
+        Ok(())
+    }
+
+    async fn remove_permission<'a>(&'a self, id: u64, action: &'a str) -> Result<(), StorageError> {
+        sqlx::query("DELETE FROM role_permissions WHERE role_id = ? AND action = ?")
             .bind(id)
             .bind(action)
             .execute(&self.pool)
             .await
             .map_err(se("role_permissions"))?;
-            Ok(())
-        }
-    }
-
-    fn remove_permission<'a>(&'a self, id: u64, action: &'a str) -> impl Future<Output = Result<(), StorageError>> + Send + 'a {
-        async move {
-            sqlx::query("DELETE FROM role_permissions WHERE role_id = ? AND action = ?")
-                .bind(id)
-                .bind(action)
-                .execute(&self.pool)
-                .await
-                .map_err(se("role_permissions"))?;
-            Ok(())
-        }
+        Ok(())
     }
 }
 
@@ -261,51 +241,47 @@ pub struct MysqlOauthAppStore {
 }
 
 impl OauthAppStore for MysqlOauthAppStore {
-    fn find_by_key<'a>(&'a self, key: &'a str) -> impl Future<Output = Result<Option<OauthApp>, StorageError>> + Send + 'a {
-        async move {
-            let row = sqlx::query(
-                "SELECT id, name, user_id, url, callback_url, `key`, domain, device_flow_enabled \
-                 FROM oauth_applications WHERE `key` = ?",
-            )
-            .bind(key)
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(se("oauth_applications"))?;
-            let Some(r) = row else { return Ok(None) };
-            let get = |e: sqlx::Error| map_error(&e, "oauth_applications");
-            Ok(Some(OauthApp {
-                id: r.try_get("id").map_err(get)?,
-                app: NewOauthApp {
-                    name: r.try_get::<Option<String>, _>("name").map_err(get)?.unwrap_or_default(),
-                    owner_id: r.try_get::<Option<u64>, _>("user_id").map_err(get)?.unwrap_or_default(),
-                    url: r.try_get::<Option<String>, _>("url").map_err(get)?.unwrap_or_default(),
-                    callback_url: r.try_get::<Option<String>, _>("callback_url").map_err(get)?.unwrap_or_default(),
-                    key: r.try_get::<Option<String>, _>("key").map_err(get)?.unwrap_or_default(),
-                    domain: r.try_get("domain").map_err(get)?,
-                    device_flow_enabled: r.try_get("device_flow_enabled").map_err(get)?,
-                },
-            }))
-        }
+    async fn find_by_key<'a>(&'a self, key: &'a str) -> Result<Option<OauthApp>, StorageError> {
+        let row = sqlx::query(
+            "SELECT id, name, user_id, url, callback_url, `key`, domain, device_flow_enabled \
+             FROM oauth_applications WHERE `key` = ?",
+        )
+        .bind(key)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(se("oauth_applications"))?;
+        let Some(r) = row else { return Ok(None) };
+        let get = |e: sqlx::Error| map_error(&e, "oauth_applications");
+        Ok(Some(OauthApp {
+            id: r.try_get("id").map_err(get)?,
+            app: NewOauthApp {
+                name: r.try_get::<Option<String>, _>("name").map_err(get)?.unwrap_or_default(),
+                owner_id: r.try_get::<Option<u64>, _>("user_id").map_err(get)?.unwrap_or_default(),
+                url: r.try_get::<Option<String>, _>("url").map_err(get)?.unwrap_or_default(),
+                callback_url: r.try_get::<Option<String>, _>("callback_url").map_err(get)?.unwrap_or_default(),
+                key: r.try_get::<Option<String>, _>("key").map_err(get)?.unwrap_or_default(),
+                domain: r.try_get("domain").map_err(get)?,
+                device_flow_enabled: r.try_get("device_flow_enabled").map_err(get)?,
+            },
+        }))
     }
 
-    fn create<'a>(&'a self, app: &'a NewOauthApp) -> impl Future<Output = Result<u64, StorageError>> + Send + 'a {
-        async move {
-            let r = sqlx::query(
-                "INSERT INTO oauth_applications (name, url, callback_url, `key`, user_id, domain, device_flow_enabled, \
-                 created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())",
-            )
-            .bind(&app.name)
-            .bind(&app.url)
-            .bind(&app.callback_url)
-            .bind(&app.key)
-            .bind(app.owner_id)
-            .bind(&app.domain)
-            .bind(app.device_flow_enabled)
-            .execute(&self.pool)
-            .await
-            .map_err(se("oauth_applications"))?;
-            Ok(r.last_insert_id())
-        }
+    async fn create<'a>(&'a self, app: &'a NewOauthApp) -> Result<u64, StorageError> {
+        let r = sqlx::query(
+            "INSERT INTO oauth_applications (name, url, callback_url, `key`, user_id, domain, device_flow_enabled, \
+             created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())",
+        )
+        .bind(&app.name)
+        .bind(&app.url)
+        .bind(&app.callback_url)
+        .bind(&app.key)
+        .bind(app.owner_id)
+        .bind(&app.domain)
+        .bind(app.device_flow_enabled)
+        .execute(&self.pool)
+        .await
+        .map_err(se("oauth_applications"))?;
+        Ok(r.last_insert_id())
     }
 
     fn add_client_secret<'a>(&'a self, _app_id: u64, _secret: &'a ClientSecretHash) -> impl Future<Output = Result<(), StorageError>> + Send + 'a {
@@ -324,30 +300,28 @@ pub struct MysqlOrgAccountCreator<'a> {
 }
 
 impl OrgAccountCreator for MysqlOrgAccountCreator<'_> {
-    fn create_org_account<'a>(&'a self, login: &'a str, owner: UserId) -> impl Future<Output = Result<u64, SetupError>> + Send + 'a {
-        async move {
-            for _ in 0..3 {
-                let next: u64 = sqlx::query_scalar("SELECT CAST(COALESCE(MAX(id), 0) + 1 AS UNSIGNED) FROM users")
-                    .fetch_one(&self.users_pool)
-                    .await
-                    .map_err(se("users"))?;
-                let org = Organization::new(OrgId(next), login, gitvault_orgs::UserId(owner.0));
-                match self.orgs.create_org(&org).await {
-                    Ok(()) => return Ok(next),
-                    Err(gitvault_orgs::OrgError::Storage(StorageError::Conflict { .. })) => {
-                        let taken: Option<u64> = sqlx::query_scalar("SELECT id FROM users WHERE login = ?")
-                            .bind(login)
-                            .fetch_optional(&self.users_pool)
-                            .await
-                            .map_err(se("users"))?;
-                        if taken.is_some() {
-                            return Err(SetupError::Conflict(format!("login {login} is taken")));
-                        }
+    async fn create_org_account<'a>(&'a self, login: &'a str, owner: UserId) -> Result<u64, SetupError> {
+        for _ in 0..3 {
+            let next: u64 = sqlx::query_scalar("SELECT CAST(COALESCE(MAX(id), 0) + 1 AS UNSIGNED) FROM users")
+                .fetch_one(&self.users_pool)
+                .await
+                .map_err(se("users"))?;
+            let org = Organization::new(OrgId(next), login, gitvault_orgs::UserId(owner.0));
+            match self.orgs.create_org(&org).await {
+                Ok(()) => return Ok(next),
+                Err(gitvault_orgs::OrgError::Storage(StorageError::Conflict { .. })) => {
+                    let taken: Option<u64> = sqlx::query_scalar("SELECT id FROM users WHERE login = ?")
+                        .bind(login)
+                        .fetch_optional(&self.users_pool)
+                        .await
+                        .map_err(se("users"))?;
+                    if taken.is_some() {
+                        return Err(SetupError::Conflict(format!("login {login} is taken")));
                     }
-                    Err(e) => return Err(e.into()),
                 }
+                Err(e) => return Err(e.into()),
             }
-            Err(SetupError::Conflict(format!("could not allocate an id for {login}")))
         }
+        Err(SetupError::Conflict(format!("could not allocate an id for {login}")))
     }
 }
