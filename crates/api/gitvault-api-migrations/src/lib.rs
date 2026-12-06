@@ -21,6 +21,9 @@ mod handlers;
 pub mod json;
 pub mod memory;
 
+/// The domain crate, for embedders that name its store types.
+pub use gitvault_migrations;
+
 use std::future::Future;
 use std::sync::Arc;
 
@@ -102,21 +105,26 @@ pub trait MigrationsBackend: Send + Sync + 'static {
 
 /// The routes. Legacy operation ids in comments.
 pub fn routes<B: MigrationsBackend>() -> Router<Arc<B>> {
+    export_routes::<B>().merge(source_import_routes::<B>())
+}
+
+/// The migration (export) routes alone, without the source import routes.
+pub fn export_routes<B: MigrationsBackend>() -> Router<Arc<B>> {
     use handlers::*;
     Router::new()
         // migrations/start-for-org, migrations/list-for-org
-        .route("/organizations/{org_id}/migrations", get(org_list::<B>).post(org_start::<B>))
+        .route("/organizations/{organization_id}/migrations", get(org_list::<B>).post(org_start::<B>))
         // migrations/get-status-for-org
-        .route("/organizations/{org_id}/migrations/{migration_id}", get(org_get::<B>))
+        .route("/organizations/{organization_id}/migrations/{migration_id}", get(org_get::<B>))
         // migrations/list-repos-for-org
-        .route("/organizations/{org_id}/migrations/{migration_id}/repositories", get(org_repos::<B>))
+        .route("/organizations/{organization_id}/migrations/{migration_id}/repositories", get(org_repos::<B>))
         // migrations/download-archive-for-org, internal PATCH, migrations/delete-archive-for-org
         .route(
-            "/organizations/{org_id}/migrations/{migration_id}/archive",
+            "/organizations/{organization_id}/migrations/{migration_id}/archive",
             get(org_archive::<B>).patch(org_archive_update::<B>).delete(org_archive_delete::<B>),
         )
         // migrations/unlock-repo-for-org
-        .route("/organizations/{org_id}/migrations/{migration_id}/repos/{repo}/lock", delete(org_unlock::<B>))
+        .route("/organizations/{organization_id}/migrations/{migration_id}/repos/{repo}/lock", delete(org_unlock::<B>))
         // migrations/start-for-authenticated-user, migrations/list-for-authenticated-user
         .route("/user/migrations", get(user_list::<B>).post(user_start::<B>))
         // migrations/get-status-for-authenticated-user
@@ -127,6 +135,12 @@ pub fn routes<B: MigrationsBackend>() -> Router<Arc<B>> {
         .route("/user/migrations/{migration_id}/archive", get(user_archive::<B>).delete(user_archive_delete::<B>))
         // migrations/unlock-repo-for-authenticated-user
         .route("/user/migrations/{migration_id}/repos/{repo}/lock", delete(user_unlock::<B>))
+}
+
+/// The deprecated source import routes (`porter.rb`) alone.
+pub fn source_import_routes<B: MigrationsBackend>() -> Router<Arc<B>> {
+    use handlers::*;
+    Router::new()
         // Deprecated source imports (porter.rb): start/update/cancel/status,
         // commit authors, map author, LFS preference, large files.
         .route(

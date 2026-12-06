@@ -133,6 +133,21 @@ async fn packages_refuse_tokens_without_visible_scopes() {
     assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.raw);
 }
 
+/// Migrations: exports are mounted (narrowing credentials are refused, as
+/// their scopes are not visible); source imports are not.
+#[tokio::test]
+async fn migrations_exports_only() {
+    let w = world();
+    let r = w.send("GET", "/user/migrations", None).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.raw);
+    assert_eq!(r.body["message"], gitvault_api_migrations::FORBIDDEN_MESSAGE);
+    let r = w.send_as("GET", "/user/migrations", None, None).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.raw);
+    let r = w.send("GET", "/repos/octo/hello/import", None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+    assert_eq!(r.body["message"], "Not Found");
+}
+
 /// Uploaded assets show in the release JSON; deleting the release deletes
 /// them (rows and blobs).
 #[tokio::test]

@@ -9,7 +9,6 @@
 //! looser. Nothing publishes packages yet (registries are not served).
 
 use std::future::{ready, Future};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use gitvault_api_packages::gitvault_packages::access::{CredentialAccess, OwnerRelation};
@@ -30,7 +29,6 @@ pub struct Stores {
     pub owners: CoreOwners,
     pub roles: MemRoles,
     pub settings: PackagesSettings,
-    tokens: AtomicU64,
 }
 
 impl Stores {
@@ -40,7 +38,6 @@ impl Stores {
             owners: CoreOwners(core.clone()),
             roles: MemRoles::default(),
             settings: PackagesSettings::hosted(core.config.web_base.clone()),
-            tokens: AtomicU64::new(0),
         }
     }
 }
@@ -145,8 +142,6 @@ impl PackagesBackend for Full {
         UnixTime(Full::now(self))
     }
     fn new_token(&self) -> String {
-        let n = self.repo.packages.tokens.fetch_add(1, Ordering::SeqCst) + 1;
-        let t = Full::now(self) as u64;
-        format!("{:08x}-0000-4000-8000-{:012x}", t & 0xffff_ffff, n)
+        super::new_uuid(self)
     }
 }

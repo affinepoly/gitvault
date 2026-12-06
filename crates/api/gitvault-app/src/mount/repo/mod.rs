@@ -22,6 +22,7 @@ use crate::state::{Core, Full};
 pub mod archives;
 pub mod checks;
 pub mod dependency_graph;
+pub mod migrations;
 pub mod packages;
 pub mod release_assets;
 pub mod repo_admin;
@@ -32,7 +33,6 @@ use gitvault_api_wikis as _;
 use gitvault_api_pages as _;
 use gitvault_api_actions as _;
 use gitvault_api_webhooks as _;
-use gitvault_api_migrations as _;
 use gitvault_lfs as _;
 
 pub struct Stores {
@@ -42,6 +42,7 @@ pub struct Stores {
     pub repo_admin: repo_admin::Stores,
     pub dependency_graph: dependency_graph::Stores,
     pub packages: packages::Stores,
+    pub migrations: migrations::Stores,
 }
 
 impl Stores {
@@ -53,6 +54,7 @@ impl Stores {
             repo_admin: repo_admin::Stores::new(core),
             dependency_graph: dependency_graph::Stores::new(core),
             packages: packages::Stores::new(core),
+            migrations: migrations::Stores::new(core),
         }
     }
 }
@@ -65,6 +67,8 @@ pub fn routes() -> Router<Arc<Full>> {
         .merge(repo_admin::routes())
         .merge(gitvault_api_dependency_graph::routes::<Full>())
         .merge(gitvault_api_packages::routes::<Full>())
+        // Exports only: the source import routes are held back.
+        .merge(gitvault_api_migrations::export_routes::<Full>())
 }
 
 /// Polls a future once. The in-memory stores answer without waiting; a
@@ -99,6 +103,30 @@ pub(crate) fn simple_repository_json(full: &Full, id: gitvault_core::ids::RepoId
     use gitvault_api::repos::ReposBackend;
     let row = repo_row(full, id)?;
     serde_json::to_string(&repository_hash(full.repos_config(), &row, HashOptions::default())).ok()
+}
+
+/// A random version-4 UUID (`SimpleUUID::UUID.new.to_guid`), from the
+/// standard library's randomly keyed hasher.
+pub(crate) fn new_uuid(full: &Full) -> String {
+    use std::hash::{BuildHasher, Hasher};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let word = |salt: u64| {
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u64(salt);
+        h.write_i64(full.now());
+        h.write_u64(COUNTER.fetch_add(1, Ordering::Relaxed));
+        h.finish()
+    };
+    let (a, b) = (word(1), word(2));
+    format!(
+        "{:08x}-{:04x}-4{:03x}-{:04x}-{:012x}",
+        a >> 32,
+        (a >> 16) & 0xffff,
+        a & 0x0fff,
+        ((b >> 48) & 0x3fff) | 0x8000,
+        b & 0xffff_ffff_ffff
+    )
 }
 
 /// Unix seconds.
