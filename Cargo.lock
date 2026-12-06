@@ -526,6 +526,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-api-audit"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "gitvault-api",
+ "gitvault-audit",
+ "gitvault-core",
+ "gitvault-orgs",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "gitvault-api-billing"
 version = "0.1.0"
 dependencies = [
@@ -802,6 +818,19 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tokio",
+]
+
+[[package]]
+name = "gitvault-audit"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "getrandom 0.4.3",
+ "gitvault-auth",
+ "gitvault-core",
+ "gitvault-search",
+ "serde_json",
  "tokio",
 ]
 
