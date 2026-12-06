@@ -10,12 +10,15 @@
  * is matched against titles on the loaded page (the REST list has no text
  * search).
  */
-import { MilestoneIcon, SearchIcon, TagIcon, XIcon } from '@primer/octicons-react';
+import { IssueOpenedIcon, MilestoneIcon, SearchIcon, TagIcon, XIcon } from '@primer/octicons-react';
 import { Button, Pagination, Spinner, TextInput } from '@primer/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { useApi } from '../../app/ApiContext';
+import { Blankslate } from '@primer/react/experimental';
+
+import { ApiError } from '../../api/client';
 import { ErrorBox } from '../../components/common';
 import {
   countIssues,
@@ -77,6 +80,24 @@ export function useFilterData(owner: string, repo: string): RepositoryFilterData
     };
   }, [api, owner, repo]);
   return data;
+}
+
+/**
+ * The list endpoint answers 404 (or 501) when this server does not serve it yet: the repository
+ * frame has already loaded, so the repository itself exists.
+ */
+export const isUnavailable = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 501);
+
+function Unavailable() {
+  return (
+    <Blankslate spacious>
+      <Blankslate.Visual>
+        <IssueOpenedIcon size={24} />
+      </Blankslate.Visual>
+      <Blankslate.Heading>Issues are not available</Blankslate.Heading>
+      <Blankslate.Description>This server does not serve issues for this repository yet.</Blankslate.Description>
+    </Blankslate>
+  );
 }
 
 export function IssuesListView() {
@@ -214,7 +235,7 @@ export function IssuesListView() {
           </div>
         </div>
 
-        {state.status === 'error' ? <ErrorBox error={state.error} /> : null}
+        {state.status === 'error' && !isUnavailable(state.error) ? <ErrorBox error={state.error} /> : null}
 
         <div>
           <div className={styles.listContainer}>
@@ -248,6 +269,7 @@ export function IssuesListView() {
                 </div>
               ))}
               {data && rows.length === 0 ? <NoResults /> : null}
+              {state.status === 'error' && isUnavailable(state.error) ? <Unavailable /> : null}
               {state.status === 'loading' ? (
                 <div className="p-4 d-flex flex-justify-center" aria-busy="true">
                   <Spinner size="medium" />
