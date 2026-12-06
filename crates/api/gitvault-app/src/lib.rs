@@ -16,6 +16,8 @@
 //! - [`routes`]: [`app`], and the dispatchers for paths that several crates
 //!   share (`branches/*`, `commits/*`, collaborators).
 //!
+//! Partly mounted: `gitvault-api-actions` (see `mount::repo::actions`).
+//!
 //! Not mounted (see `mount` docs): `gitvault-api-security` and
 //! `gitvault-git-http`.
 

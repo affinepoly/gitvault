@@ -6,7 +6,10 @@
 //! - [`protection`]: `gitvault-api-protection` (its stores are also `Full`'s
 //!   core protection and ruleset stores).
 //! - [`collab`]: issues, pull requests, discussions and what hangs off them.
-//! - [`repo`]: repository features (checks, contents, assets, admin, ...).
+//! - [`repo`]: repository features (checks, contents, assets, admin,
+//!   Actions, ...); `gitvault-api-actions` without the routes that need
+//!   Launch, the runner token signer, the results service or the
+//!   `environments` permission.
 //! - [`people`]: accounts, apps, credentials and site-wide endpoints.
 //!
 //! Hooks [`crate::routes`] and [`crate::state`] call into the groups, with

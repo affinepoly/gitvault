@@ -6,7 +6,8 @@
 //! (object writes and ref moves through the core), [`release_assets`]
 //! (plus the release hooks), [`repo_admin`] (without create-fork and
 //! transfer), [`dependency_graph`], [`packages`], [`migrations`] (exports
-//! only).
+//! only), [`actions`] (store routes: no dispatch, run mutations, runner
+//! tokens, log downloads or environment secrets and variables).
 //!
 //! Not mounted:
 //! - `gitvault-api-wikis`: its one route, `POST /internal/wikis/audits`,
@@ -15,13 +16,6 @@
 //!   `WriteRef` (contents) where legacy needs `pages: read/write`
 //!   (`roles.rb:728-756`), CNAME commits need the object writer, and the
 //!   build, deploy and OIDC ports have only in-memory fakes.
-//! - `gitvault-api-actions`: workflows/runs/jobs/artifacts are
-//!   `ReadRefs`/`WriteRef` where legacy needs `actions: read/write`, and
-//!   secrets/variables are `WriteRef` where legacy needs the
-//!   `secrets`/`variables` permissions or classic `repo` (a `public_repo`
-//!   token passes `WriteRef` on a public repository); its secret-key, token
-//!   signer, runner and dispatch ports are fakes (a fixed public key,
-//!   unsigned `user:scope:expiry` runner tokens).
 //! - `gitvault-api-webhooks`: repository hooks are `AdminRepo`, which a
 //!   classic `public_repo`/`repo` token passes, where legacy needs the
 //!   `read/write/admin:repo_hook` scopes (`roles.rb:1030-1052`); the
@@ -46,6 +40,7 @@ use gitvault_core::ports::RepoInfo;
 
 use crate::state::{Core, Full};
 
+pub mod actions;
 pub mod archives;
 pub mod checks;
 pub mod contents;
@@ -58,7 +53,6 @@ pub mod repo_admin;
 // Crates of this group not mounted yet (remove each line when mounting).
 use gitvault_api_wikis as _;
 use gitvault_api_pages as _;
-use gitvault_api_actions as _;
 use gitvault_api_webhooks as _;
 use gitvault_lfs as _;
 
@@ -71,6 +65,7 @@ pub struct Stores {
     pub dependency_graph: dependency_graph::Stores,
     pub packages: packages::Stores,
     pub migrations: migrations::Stores,
+    pub actions: actions::Stores,
 }
 
 impl Stores {
@@ -84,6 +79,7 @@ impl Stores {
             dependency_graph: dependency_graph::Stores::new(core),
             packages: packages::Stores::new(core),
             migrations: migrations::Stores::new(core),
+            actions: actions::Stores::default(),
         }
     }
 }
@@ -99,6 +95,8 @@ pub fn routes() -> Router<Arc<Full>> {
         .merge(gitvault_api_packages::routes::<Full>())
         // Exports only: the source import routes are held back.
         .merge(gitvault_api_migrations::export_routes::<Full>())
+        // Store routes only: see `actions` for what is held back.
+        .merge(gitvault_api_actions::store_routes::<Full>())
 }
 
 /// Polls a future once. The in-memory stores answer without waiting; a

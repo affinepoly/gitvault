@@ -49,6 +49,8 @@ gitvault-blobs = { path = "../../domain/gitvault-blobs" }
 gitvault-release-assets = { path = "../../domain/gitvault-release-assets" }
 gitvault-dependency-graph = { path = "../../domain/gitvault-dependency-graph" }
 gitvault-packages = { path = "../../domain/gitvault-packages" }
+gitvault-actions = { path = "../../domain/gitvault-actions" }
+ring = "0.17"
 
 # endpoint crates (one module each under src/mount)
 gitvault-api-protection = { path = "../gitvault-api-protection" }
