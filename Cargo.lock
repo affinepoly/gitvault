@@ -686,6 +686,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-api-pages"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "gitvault-api",
+ "gitvault-core",
+ "gitvault-pages",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "gitvault-api-projects"
 version = "0.1.0"
 dependencies = [
@@ -817,6 +832,23 @@ dependencies = [
  "http-body-util",
  "serde",
  "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "gitvault-api-wikis"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "gitvault-api",
+ "gitvault-core",
+ "gitvault-wikis",
+ "hex",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "sha2",
  "tokio",
  "tower",
 ]
@@ -1014,6 +1046,15 @@ version = "0.1.0"
 dependencies = [
  "gitvault-core",
  "sha2",
+ "tokio",
+]
+
+[[package]]
+name = "gitvault-pages"
+version = "0.1.0"
+dependencies = [
+ "gitvault-core",
+ "gitvault-git",
  "tokio",
 ]
 
@@ -1255,6 +1296,16 @@ dependencies = [
  "sha2",
  "tokio",
  "url",
+]
+
+[[package]]
+name = "gitvault-wikis"
+version = "0.1.0"
+dependencies = [
+ "gitvault-core",
+ "gitvault-git",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
