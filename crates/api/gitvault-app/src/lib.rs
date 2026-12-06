@@ -23,5 +23,5 @@ pub mod routes;
 pub mod state;
 
 pub use hooks::AnyHooks;
-pub use routes::app;
+pub use routes::{app, seeding_app};
 pub use state::{Core, Full, Git};

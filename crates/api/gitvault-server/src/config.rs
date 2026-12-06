@@ -13,7 +13,7 @@
 //! | `GITVAULT_HOOKS_DIR` | no | none: no pre-receive hooks run |
 //! | `GITVAULT_HOOK_TIMEOUT_SECS` | no | `30` |
 //! | `GITVAULT_ALLOW_EPHEMERAL_WRITES` | no | `false`: every mutating request (anything but GET, HEAD and OPTIONS) is refused with 503, because every store but git is in memory and would lose the write on restart. `true` (or `1`) accepts them; for development only. A repository created through the API gets its bare git directory under `GITVAULT_GIT_ROOT`. |
-//! | `GITVAULT_DEV_SEED_TOKEN_FILE` | no | none: no development seed. When set, a development user and a sample repository are created and a new random token is written to this path (which must not exist yet). Development only. |
+//! | `GITVAULT_DEV_SEED_TOKEN_FILE` | no | none: no development seed. When set, a development user, a sample repository (with issues, a label, a comment, a second branch, an open pull request and a release) and an organization with a team are created (see `dev_seed.rs`), and a new random token is written to this path (which must not exist yet). Development only. |
 //!
 //! No setting here is a secret. `GITVAULT_MYSQL_URL` would hold one (a
 //! password in the URL); MySQL is not wired into the server yet, so the

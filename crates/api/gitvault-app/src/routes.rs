@@ -41,6 +41,18 @@ use crate::state::Full;
 /// The application: `gitvault_api`'s middleware stack around every mounted
 /// crate.
 pub fn app(full: Arc<Full>) -> Router {
+    build(full, write_exempt)
+}
+
+/// [`app`] with every write accepted whatever `allow_ephemeral_writes`
+/// says, for seeding the in-memory stores through the endpoints, in
+/// process, before the server binds (`gitvault-server`'s development
+/// seed). Authentication and authorization still apply. Never serve it.
+pub fn seeding_app(full: Arc<Full>) -> Router {
+    build(full, |_, _| true)
+}
+
+fn build(full: Arc<Full>, write_exempt: fn(&Method, &str) -> bool) -> Router {
     let keys = Arc::new(StateKeys(full.core.clone()));
     let opts = AppOptions { keys, skip_auth, extra_serves_get_commit: true, write_exempt, extra_serves_core: true };
     let tls = headers::Tls::for_api_base(&full.api_config().api_base);

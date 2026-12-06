@@ -41,8 +41,8 @@ async fn main() {
         None => AnyHooks::default(),
     };
     let core = AppState::new(git, hooks, app_cfg).with_ephemeral_writes(cfg.allow_ephemeral_writes);
-    let full = Full::new(core);
-    seed_if_configured(&cfg, &full, &locator);
+    let full = Arc::new(Full::new(core));
+    seed_if_configured(&cfg, &full, &locator).await;
     let result = serve(&cfg, full).await;
     if let Err(e) = result {
         eprintln!("gitvault-server: {e}");
@@ -52,26 +52,27 @@ async fn main() {
 
 /// Runs the development seed when `GITVAULT_DEV_SEED_TOKEN_FILE` is set; a
 /// failure stops the server before it binds.
-fn seed_if_configured(cfg: &Config, state: &Full, locator: &FlatLocator) {
+async fn seed_if_configured(cfg: &Config, full: &Arc<Full>, locator: &FlatLocator) {
     let Some(file) = &cfg.dev_seed_token_file else { return };
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    if let Err(e) = dev_seed::seed(&state.core, locator, file, now) {
+    if let Err(e) = dev_seed::seed(full, locator, file, now).await {
         eprintln!("gitvault-server: development seed failed: {e}");
         std::process::exit(2);
     }
     eprintln!(
-        "gitvault-server: DEVELOPMENT SEED: user {:?}, repository {}/{} (id {}); token written to {}",
+        "gitvault-server: DEVELOPMENT SEED: user {:?}, repository {}/{} (id {}) with issues, a pull request and a release, organization {:?}; token written to {}",
         dev_seed::DEV_USER_LOGIN,
         dev_seed::DEV_USER_LOGIN,
         dev_seed::DEV_REPO_NAME,
         dev_seed::DEV_REPO_ID,
+        dev_seed::DEV_ORG_LOGIN,
         file.display()
     );
 }
 
-async fn serve(cfg: &Config, state: Full) -> std::io::Result<()> {
+async fn serve(cfg: &Config, state: Arc<Full>) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;
     // Config holds no secrets, so the summary is safe to print.
     eprintln!(
@@ -82,7 +83,7 @@ async fn serve(cfg: &Config, state: Full) -> std::io::Result<()> {
         cfg.hooks_dir.as_ref().map_or("none".into(), |d| d.display().to_string()),
         if cfg.allow_ephemeral_writes { "ENABLED (in memory, lost on exit)" } else { "refused (503)" },
     );
-    let router = gitvault_app::app(Arc::new(state));
+    let router = gitvault_app::app(state);
     axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>())
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;

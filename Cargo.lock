@@ -1484,10 +1484,16 @@ dependencies = [
  "gitvault-api",
  "gitvault-app",
  "gitvault-auth",
+ "gitvault-authz",
  "gitvault-core",
  "gitvault-git",
+ "gitvault-orgs",
  "gitvault-repos",
+ "http-body-util",
+ "serde_json",
+ "tempfile",
  "tokio",
+ "tower",
 ]
 
 [[package]]
