@@ -10,7 +10,7 @@ use serde_json::json;
 use common::*;
 use gitvault_app::Full;
 use gitvault_auth::format::{generate_oauth, TokenKind};
-use gitvault_auth::token::{StoredToken, TokenAccess};
+use gitvault_auth::token::{FineGrantedAccess, Grant, PermissionLevel, RepositorySelection, StoredToken, Target, TokenAccess};
 use gitvault_auth::TokenStore;
 use gitvault_authz::{RepoRole, RoleRef};
 use gitvault_core::ids::RepoId;
@@ -267,4 +267,159 @@ async fn commit_comments_are_served() {
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
     let r = w.send_as("GET", "/repos/octo/hello/commits/main/comments", Some(&weak), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+}
+
+/// Notifications (gitvault-api-notify): the roles' classic scopes apply.
+#[tokio::test]
+async fn notifications_are_served() {
+    let mut weak = String::new();
+    let w = world_with(|full| weak = token_for(full, 3, OCTO, &["user"]));
+    let r = w.send("GET", "/notifications", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body, json!([]));
+    let r = w.send_as("GET", "/notifications", Some(&weak), None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "no notifications or repo scope: {}", r.raw);
+    let r = w.send("PUT", "/repos/octo/hello/subscription", Some(json!({"subscribed": true}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    let r = w.send("GET", "/repos/octo/hello/subscription", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body["subscribed"], true);
+    let r = w.send_as("GET", "/repos/octo/hello/subscription", Some(&weak), None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+    // The watchers list is public.
+    let r = w.send_as("GET", "/repos/octo/hello/subscribers", None, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+}
+
+/// Events (gitvault-api-activity).
+#[tokio::test]
+async fn events_are_served() {
+    let w = world();
+    let r = w.send("GET", "/repos/octo/hello/events", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body, json!([]));
+    let r = w.send_as("GET", "/events", None, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    let r = w.send("GET", "/users/octo/events", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+}
+
+/// Search (gitvault-api-search): nothing is indexed yet.
+#[tokio::test]
+async fn search_is_served() {
+    let w = world();
+    let r = w.send("GET", "/search/repositories?q=hello", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body["total_count"], 0);
+    let r = w.send("GET", "/search/issues", None).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.raw);
+}
+
+/// Projects (gitvault-api-projects): narrowed credentials are refused
+/// until grants carry project permissions.
+#[tokio::test]
+async fn projects_are_served() {
+    let w = world();
+    let r = w.send_as("GET", "/users/octo/projectsV2", None, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body, json!([]));
+    let r = w.send_as("GET", "/users/octo/projectsV2/1", None, None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+}
+
+/// A fine-grained token for `actor` on all of octo's repositories with
+/// `permissions`.
+fn fine_grained_for(full: &Full, id: u64, actor: u64, permissions: &[(&str, PermissionLevel)]) -> String {
+    let t = gitvault_auth::format::generate_fine_grained();
+    let grant = Grant {
+        target: Target::User(OCTO),
+        repository_selection: RepositorySelection::All,
+        repository_ids: Vec::new(),
+        permissions: permissions.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
+    };
+    full.core
+        .tokens
+        .store()
+        .insert(StoredToken {
+            id,
+            actor_id: actor,
+            kind: TokenKind::FineGrained,
+            hashed_token: t.hashed.clone(),
+            token_last_eight: t.last_eight.clone(),
+            access: TokenAccess::FineGrained(FineGrantedAccess { grants: vec![grant] }),
+            expires_at: None,
+            accessed_at: None,
+            created_at: 1_600_000_000,
+            app_token_expiration_enabled: false,
+        })
+        .unwrap();
+    t.raw
+}
+
+/// Core has no issue permission: the crates would read a fine-grained
+/// token's `contents: write` as issue write. The credential layer reads
+/// `issues` itself.
+#[tokio::test]
+async fn fine_grained_tokens_need_the_issues_permission() {
+    let (mut contents, mut issues) = (String::new(), String::new());
+    let w = world_with(|full| {
+        contents = fine_grained_for(full, 3, OCTO, &[("contents", PermissionLevel::Write)]);
+        issues = fine_grained_for(
+            full,
+            4,
+            OCTO,
+            &[("contents", PermissionLevel::Read), ("issues", PermissionLevel::Write)],
+        );
+    });
+    let body = json!({"title": "Bug"});
+    let r = w.send_as("POST", "/repos/octo/hello/issues", Some(&contents), Some(body.clone())).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.raw);
+    assert_eq!(r.body["message"], "Resource not accessible by personal access token");
+    // Public repository: reads need no permission.
+    let r = w.send_as("GET", "/repos/octo/hello/issues", Some(&contents), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    let r = w.send_as("POST", "/repos/octo/hello/issues", Some(&issues), Some(body)).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    // Pull requests are their own permission.
+    let r = w
+        .send_as(
+            "POST",
+            "/repos/octo/hello/pulls",
+            Some(&issues),
+            Some(json!({"title": "Feature", "head": "feature", "base": "main"})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.raw);
+}
+
+/// The review policy hook reads the protection stores.
+#[tokio::test]
+async fn the_review_policy_comes_from_the_protection_stores() {
+    use gitvault_api_pulls::ReviewPolicyLookup;
+    use gitvault_app::mount::collab::pulls::review_policy;
+
+    let w = world();
+    let repo = RepoId::new(REPO).unwrap();
+    assert_eq!(review_policy(&w.full, repo, "main"), ReviewPolicyLookup::NotRequired);
+    let r = w
+        .send(
+            "PUT",
+            "/repos/octo/hello/branches/main/protection",
+            Some(json!({
+                "required_status_checks": null,
+                "enforce_admins": false,
+                "required_pull_request_reviews": {"required_approving_review_count": 2, "dismiss_stale_reviews": true},
+                "restrictions": null
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    match review_policy(&w.full, repo, "main") {
+        ReviewPolicyLookup::Required(p) => {
+            assert_eq!(p.required_approving_review_count, 2);
+            assert!(p.dismiss_stale_reviews_on_push);
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(review_policy(&w.full, repo, "feature"), ReviewPolicyLookup::NotRequired);
 }

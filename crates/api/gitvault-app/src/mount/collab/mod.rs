@@ -1,15 +1,43 @@
 //! Issues, pull requests, discussions and what hangs off them: issues,
 //! pulls, discussions, timeline, review-comments, commit-comments, notify,
 //! activity, search, projects. One submodule per crate implements its
-//! backend for [`Full`]; [`access`] is the credential layer every
+//! backend for [`Full`] (lookup ports too, so they can render users with
+//! `people::simple_user_json`); [`access`] is the credential layer every
 //! repository route of the group passes first.
+//!
+//! Shared state: one issue store ([`Stores::issues`]) holds the
+//! per-repository number sequence that issues, pull requests (through
+//! `pulls::IssueBacked`) and discussions (through `IssueSequence`) take
+//! their numbers from, as legacy does; pull requests' backing issues live
+//! in it too. The pull request store is shared by pulls and review
+//! comments; issue comments, events and reactions read the issue store.
+//!
+//! Routing: core's `Action` set has no issue, pull request or discussion
+//! permission, so several crates read a credential through `ReadRefs` /
+//! `WriteRef` (contents) where legacy reads `issues`, `pull_requests` or
+//! `discussions`, and some do not check classic scopes. The routes under
+//! [`REPO_SEGMENTS`] and the notification routes are therefore dispatched
+//! ([`dispatch`]): the credential is checked against the legacy permission
+//! first, then the request goes to the crates' routers. That needs the
+//! state, which `routes()` does not receive, so the crates' routers are
+//! nested behind catch-all routes for their path segments rather than
+//! wrapped in a route layer.
+//!
+//! Not mounted: `gitvault_api_commit_comments`' own
+//! `/repositories/{id}/commits/{*commit_ref}` catch-all (the commits splat
+//! dispatcher owns that pattern and calls [`commit_comments_list`] and
+//! [`commit_comments_create`]).
 
 pub mod access;
+mod activity;
 mod commit_comments;
 mod discussions;
 mod issues;
+mod notify;
+mod projects;
 pub mod pulls;
 mod review_comments;
+mod search;
 pub mod timeline;
 
 use std::future::Future;
@@ -29,12 +57,16 @@ use gitvault_api::app::RepoAbilities;
 use gitvault_api::auth::AuthOutcome;
 use gitvault_api::response::ApiError;
 use gitvault_api::shared::request::Authed;
+use gitvault_api_activity::gitvault_activity::memory::MemEventStore;
 use gitvault_api_commit_comments::gitvault_commit_comments::memory::MemCommitComments;
 use gitvault_api_commit_comments::CommitCommentSettings;
 use gitvault_api_discussions::gitvault_discussions::{DiscussionService, IssueSequence, MemDiscussionStore};
 use gitvault_api_discussions::DiscussionsConfig;
 use gitvault_api_issues::gitvault_issues::MemIssueStore;
+use gitvault_api_projects::gitvault_projects::MemProjects;
+use gitvault_api_projects::ProjectsConfig;
 use gitvault_api_review_comments::gitvault_review_comments::memory::MemComments as ReviewComments;
+use gitvault_api_search::gitvault_search::MemorySearchBackend;
 use gitvault_authz::RepoRole;
 use gitvault_core::ids::RepoId;
 use gitvault_repos::model::Repository;
@@ -43,11 +75,6 @@ use gitvault_repos::store::RepoStore;
 use crate::state::{Core, Full};
 use access::Perm;
 
-// Crates of this group not mounted yet (remove each line when mounting).
-use gitvault_api_notify as _;
-use gitvault_api_activity as _;
-use gitvault_api_search as _;
-use gitvault_api_projects as _;
 
 pub struct Stores {
     /// Issues, and the per-repository number sequence issues, pull requests
@@ -68,6 +95,14 @@ pub struct Stores {
     pub review_comments: ReviewComments,
     pub commit_comments: MemCommitComments,
     pub commit_comment_settings: CommitCommentSettings,
+    /// Notification entries and subscriptions.
+    pub notify: notify::Stores,
+    /// Activity events.
+    pub events: MemEventStore,
+    /// The search index.
+    pub search: MemorySearchBackend,
+    pub projects: MemProjects,
+    pub projects_config: ProjectsConfig,
 }
 
 impl Stores {
@@ -84,6 +119,11 @@ impl Stores {
             review_comments: review_comments::store(),
             commit_comments: MemCommitComments::default(),
             commit_comment_settings: commit_comments::settings(core),
+            notify: notify::Stores::default(),
+            events: MemEventStore::default(),
+            search: MemorySearchBackend::new(),
+            projects: MemProjects::new(),
+            projects_config: projects::config(core),
             issues,
         }
     }
@@ -101,24 +141,43 @@ const REPO_SEGMENTS: &[(&str, Perm)] = &[
     ("comments", Perm::Contents),
 ];
 
-/// The routes. Repository routes go through [`dispatch`], which applies
-/// the credential layer (it needs the state, which `routes()` does not
-/// get) and then routes into [`repo_router`].
+/// The notification routes (`gitvault_api_notify::routes`), dispatched
+/// for the roles' classic scopes.
+const NOTIFY_PATHS: &[&str] = &[
+    "/notifications",
+    "/notifications/threads",
+    "/notifications/threads/{thread_id}",
+    "/notifications/threads/{thread_id}/subscription",
+    "/repositories/{id}/notifications",
+    "/repositories/{id}/subscription",
+    "/repositories/{id}/subscribers",
+];
+
+/// The routes. Those that need a credential check go through
+/// [`dispatch`] (which needs the state, which `routes()` does not get) and
+/// then into [`inner_router`]: every repository route under
+/// [`REPO_SEGMENTS`], and the notification routes. Activity, search and
+/// projects authorize on their own and are merged as they are.
 pub fn routes() -> Router<Arc<Full>> {
     // Built here so a route conflict among the crates panics when the
     // application is built, not on the first request.
-    let _ = repo_router();
+    let _ = inner_router();
     let mut r = Router::new();
     for (seg, _) in REPO_SEGMENTS {
         r = r
             .route(&format!("/repositories/{{id}}/{seg}"), any(dispatch))
             .route(&format!("/repositories/{{id}}/{seg}/{{*rest}}"), any(dispatch));
     }
-    r
+    for path in NOTIFY_PATHS {
+        r = r.route(path, any(dispatch));
+    }
+    r.merge(gitvault_api_activity::routes::<Full>())
+        .merge(gitvault_api_search::routes::<Full>())
+        .merge(gitvault_api_projects::routes::<Full>())
 }
 
-/// Every repository route of the group, without state. Built once.
-fn repo_router() -> Router<Arc<Full>> {
+/// The dispatched routes, without state. Built once.
+fn inner_router() -> Router<Arc<Full>> {
     static ROUTER: OnceLock<Router<Arc<Full>>> = OnceLock::new();
     ROUTER
         .get_or_init(|| {
@@ -129,13 +188,13 @@ fn repo_router() -> Router<Arc<Full>> {
                 .merge(gitvault_api_timeline::routes::<Full>())
                 .merge(gitvault_api_review_comments::routes::<Full>())
                 .merge(gitvault_api_commit_comments::common::<Full>())
+                .merge(gitvault_api_notify::routes::<Full>())
                 .fallback(|State(full): State<Arc<Full>>| async move { ApiError::not_found().render(full.api_config()) })
         })
         .clone()
 }
 
-/// The credential layer for the path's segment ([`access`]), then the
-/// group's repository router.
+/// The credential layer for the path ([`access`]), then the inner router.
 async fn dispatch(State(full): State<Arc<Full>>, req: Request) -> Response {
     let path = req.uri().path();
     let perm = path
@@ -150,6 +209,9 @@ async fn dispatch(State(full): State<Arc<Full>>, req: Request) -> Response {
             return res;
         }
     }
+    if notify::scoped(path) && !access::classic_scopes_allow(req.extensions().get::<AuthOutcome>(), notify::SCOPES) {
+        return ApiError::not_found().render(full.api_config());
+    }
     // The outer route's path parameters live in the extensions and the
     // inner router would append its own to them: start from fresh
     // extensions with the authentication outcome (the only one the crates
@@ -161,7 +223,7 @@ async fn dispatch(State(full): State<Arc<Full>>, req: Request) -> Response {
         parts.extensions.insert(o);
     }
     let req = Request::from_parts(parts, body);
-    match repo_router().with_state(full).oneshot(req).await {
+    match inner_router().with_state(full).oneshot(req).await {
         Ok(res) => res,
         Err(never) => match never {},
     }
