@@ -7,6 +7,7 @@
 
 pub mod encode;
 mod extract_ref;
+pub mod platform;
 mod refs;
 pub mod response;
 
