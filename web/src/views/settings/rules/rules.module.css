@@ -1,0 +1,116 @@
+/*
+ * Recipes the legacy Branches / branch protection rule / Tags ERB pages used, rebuilt with
+ * @primer/primitives tokens (@primer/css 22 and the app stylesheet that defined them are gone):
+ * `.listgroup` / `.listgroup-item` (protected-branches list), `.branch-name`,
+ * the `aside` callout with `.completeness-indicator` icon circle, `.form-hr`.
+ */
+.listgroup {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.listgroupItem {
+  display: flex;
+  min-height: inherit;
+  padding: var(--base-size-8) var(--base-size-12);
+  font-size: var(--text-body-size-medium);
+  line-height: 26px;
+  color: var(--fgColor-default);
+  gap: var(--base-size-8);
+  align-items: center;
+
+  & + & {
+    border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+  }
+}
+
+.branchName {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0 var(--base-size-6, 6px);
+  overflow: hidden;
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-small);
+  line-height: 20px;
+  color: var(--fgColor-accent);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+  background-color: var(--bgColor-accent-muted);
+  border-radius: var(--borderRadius-medium);
+}
+
+.callout {
+  position: relative;
+  display: flex;
+  padding: var(--base-size-16);
+  margin-bottom: var(--base-size-16);
+  overflow: hidden;
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-large);
+  gap: var(--base-size-16);
+}
+
+.calloutIcon {
+  display: flex;
+  width: var(--base-size-32);
+  height: var(--base-size-32);
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  color: var(--fgColor-onEmphasis);
+  background-color: var(--bgColor-success-emphasis);
+  border-radius: 50%;
+}
+
+.calloutHeading {
+  margin: 0 0 var(--base-size-4);
+  font-size: var(--text-body-size-large);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.formHr {
+  margin: var(--base-size-16) 0;
+  border: 0;
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+/* `.protected-branch-options` nests sub-options under their checkbox. */
+.nested {
+  margin-left: 0;
+}
+
+.patternInput {
+  width: 100%;
+}
+
+.approvalsButton {
+  font-style: italic;
+}
+
+.checksList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.suggestions {
+  margin-top: var(--base-size-4);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--base-size-4);
+}
+
+/* `.Box-body` of @primer/css-legacy: rows separated by a rule, the last one rounded. */
+.boxBody {
+  padding: var(--base-size-16);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
+
+  &:last-child {
+    margin-bottom: -1px;
+    border-bottom: 0;
+  }
+}
