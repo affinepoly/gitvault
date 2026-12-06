@@ -12,6 +12,13 @@ PATCH and DELETE, with the request body). `/avatars/*` (GET, HEAD) is forwarded
 unchanged: on an IP or localhost base the API renders avatar URLs as
 `{web base}/avatars/u/{id}`. Standard library only.
 
+`--public-base URL` (repeatable, or `GITVAULT_PUBLIC_BASE`, comma-separated):
+the origin(s) gitvault-server puts in absolute URLs (its GITVAULT_API_BASE and
+GITVAULT_WEB_BASE). In proxied JSON/text bodies and in `Link` and `Location`
+headers they are rewritten to the origin the browser used (its `Host` header),
+so the app works through a port forward such as socat or `ssh -L` without
+restarting the server.
+
 Static files are gzip-compressed when the client accepts it (compressed once
 and kept in memory), hashed files under /assets/ are cached for a year,
 index.html is always revalidated, and connections are kept alive.
@@ -21,6 +28,7 @@ import email.utils
 import gzip
 import http.server
 import os
+import re
 import threading
 import urllib.error
 import urllib.request
@@ -30,9 +38,11 @@ DIST = os.path.join(HERE, "dist")
 ROOT = DIST if os.path.isfile(os.path.join(DIST, "index.html")) else HERE
 FORWARD_REQ = ("Authorization", "Accept", "If-None-Match", "Content-Type", "X-GitVault-Api-Version")
 PROXIED = ("/api/", "/avatars/")
-DROP_RESP = {"transfer-encoding", "connection", "content-encoding", "content-length"}
+DROP_RESP = {"transfer-encoding", "connection", "content-encoding", "content-length", "server", "date"}
 MAX_BODY = 64 * 1024 * 1024  # request bodies forwarded to the API
 COMPRESSIBLE = {".js", ".css", ".html", ".svg", ".json", ".map", ".txt", ".webmanifest"}
+REWRITE_HEADERS = {"link", "location"}
+SAFE_HOST = re.compile(r"^[A-Za-z0-9.-]+(:[0-9]{1,5})?$|^\[[0-9A-Fa-f:.]+\](:[0-9]{1,5})?$")
 _gz_cache = {}  # (path, mtime_ns, size) -> gzip bytes
 _gz_lock = threading.Lock()
 
@@ -52,6 +62,9 @@ def _gzipped(path, st):
 class Handler(http.server.SimpleHTTPRequestHandler):
     upstream = "http://127.0.0.1:8080"
     root = ROOT
+    public_bases = ()  # origins such as "http://172.17.0.5:8137"
+    base_re = re.compile(r"(?!)")  # matches a public base not followed by more port digits
+    base_re_bytes = re.compile(rb"(?!)")
     protocol_version = "HTTP/1.1"  # keep-alive; every response sets Content-Length
 
     def __init__(self, *a, **kw):
@@ -143,14 +156,37 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return
         body = resp.read()
+        origin = self.browser_origin()
+        ctype = (resp.headers.get("Content-Type") or "").lower()
+        if origin and ("json" in ctype or ctype.startswith("text/")):
+            body = self.base_re_bytes.sub(origin.encode(), body)
         self.send_response(resp.status if hasattr(resp, "status") else resp.code)
         for k, v in resp.headers.items():
-            if k.lower() not in DROP_RESP:
-                self.send_header(k, v)
+            if k.lower() in DROP_RESP:
+                continue
+            if origin and k.lower() in REWRITE_HEADERS:
+                v = self.base_re.sub(origin, v)
+            self.send_header(k, v)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
+
+
+    def browser_origin(self):
+        """The origin the browser used, when it differs from a public base; else None."""
+        host = self.headers.get("Host", "")
+        if not self.public_bases or not SAFE_HOST.match(host):
+            return None
+        proto = self.headers.get("X-Forwarded-Proto", "http").lower()
+        origin = ("https" if proto == "https" else "http") + "://" + host
+        return None if origin in self.public_bases else origin
+
+
+def origin_of(url):
+    """`http://h:1/api` -> `http://h:1`."""
+    scheme, _, rest = url.partition("://")
+    return scheme + "://" + rest.split("/", 1)[0] if rest else url.rstrip("/")
 
 
 def main():
@@ -159,9 +195,18 @@ def main():
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--upstream", default=os.environ.get("GITVAULT_UPSTREAM", "http://127.0.0.1:8080"))
     p.add_argument("--root", default=ROOT, help="directory to serve (default: dist/ if built)")
+    p.add_argument("--public-base", action="append", default=[],
+                   help="origin gitvault-server renders in absolute URLs; rewritten to the browser's origin")
     a = p.parse_args()
     Handler.root = os.path.abspath(a.root)
     Handler.upstream = a.upstream.rstrip("/")
+    bases = a.public_base + [b for b in os.environ.get("GITVAULT_PUBLIC_BASE", "").split(",") if b]
+    # Longest first, so "http://h:8137" is not cut out of "http://h:81370".
+    Handler.public_bases = tuple(sorted({origin_of(b.strip()) for b in bases}, key=len, reverse=True))
+    if Handler.public_bases:
+        alt = "|".join(re.escape(b) for b in Handler.public_bases)
+        Handler.base_re = re.compile(f"(?:{alt})(?![0-9])")
+        Handler.base_re_bytes = re.compile(f"(?:{alt})(?![0-9])".encode())
     srv = http.server.ThreadingHTTPServer((a.host, a.port), Handler)
     print(f"GitVault web on http://{a.host}:{a.port}  serving {Handler.root}  (proxy /api, /avatars -> {Handler.upstream})")
     if Handler.root != DIST:
