@@ -176,3 +176,20 @@ async fn sso_and_scim_are_mounted() {
     let r = w.send("GET", "/scim/v2/organizations/nope/Users", None).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
 }
+
+#[tokio::test]
+async fn moderation_is_mounted() {
+    let w = world_with(seed_acme);
+    // Narrowing credentials cannot show the `user` scope: refused.
+    let r = w.send("GET", "/user/blocks", None).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.raw);
+    let r = w.send_as("GET", "/user/blocks", None, None).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.raw);
+    let r = w.send("GET", "/orgs/acme/blocks", None).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.raw);
+    // The core AdminRepo decision: octo administers octo/hello, and a classic
+    // `repo` token passes `oauth_allows_access?` (roles.rb:634-642).
+    let r = w.send("GET", "/repos/octo/hello/interaction-limits", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body, json!({}));
+}

@@ -22,6 +22,10 @@ use gitvault_moderation::interaction::RepoRef;
 use gitvault_moderation::ports::{BlockStore, Directory, InteractionLimitStore};
 use gitvault_moderation::{AccountId, RepoId, Settings, Timestamp};
 
+/// The moderation domain whose ports [`ModerationBackend`] names, for
+/// assemblies that do not depend on it directly.
+pub use gitvault_moderation;
+
 /// The legacy `control_access` verbs these endpoints use, with the roles
 /// behind them (config/access_control).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

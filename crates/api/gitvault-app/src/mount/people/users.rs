@@ -143,3 +143,14 @@ impl UserStore for CoreUsers {
         self.extra.remove_email(user, id)
     }
 }
+
+/// Polls an in-memory (always ready) future: the in-memory stores' async
+/// ports, called from synchronous ones. A store that would wait reads as
+/// `None`.
+pub fn now_ready<F: Future>(f: F) -> Option<F::Output> {
+    use std::task::{Context, Poll, Waker};
+    match std::pin::pin!(f).as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(v) => Some(v),
+        Poll::Pending => None,
+    }
+}

@@ -7,7 +7,8 @@
 //! Organizations and teams are the core `MemOrgStore`, tokens the core
 //! token store.
 //!
-//! Mounted: accounts, audit, meta (without `POST /markdown[/raw]`), scim,
+//! Mounted: accounts, audit, meta (without `POST /markdown[/raw]`),
+//! moderation, scim,
 //! sso.
 //!
 //! Held back: see each submodule.
@@ -15,6 +16,7 @@
 pub mod accounts;
 pub mod audit;
 pub mod meta;
+pub mod moderation;
 pub mod scim;
 pub mod sso;
 pub mod users;
@@ -34,13 +36,13 @@ use gitvault_api_apps as _;
 use gitvault_api_oauth as _;
 use gitvault_api_keys as _;
 use gitvault_api_billing as _;
-use gitvault_api_moderation as _;
 use gitvault_api_gists as _;
 
 pub struct Stores {
     pub accounts: accounts::Stores,
     pub audit: audit::Stores,
     pub meta: meta::Stores,
+    pub moderation: moderation::Stores,
     pub scim: scim::Stores,
     pub sso: sso::Stores,
     /// The audit log: audit reads it, sso and scim record into it.
@@ -53,6 +55,7 @@ impl Stores {
         Stores {
             audit: audit::Stores::default(),
             meta: meta::Stores::new(core),
+            moderation: moderation::Stores::new(core, &accounts),
             scim: scim::Stores::default(),
             sso: sso::Stores::new(core, &accounts),
             audit_log: MemAuditLog::default(),
@@ -66,6 +69,7 @@ pub fn routes() -> Router<Arc<Full>> {
         .merge(accounts::routes())
         .merge(audit::routes())
         .merge(meta::routes())
+        .merge(moderation::routes())
         .merge(scim::routes())
         .merge(sso::routes())
 }
