@@ -1,0 +1,30 @@
+/* Imported unchanged from the legacy frontend: packages/repos-branches/routes/Overview.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.SectionContainer {
+  margin-bottom: var(--base-size-16);
+}
+
+/* stylelint-disable-next-line selector-max-specificity */
+.TableContainerWithFooter :global(.TableOverflowWrapper:last-child .Table .TableBody .TableRow:last-of-type .TableCell) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.TableFooter {
+  display: flex;
+  justify-content: center;
+  /* stylelint-disable-next-line declaration-property-value-no-unknown */
+  align-items: space-between;
+  padding: var(--base-size-8);
+  border: var(--borderWidth-thin) solid;
+  border-top: 0;
+  border-color: var(--borderColor-default);
+  border-bottom-left-radius: var(--borderRadius-medium);
+  border-bottom-right-radius: var(--borderRadius-medium);
+}
