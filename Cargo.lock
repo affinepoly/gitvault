@@ -752,6 +752,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-jobs"
+version = "0.1.0"
+dependencies = [
+ "gitvault-core",
+ "tokio",
+]
+
+[[package]]
 name = "gitvault-notify"
 version = "0.1.0"
 dependencies = [
@@ -878,6 +886,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-store-mysql-jobs"
+version = "0.1.0"
+dependencies = [
+ "gitvault-core",
+ "gitvault-jobs",
+ "gitvault-store-mysql",
+ "gitvault-store-mysql-webhooks",
+ "sqlx",
+ "tokio",
+]
+
+[[package]]
 name = "gitvault-store-mysql-notify"
 version = "0.1.0"
 dependencies = [
@@ -954,6 +974,27 @@ dependencies = [
  "sha2",
  "tokio",
  "url",
+]
+
+[[package]]
+name = "gitvault-worker"
+version = "0.1.0"
+dependencies = [
+ "gitvault-core",
+ "gitvault-git",
+ "gitvault-jobs",
+ "gitvault-notify",
+ "gitvault-repos",
+ "gitvault-store-mysql",
+ "gitvault-store-mysql-accounts",
+ "gitvault-store-mysql-jobs",
+ "gitvault-store-mysql-notify",
+ "gitvault-store-mysql-repos",
+ "gitvault-store-mysql-webhooks",
+ "gitvault-users",
+ "gitvault-webhooks",
+ "sqlx",
+ "tokio",
 ]
 
 [[package]]

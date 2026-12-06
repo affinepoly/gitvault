@@ -1,0 +1,24 @@
+[package]
+name = "gitvault-worker"
+description = "Background worker binary: the outbox relay (webhooks, notifications) and the ref history reconciler."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-jobs = { path = "../../core/gitvault-jobs" }
+gitvault-git = { path = "../../adapters/gitvault-git" }
+gitvault-notify = { path = "../../domain/gitvault-notify" }
+gitvault-repos = { path = "../../domain/gitvault-repos" }
+gitvault-users = { path = "../../domain/gitvault-users" }
+gitvault-webhooks = { path = "../../domain/gitvault-webhooks" }
+gitvault-store-mysql = { path = "../../adapters/gitvault-store-mysql" }
+gitvault-store-mysql-accounts = { path = "../../adapters/gitvault-store-mysql-accounts" }
+gitvault-store-mysql-jobs = { path = "../../adapters/gitvault-store-mysql-jobs" }
+gitvault-store-mysql-notify = { path = "../../adapters/gitvault-store-mysql-notify" }
+gitvault-store-mysql-repos = { path = "../../adapters/gitvault-store-mysql-repos" }
+gitvault-store-mysql-webhooks = { path = "../../adapters/gitvault-store-mysql-webhooks" }
+sqlx = { version = "0.9", default-features = false, features = ["mysql", "runtime-tokio"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "time", "fs", "io-util"] }
