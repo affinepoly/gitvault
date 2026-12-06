@@ -105,6 +105,14 @@ impl MemAbilityStore {
     pub fn grant_team(&self, team: u64, repo: RepoId, role: RoleRef) {
         self.s.write().unwrap().team_grants.insert((team, repo), role);
     }
+    /// Removes the user's direct grant on the repository.
+    pub fn revoke_user(&self, user: u64, repo: RepoId) {
+        self.s.write().unwrap().user_grants.remove(&(user, repo));
+    }
+    /// Removes every team's grant on the repository.
+    pub fn revoke_teams(&self, repo: RepoId) {
+        self.s.write().unwrap().team_grants.retain(|(_, r), _| *r != repo);
+    }
     pub fn add_team_member(&self, team: u64, user: u64) {
         self.s.write().unwrap().team_members.entry(user).or_default().insert(team);
     }

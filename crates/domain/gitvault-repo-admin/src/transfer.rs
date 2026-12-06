@@ -148,6 +148,12 @@ pub fn error_sentence(errs: &[FieldError]) -> String {
 
 /// Performs the move. Legacy runs it asynchronously after answering 202.
 pub trait TransferExecutor: Send + Sync {
+    /// Whether [`TransferExecutor::start_request`] can deliver a request
+    /// the target accepts. Without it, a transfer that needs one is refused
+    /// with [`TransferError::RequestUnsupported`].
+    fn supports_requests(&self) -> bool {
+        true
+    }
     /// `RepositoryTransfer.start`: a request the target must accept (mail).
     fn start_request<'a>(&'a self, repo: &'a Repository, target: &'a Account, requester: &'a Account) -> impl Future<Output = Result<(), StorageError>> + Send + 'a;
     /// `RepositoryTransfer.transfer_immediately` (`async_transfer_ownership_to`).
@@ -170,6 +176,9 @@ pub enum TransferOutcome {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TransferError {
     Invalid(Vec<FieldError>),
+    /// The transfer needs a request the target accepts, and the executor
+    /// cannot deliver one.
+    RequestUnsupported,
     Storage(StorageError),
 }
 
@@ -193,6 +202,9 @@ pub async fn transfer<S: RepoStore, X: TransferExecutor>(
         return Err(TransferError::Invalid(errs));
     }
     if facts.requires_request {
+        if !exec.supports_requests() {
+            return Err(TransferError::RequestUnsupported);
+        }
         exec.start_request(req.repo, req.target, req.requester).await.map_err(TransferError::Storage)?;
         Ok(TransferOutcome::Requested)
     } else {
