@@ -142,7 +142,11 @@ impl SearchApiBackend for Full {
         Some(Viewer {
             user_id: id as i64,
             login: account.login,
-            can_search_private: principal.grant().is_none(),
+            // Sessions, and classic tokens with `repo`.
+            can_search_private: principal.has_account_scope(
+                &gitvault_core::auth::account::SEARCH_PRIVATE,
+                &gitvault_core::auth::AccountFacts { id, is_org: false },
+            ),
             bot: matches!(principal, Principal::Installation { .. }),
         })
     }

@@ -201,6 +201,13 @@ pub const LIST_CURRENT_USER_ACCESSIBLE_ORGS: AccountScope =
 pub const LIST_ASSOCIATED_PUBLIC_ORG_OWNED_REPOS: AccountScope =
     scope("list_associated_public_org_owned_repos", &["public_repo", "read:org"], None, false);
 
+/// `Api::AccessControl.scope?(current_user, "repo")`, which search uses to
+/// decide whether a viewer's private repositories are searched
+/// (`search.rb`, `can_search_private`). Scope-less credentials pass in
+/// legacy; granular actors are refused here (no permission is modelled for
+/// the private search filter), so they search public data only.
+pub const SEARCH_PRIVATE: AccountScope = scope("search_private", &["repo"], None, false);
+
 /// `:get_current_user_org_membership` (`user_self_org_membership_reader`,
 /// scope `read:org repo user`; `members: read`).
 pub const GET_CURRENT_USER_ORG_MEMBERSHIP: AccountScope =
@@ -375,6 +382,7 @@ pub const ALL: &[AccountScope] = &[
     MANAGE_ORG_USERS,
     LIST_CURRENT_USER_ACCESSIBLE_ORGS,
     LIST_ASSOCIATED_PUBLIC_ORG_OWNED_REPOS,
+    SEARCH_PRIVATE,
     GET_CURRENT_USER_ORG_MEMBERSHIP,
     UPDATE_CURRENT_USER_ORG_MEMBERSHIP,
     CREATE_TEAM,

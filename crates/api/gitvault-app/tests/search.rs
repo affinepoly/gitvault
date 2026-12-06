@@ -207,7 +207,8 @@ async fn issues_sort_and_private_repositories_stay_private() {
     assert_eq!(asc.len(), 2);
     let r = w.send_as("GET", "/search/issues?q=is%3Aissue+is%3Aopen+author%3Aocto&sort=comments&order=desc", octo, None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
-    assert_eq!(r.body["total_count"], 2, "{}", r.raw);
+    // octo's `repo` token also finds the private repository's issue.
+    assert_eq!(r.body["total_count"], 3, "{}", r.raw);
     let r = w.send("POST", "/repos/octo/hello/issues/2/comments", Some(json!({"body": "bump"}))).await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
     let r = w.send_as("GET", "/search/issues?q=repo%3Aocto%2Fhello+is%3Aissue&sort=comments&order=desc", octo, None).await;
@@ -215,12 +216,12 @@ async fn issues_sort_and_private_repositories_stay_private() {
     assert_eq!(r.body["items"][0]["pull_request"], Value::Null, "{}", r.raw);
     assert!(r.body["items"][0].get("pull_request").is_none(), "{}", r.raw);
 
-    // The private issue: its owner finds it with an unnarrowed credential
-    // (a browser session); tokens search public data only (the principal
-    // does not expose a token's scopes), and nobody else finds it.
+    // The private issue: its owner finds it with a session or a `repo`
+    // token (`scope?(current_user, "repo")`); a `public_repo` token searches
+    // public data only, and nobody else finds it.
     assert_eq!(owner_titles(&w.full, "is:issue is:private author:octo"), vec!["Hidden plans"]);
     assert_eq!(owner_titles(&w.full, "Hidden is:issue").len(), 1);
-    assert!(numbers(&w, octo, "Hidden is:issue").await.is_empty());
+    assert_eq!(numbers(&w, octo, "Hidden is:issue").await.len(), 1);
     assert!(numbers(&w, Some(&t.stranger), "Hidden is:issue").await.is_empty());
     assert!(numbers(&w, Some(&t.hubot), "is:issue is:private").await.is_empty());
     assert!(numbers(&w, None, "Hidden is:issue").await.is_empty());
@@ -234,7 +235,8 @@ async fn issues_sort_and_private_repositories_stay_private() {
     let r = w.send("PATCH", "/repos/octo/hello", Some(json!({"private": true}))).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
     assert!(numbers(&w, None, "is:issue author:octo").await.is_empty());
-    assert!(numbers(&w, octo, "is:issue author:octo").await.is_empty());
+    assert_eq!(numbers(&w, octo, "is:issue author:octo").await.len(), 3);
+    assert!(numbers(&w, Some(&t.octo_public), "is:issue author:octo").await.is_empty());
     assert_eq!(owner_titles(&w.full, "is:issue is:private author:octo").len(), 3);
     assert!(owner_titles(&w.full, "is:issue is:public").is_empty());
 }
