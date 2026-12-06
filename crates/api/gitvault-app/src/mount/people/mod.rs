@@ -8,7 +8,7 @@
 //! token store.
 //!
 //! Mounted: accounts, audit, billing, gists, keys, meta (without
-//! `POST /markdown[/raw]`), moderation, scim, sso.
+//! `POST /markdown[/raw]`), moderation, oauth, scim, sso.
 //!
 //! Held back: see each submodule.
 
@@ -19,6 +19,7 @@ pub mod gists;
 pub mod keys;
 pub mod meta;
 pub mod moderation;
+pub mod oauth;
 pub mod scim;
 pub mod sso;
 pub mod users;
@@ -35,7 +36,6 @@ use crate::state::{Core, Full};
 
 // Crates of this group not mounted yet (remove each line when mounting).
 use gitvault_api_apps as _;
-use gitvault_api_oauth as _;
 
 pub struct Stores {
     pub accounts: accounts::Stores,
@@ -45,6 +45,7 @@ pub struct Stores {
     pub keys: keys::Stores,
     pub meta: meta::Stores,
     pub moderation: moderation::Stores,
+    pub oauth: oauth::Stores,
     pub scim: scim::Stores,
     pub sso: sso::Stores,
     /// The audit log: audit reads it, sso and scim record into it.
@@ -62,6 +63,7 @@ impl Stores {
             keys: keys::Stores::new(core, &accounts),
             meta: meta::Stores::new(core),
             moderation,
+            oauth: oauth::Stores::new(core, &accounts),
             scim: scim::Stores::default(),
             sso: sso::Stores::new(core, &accounts),
             audit_log: MemAuditLog::default(),
@@ -79,20 +81,23 @@ pub fn routes() -> Router<Arc<Full>> {
         .merge(keys::routes())
         .merge(meta::routes())
         .merge(moderation::routes())
+        .merge(oauth::routes())
         .merge(scim::routes())
         .merge(sso::routes())
 }
 
 /// Paths whose handlers authenticate on their own (the auth middleware
 /// lets them through): the app JWT routes, the OAuth routes.
-pub fn skip_auth(_path: &str) -> bool {
-    false
+pub fn skip_auth(path: &str) -> bool {
+    gitvault_api_oauth::is_oauth_route(path)
 }
 
 /// Mutating-verb paths that change no state (allowed when ephemeral writes
-/// are off).
-pub fn write_exempt(_method: &Method, _path: &str) -> bool {
-    false
+/// are off): oauth's check-token, `POST /applications/{client_id}/token`
+/// (applications.rb:43-53), which only reads the token.
+pub fn write_exempt(method: &Method, path: &str) -> bool {
+    let segs: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+    *method == Method::POST && matches!(segs.as_slice(), ["applications", id, "token"] if !id.is_empty())
 }
 
 /// `simple_user_hash(user)` for user id `id` (accounts' serializer over the

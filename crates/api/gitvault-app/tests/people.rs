@@ -307,3 +307,34 @@ async fn gists_are_mounted() {
     let r = w.send("GET", "/gists/0123456789abcdef0123456789abcdef", None).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
 }
+
+#[tokio::test]
+async fn oauth_routes_authenticate_themselves() {
+    let w = world();
+    // The auth middleware lets these through: a bogus credential is not a
+    // 401 "Bad credentials" from the middleware.
+    let r = w.send_as("POST", "/applications/abc/token", Some("bogus"), Some(json!({"access_token": "x"}))).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+    let r = w.send_as("POST", "/login/oauth/access_token", Some("bogus"), Some(json!({"client_id": "nope"}))).await;
+    assert_ne!(r.status, StatusCode::UNAUTHORIZED, "{}", r.raw);
+    assert!(r.status.is_client_error() || r.status.is_success(), "{} {}", r.status, r.raw);
+    // An unmounted-looking path under the prefix is still the crate's.
+    let r = w.send_as("GET", "/applications/abc/tokens/secret", None, None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+    // Other routes still authenticate.
+    let r = w.send_as("GET", "/user", Some("bogus"), None).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.raw);
+}
+
+#[test]
+fn skip_auth_and_write_exempt() {
+    use axum::http::Method;
+    use gitvault_app::mount::people::{skip_auth, write_exempt};
+    assert!(skip_auth("/login/oauth/access_token"));
+    assert!(skip_auth("/applications/abc/token"));
+    assert!(!skip_auth("/user"));
+    assert!(write_exempt(&Method::POST, "/applications/abc/token"));
+    assert!(!write_exempt(&Method::PATCH, "/applications/abc/token"));
+    assert!(!write_exempt(&Method::POST, "/applications/abc/token/scoped"));
+    assert!(!write_exempt(&Method::POST, "/markdown"));
+}
