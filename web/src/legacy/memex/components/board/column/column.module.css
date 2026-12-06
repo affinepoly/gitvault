@@ -1,0 +1,138 @@
+/* Legacy source: packages/memex/src/client/components/board/column/column.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.Container {
+  background: var(--bgColor-inset);
+  align-items: flex-start;
+  justify-content: space-between;
+  padding-top: var(--base-size-8);
+  padding-bottom: var(--base-size-4);
+  padding-left: var(--base-size-16);
+  padding-right: var(--base-size-8);
+  display: flex;
+}
+
+.Draggable {
+  cursor: grab;
+
+  &:active {
+    cursor: grabbing;
+  }
+}
+
+.Heading {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  column-gap: var(--base-size-8);
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.ColumnTitleWithWorkflowIndicator {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.AggregateLabels {
+  margin-right: var(--base-size-8);
+  margin-top: var(--base-size-4);
+  margin-bottom: var(--base-size-4);
+}
+
+.CurrentIterationLabel {
+  margin-top: var(--base-size-4);
+  margin-bottom: var(--base-size-4);
+}
+
+.ColumnActions {
+  background-color: var(--bgColor-inset);
+  align-items: center;
+  display: flex;
+  flex-shrink: 0;
+}
+
+.Box_3 {
+  background: var(--bgColor-inset);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: calc(var(--base-size-4) * -1);
+  padding-bottom: var(--base-size-8);
+  padding-left: var(--base-size-16);
+  padding-right: var(--base-size-16);
+  color: var(--fgColor-muted);
+  flex-shrink: 0;
+}
+
+.SanitizedHtml {
+  margin-top: calc(var(--base-size-4) * -1);
+  padding-bottom: var(--base-size-8);
+  padding-left: var(--base-size-16);
+  padding-right: var(--base-size-16);
+  color: var(--fgColor-muted);
+}
+
+.Box_4 {
+  flex-direction: column;
+  background-color: var(--bgColor-inset);
+  flex-grow: 1;
+  overflow-y: auto;
+  position: relative;
+  padding-left: var(--base-size-8);
+  padding-right: var(--base-size-8);
+  display: flex;
+  scroll-padding-bottom: 7px;
+}
+
+.Button {
+  color: var(--fgColor-muted);
+  flex-shrink: 0;
+
+  @media (hover: hover) {
+    opacity: 0;
+    transition: opacity var(--base-duration-100) var(--base-easing-easeOut);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+.ColumnFrame:hover .Button,
+.Button:focus-visible {
+  opacity: 1;
+}
+
+@keyframes fadeIn {
+  0% {
+    opacity: 0;
+  }
+
+  100% {
+    opacity: 1;
+  }
+}
+
+.StyledPlaceholder {
+  flex-shrink: 0;
+  height: 8px;
+  background: var(--bgColor-accent-emphasis);
+  border: 0;
+  border-radius: var(--borderRadius-medium);
+  margin-bottom: var(--base-size-12);
+  animation: fadeIn 0.2s ease-out;
+}
+
+.ColumnFrame {
+  border-radius: var(--borderRadius-medium);
+  transition: transform 75ms;
+}

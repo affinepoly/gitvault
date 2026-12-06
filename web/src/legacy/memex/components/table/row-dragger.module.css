@@ -1,0 +1,47 @@
+/* Legacy source: packages/memex/src/client/components/table/row-dragger.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.BaseCell {
+  padding-right: var(--base-size-4);
+}
+
+.Box {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fgColor-muted);
+  padding-left: var(--base-size-16);
+
+  :global(.narrow-roadmap-table) :global(.roadmap-table-cell):first-child & {
+    padding-left: 0;
+  }
+}
+
+.IconButton {
+  position: absolute;
+  /* stylelint-disable-next-line primer/spacing */
+  right: 30px;
+  left: var(--base-size-4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  width: 18px;
+  height: 18px;
+
+  &:focus {
+    opacity: 1;
+  }
+}
+
+@media (hover: none) {
+  .IconButton {
+    opacity: 1;
+  }
+}

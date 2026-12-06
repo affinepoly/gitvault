@@ -1,0 +1,43 @@
+/* Legacy source: packages/memex/src/client/components/table/header/header-grid-cell.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.Box {
+  display: flex;
+  flex-direction: row;
+  text-align: center;
+  font-weight: var(--base-text-weight-semibold);
+  font-size: var(--text-body-size-small);
+  white-space: nowrap;
+  cursor: grab;
+  user-select: none;
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-right: none;
+  border-top: none;
+  border-bottom: 0;
+  outline: none;
+
+  &.readonly, &.readonly:active {
+    cursor: default;
+  }
+
+  &:active {
+    cursor: grabbing;
+  }
+
+  &.inactive, &.inactive:active {
+    cursor: default;
+  }
+
+  &.hoverable:hover {
+    background-color: var(--bgColor-default);
+  }
+
+  &:last-child {
+    border-right: var(--borderWidth-thin) solid transparent;
+  }
+}

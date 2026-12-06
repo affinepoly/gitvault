@@ -1,0 +1,23 @@
+/* Copied unchanged from /work/frontend/packages/list-filter-button/src/ListFilterButton.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.ListFilterButton {
+  font-weight: var(--base-text-weight-normal);
+}
+
+.ListFilterButton [data-component='text'] {
+  color: var(--fgColor-muted);
+}
+
+.ListFilterButton[aria-expanded='true']:not(:disabled, [aria-disabled='true']) [data-component='text'] {
+  color: var(--fgColor-default);
+}
+
+.ListFilterButton:is(:disabled, [aria-disabled='true']) [data-component='text'] {
+  color: inherit;
+}

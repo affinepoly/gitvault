@@ -1,0 +1,106 @@
+/* Legacy source: packages/memex/src/client/components/view-navigation.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.ViewNavigationContainer {
+  position: relative;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background-color: var(--bgColor-inset);
+  /* stylelint-disable-next-line primer/box-shadow */
+  box-shadow: inset -1px -1px 0 0 var(--borderColor-default);
+}
+
+.tabsContainer {
+  width: fit-content;
+  padding-left: var(--base-size-16);
+}
+
+.viewOptionsMenuContainer {
+  position: absolute;
+  top: var(--base-size-8);
+  left: 0;
+  display: none;
+}
+
+.newViewButton {
+  &:hover {
+    color: var(--fgColor-default);
+  }
+
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--fgColor-muted);
+  align-self: center;
+  margin-right: var(--base-size-16);
+}
+
+.viewTabLink {
+  position: relative;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  margin: 0;
+  flex-grow: 1;
+  width: 200px;
+  max-width: max-content;
+  padding-left: var(--base-size-16);
+  padding-right: var(--base-size-16);
+
+  &.selectedTabLink {
+    min-width: min-content;
+  }
+
+  &.overflowingTabLink {
+    min-width: 140px;
+  }
+}
+
+.dirtyIndicator {
+  /* stylelint-disable-next-line primer/spacing */
+  top: -5px;
+  left: var(--base-size-4);
+  z-index: 1;
+}
+
+.viewTabNav {
+  isolation: isolate;
+
+  & [role="tablist"] {
+    overflow: hidden;
+  }
+
+  /* stylelint-disable-next-line selector-max-type */
+  > nav {
+    border-bottom: none;
+  }
+
+  /* stylelint-disable-next-line selector-max-specificity */
+  & :global(.TabNav-item):not(:global(.selected)):not(:first-child):not(:global(.TabNav-item):global(.selected) + :global(.TabNav-item))::before {
+    content: "";
+    position: absolute;
+    /* stylelint-disable-next-line primer/colors */
+    background-color: var(--borderColor-muted);
+    width: 1.5px;
+    height: 19px;
+    top: 50%;
+    right: 100%;
+    transform: translateY(-50%);
+  }
+
+  /* stylelint-disable-next-line selector-max-specificity */
+  & .truncatedTabLink:global(.TabNav-item):not(:global(.selected))::after {
+    content: '';
+    position: absolute;
+    right: var(--base-size-4);
+    top: 50%;
+    width: 30px;
+    height: 21px;
+    transform: translateY(-50%);
+    background-image: linear-gradient(to right, transparent, var(--bgColor-inset) 75%, var(--bgColor-inset) 50%, var(--bgColor-inset) 25%);
+  }
+}

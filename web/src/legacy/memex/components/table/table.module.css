@@ -1,0 +1,46 @@
+/* Legacy source: packages/memex/src/client/components/table/table.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.tableRoot {
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  position: relative;
+  background-size: 1px 37px;
+  background-position-y: 15px;
+  background-repeat: repeat;
+  display: flex;
+  grid-area: 3/2;
+  background-color: var(--bgColor-inset);
+}
+
+.gridLines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent,
+    transparent 29px,
+    var(--borderColor-muted) 29px,
+    var(--borderColor-muted) 30px
+  );
+}
+
+.tableBodyContainer {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100%;
+}
+
+@media (--viewportRange-narrow) {
+  .tableBodyContainer[data-memex-small-viewport-a11y='true'] {
+    height: 100%;
+  }
+}
+
+.fixedOmnibar {
+  background-color: var(--bgColor-default);
+}

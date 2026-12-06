@@ -1,0 +1,45 @@
+/* Legacy source: packages/memex/src/client/components/common/assignee-stack.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.AvatarStack {
+  z-index: 0;
+  margin-left: var(--base-size-8);
+}
+
+.clickableAvatarWrapper {
+  cursor: pointer;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: flex;
+
+  &:focus-visible {
+    outline: 2px solid var(--focus-outlineColor);
+    outline-offset: -2px;
+  }
+}
+
+.assigneeStackWrapper {
+  :global(.pc-AvatarStackBody):focus-within {
+    width: auto;
+  }
+
+  /* stylelint-disable-next-line selector-max-specificity */
+  :global(.pc-AvatarStackBody):focus-within :global(.pc-AvatarItem):first-child {
+    margin-right: 0 !important;
+  }
+
+  :global(.pc-AvatarStackBody):focus-within :global(.pc-AvatarItem) {
+    margin-right: var(--base-size-4) !important;
+    margin-left: 0 !important;
+    opacity: 1;
+  }
+
+  all: unset;
+  margin: 0;
+  padding: 0;
+}

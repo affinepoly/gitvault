@@ -1,0 +1,102 @@
+/* Legacy source: packages/memex/src/client/components/table/renderers/title-renderer.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+/* stylelint-disable primer/spacing */
+.Box {
+  flex-shrink: 0;
+  margin-right: var(--base-size-8);
+  display: flex;
+  align-items: center;
+  height: var(--base-size-20);
+}
+
+.Box_1 {
+  flex-shrink: 0;
+  margin-left: var(--base-size-8);
+  display: flex;
+  align-items: center;
+  height: var(--base-size-20);
+}
+
+.Text {
+  color: var(--fgColor-muted);
+}
+
+.hierarchyDepth {
+  /** 1 if not expandable, 0 if expandable */
+  --is-not-expandable: calc(1 - min(var(--expandable, 0), 1));
+  /** 1 if is missing row, 0 if not */
+  --is-missing: var(--missing, 0);
+
+  /** For each level of hierarchy depth, indent by 24px. */
+  --depth-indent: calc(var(--base-size-24) * var(--hierarchy-depth));
+  /** If the item is not expandable, add an additional indent of 20px to align with items that are expandable. */
+  --expand-indent: calc(var(--is-not-expandable) * var(--base-size-20));
+  /** If the row is a missing sub-issues row, add an additional indent of 12px to properly align with other items. */
+  --missing-indent: calc(var(--is-missing) * var(--base-size-12));
+
+  padding-left: calc(var(--depth-indent) + var(--expand-indent) + var(--missing-indent));
+
+  /* Keep the caret vertically aligned with the issue title's first line */
+  display: flex;
+  align-items: center;
+  min-height: var(--base-size-20);
+}
+
+.expandButtonBox {
+  height: var(--base-size-20);
+}
+
+.missingSubIssuesText {
+  display: flex;
+  align-items: var(--table-cell-align-items, center);
+  color: var(--fgColor-muted);
+  font-size: var(--text-body-size-small);
+}
+
+.missingSubIssuesButton {
+  background-color: transparent;
+  color: var(--fgColor-muted);
+}
+
+.missingSubIssueItem {
+  &:hover,
+  &:active {
+    cursor: pointer;
+  }
+}
+
+.missingSubIssueText {
+  color: var(--fgColor-muted);
+  margin-left: var(--base-size-8);
+}
+
+.PlusIconContainer {
+  display: flex;
+  align-items: var(--table-cell-align-items, center);
+  opacity: 0;
+  pointer-events: none;
+  margin-left: auto;
+  padding-left: var(--base-size-8);
+  flex-shrink: 0;
+}
+
+/* stylelint-disable-next-line selector-max-type */
+.PlusIconContainer button {
+  width: var(--base-size-20);
+  height: var(--base-size-20);
+  padding: 0;
+}
+
+.titleCell:hover,
+.titleCell:focus-within {
+  .PlusIconContainer {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}

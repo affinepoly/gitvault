@@ -1,0 +1,176 @@
+/* Legacy source: packages/memex/src/client/components/table/table-cell.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.Box {
+  position: absolute;
+  background: var(--bgColor-accent-emphasis);
+  cursor: crosshair;
+  /* stylelint-disable-next-line primer/colors */
+  border: var(--borderWidth-thin) solid var(--fgColor-onEmphasis);
+  /* stylelint-disable-next-line primer/borders */
+  border-radius: 2px;
+  box-sizing: border-box;
+  box-shadow: var(--shadow-resting-medium);
+  z-index: 2;
+}
+
+.StyledTableCell {
+  scroll-margin-top: 35px; /* Account for sticky header */
+  scroll-margin-bottom: 64px; /* Account for sticky footer */
+  cursor: default;
+  border-left: var(--borderWidth-thin) solid var(--borderColor-muted);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
+  outline: none;
+
+  &:first-of-type {
+    border-left: 0;
+  }
+
+  &:nth-of-type(2) {
+    border-left: 0;
+  }
+
+  &:last-child {
+    border-right: 0;
+  }
+
+  :global(.row-highlight) &:global(.hoverable):hover {
+    background-color: unset;
+  }
+
+  &:global(.is-selected) {
+    position: relative;
+    overflow-x: visible !important;
+    overflow-y: visible;
+    background-color: var(--bgColor-accent-muted);
+
+    &::before {
+      content: '';
+      position: absolute;
+      width: calc(100%);
+      height: calc(100%);
+      border: var(--borderWidth-thin) solid var(--borderColor-accent-emphasis);
+      /* stylelint-disable-next-line primer/spacing */
+      left: -1px;
+      /* stylelint-disable-next-line primer/spacing */
+      top: -1px;
+      z-index: 0;
+      pointer-events: none;
+    }
+  }
+
+  &:global(.is-focused),
+  &:global(.is-copy-source) {
+    position: relative;
+    overflow-x: visible !important;
+    overflow-y: visible;
+
+    &::before {
+      content: '';
+      position: absolute;
+      width: calc(100% - 2px);
+      height: calc(100% - 2px);
+      /* stylelint-disable-next-line primer/borders */
+      border-radius: 2px;
+      /* stylelint-disable-next-line primer/spacing */
+      left: -1px;
+      /* stylelint-disable-next-line primer/spacing */
+      top: -1px;
+      z-index: 0;
+      pointer-events: none;
+      border-width: var(--borderWidth-thick);
+      /* stylelint-disable-next-line primer/colors */
+      border-color: var(--bgColor-accent-emphasis);
+    }
+  }
+
+  &:global(.is-focused)::before {
+    border-style: solid;
+    box-shadow:
+      inset -3px 0 0 0 var(--bgColor-default),
+      inset 0 -3px 0 0 var(--bgColor-default),
+      inset 3px 0 0 0 var(--bgColor-default),
+      inset 0 3px 0 0 var(--bgColor-default),
+      var(--shadow-resting-medium);
+  }
+
+  &:global(.is-copy-source)::before {
+    border-style: dotted;
+  }
+
+  &:global(.is-copy-source):global(.is-focused)::before {
+    border-style: dashed;
+  }
+
+  &:global(.is-focused):global(.is-first-row) {
+    &::before {
+      top: 0;
+      height: calc(100% - 3px);
+    }
+  }
+
+  &:global(.is-focused):global(.is-editing) {
+    background-color: var(--bgColor-default);
+
+    &::before {
+      box-shadow:
+        inset -3px 0 0 0 var(--bgColor-default),
+        inset 0 -3px 0 0 var(--bgColor-default),
+        inset 3px 0 0 0 var(--bgColor-default),
+        inset 0 3px 0 0 var(--bgColor-default),
+        var(--shadow-resting-medium);
+    }
+
+    &::after {
+      display: none;
+    }
+  }
+
+  &:global(.is-focused):global(.is-invalid) {
+    &::before {
+      /* stylelint-disable-next-line primer/colors */
+      border-color: var(--fgColor-danger);
+    }
+  }
+
+  &:global(.is-focused):global(.cursor-not-allowed)::before {
+    /* stylelint-disable-next-line primer/colors */
+    border-color: var(--fgColor-muted);
+    box-shadow: none;
+  }
+
+  &:global(.cursor-not-allowed) {
+    cursor: not-allowed;
+  }
+
+  &:global(.is-disabled-selected) {
+    &::before {
+      /* stylelint-disable-next-line primer/colors */
+      border-color: var(--fgColor-muted);
+    }
+  }
+
+  &:global(.draggable) {
+    cursor: grab;
+    user-select: none;
+  }
+
+  &:global(.draggable):active,
+  &:global(.is-dragging) {
+    cursor: grabbing;
+    user-select: none;
+  }
+
+  :global(.reveal-link-icon) {
+    visibility: hidden;
+  }
+
+  &:hover :global(.reveal-link-icon) {
+    visibility: visible;
+  }
+}

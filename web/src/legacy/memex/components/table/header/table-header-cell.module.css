@@ -1,0 +1,85 @@
+/* Legacy source: packages/memex/src/client/components/table/header/table-header-cell.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.Box {
+  color: var(--fgColor-muted);
+  background: var(--bgColor-default);
+  padding: var(--base-size-4);
+}
+
+.Button {
+  color: var(--fgColor-muted);
+  padding-left: var(--base-size-4);
+  padding-right: var(--base-size-4);
+}
+
+.Box_1 {
+  padding-left: var(--base-size-8);
+  /* stylelint-disable-next-line primer/spacing */
+  right: -8px;
+  top: 0;
+  bottom: 0;
+  width: 16px;
+  z-index: 1;
+  position: absolute;
+}
+
+.HeaderGridCellLayout {
+  flex-grow: 1;
+  padding-left: var(--base-size-12);
+  padding-right: var(--base-size-12);
+}
+
+.Text {
+  color: var(--fgColor-muted);
+  text-overflow: ellipsis;
+  overflow: hidden;
+  text-align: left;
+}
+
+.Box_2 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.IconButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fgColor-muted);
+}
+
+.sorted {
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.unsorted {
+  font-weight: var(--base-text-weight-normal);
+}
+
+.warningIcon {
+  color: var(--fgColor-attention);
+}
+
+/* stylelint-disable-next-line selector-max-type */
+.warningIcon svg {
+  width: 12px;
+  height: 12px;
+}
+
+.textContainer {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}

@@ -1,0 +1,34 @@
+/* Legacy source: packages/memex/src/client/components/board/column/column-name.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.Box {
+  display: flex;
+  align-items: flex-start;
+  margin-top: var(--base-size-4);
+  margin-bottom: var(--base-size-4);
+  margin-right: var(--base-size-8);
+  column-gap: var(--stack-gap-condensed);
+  min-height: 24px;
+}
+
+.Title {
+  margin-top: calc(var(--base-size-2) * -1);
+}
+
+.SanitizedHtml {
+  cursor: inherit;
+  overflow-wrap: anywhere;
+  display: block;
+  line-height: var(--text-title-lineHeight-small);
+  font-size: var(--text-body-size-medium);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.AggregateLabels {
+  flex-shrink: 0;
+}

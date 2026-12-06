@@ -1,0 +1,72 @@
+/* Legacy source: packages/memex/src/client/components/board/card/header.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.Box {
+  width: 16px;
+  height: 16px;
+  /* stylelint-disable-next-line primer/colors */
+  background: var(--borderColor-muted);
+  /* stylelint-disable-next-line primer/borders */
+  border-radius: 10px;
+  border-width: 0;
+  border-style: solid;
+  border-color: var(--borderColor-default);
+}
+
+.Box_1 {
+  width: 48px;
+  height: 4px;
+  /* stylelint-disable-next-line primer/colors */
+  background: var(--borderColor-muted);
+  border-radius: var(--borderRadius-small);
+  border-width: 0;
+  border-style: solid;
+  border-color: var(--borderColor-default);
+}
+
+.Text {
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+}
+
+.Box_2 {
+  display: flex;
+  justify-content: space-between;
+}
+
+.Box_3 {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.Box_4 {
+  height: 24px;
+  align-items: center;
+  user-select: none;
+  cursor: default;
+  display: flex;
+}
+
+.Box_5 {
+  margin-right: var(--base-size-4);
+}
+
+.IconButton {
+  margin-left: var(--base-size-4);
+  color: var(--fgColor-muted);
+  width: 24px;
+  height: 24px;
+  padding: 0;
+}
+
+.ActionMenuOverlay {
+  max-width: 240px;
+  width: max-content;
+}

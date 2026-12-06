@@ -1,0 +1,125 @@
+/* Legacy source: packages/memex/src/client/components/view-tab.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.ViewTabContainer {
+  display: flex;
+  max-width: 100%;
+  width: 100%;
+  gap: var(--stack-gap-condensed);
+  position: relative;
+
+  &::after, &::before {
+    content: "";
+    display: none;
+    position: absolute;
+    /* stylelint-disable-next-line primer/spacing */
+    top: -8px;
+    width: 4px;
+    background: var(--bgColor-accent-emphasis);
+    height: calc(100% + 16px);
+    border: 0;
+    border-radius: var(--borderRadius-medium);
+    z-index: 12;
+  }
+
+  /* stylelint-disable-next-line selector-max-specificity, selector-max-type */
+  body:global(.is-dragging) &:global(.show-sash-view):global(.show-sash-after) {
+    /* stylelint-disable-next-line selector-max-specificity, selector-max-type */
+    &::after {
+      /* stylelint-disable-next-line primer/spacing */
+      right: -20px;
+      display: block;
+    }
+
+    /* stylelint-disable-next-line selector-max-specificity, selector-max-type */
+    &.selected::after {
+      /* stylelint-disable-next-line primer/spacing */
+      right: -20px;
+    }
+  }
+
+  /* stylelint-disable-next-line selector-max-specificity, selector-max-type */
+  body:global(.is-dragging) &:global(.show-sash-view):global(.show-sash-before) {
+    /* stylelint-disable-next-line selector-max-specificity, selector-max-type */
+    &::before {
+      /* stylelint-disable-next-line primer/spacing */
+      left: -18px;
+      display: block;
+    }
+
+    /* stylelint-disable-next-line selector-max-specificity, selector-max-type */
+    &.selected::before {
+      /* stylelint-disable-next-line primer/spacing */
+      right: -21px;
+    }
+  }
+}
+
+.viewNameInput {
+  font-size: var(--text-body-size-medium);
+}
+
+.viewNameText {
+  display: inline-block;
+  color: var(--fgColor-muted);
+  white-space: nowrap;
+  max-width: 100%;
+
+  &.selectedViewNameText,
+  &:hover {
+    color: var(--fgColor-default);
+  }
+
+  &.selectedViewNameText {
+    padding-right: var(--base-size-6);
+  }
+}
+
+.viewOptionsPlaceholder {
+  border-radius: var(--borderRadius-medium);
+  border-color: var(--borderColor-muted);
+  border-width: var(--borderWidth-thin);
+  border-style: solid;
+  visibility: visible;
+  opacity: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  height: 18px;
+  width: 18px;
+  background-color: var(--bgColor-muted);
+}
+
+.viewTypeIcon {
+  color: var(--fgColor-muted);
+}
+
+.selectedViewTypeIcon {
+  color: var(--fgColor-default);
+}
+
+.editable {
+  padding-left: var(--base-size-4);
+  padding-right: var(--base-size-4);
+  margin-left: calc(var(--base-size-4) * -1);
+
+  &:focus-within, &:hover:not(:focus-within) {
+    box-shadow: var(--shadow-inset);
+    border-radius: var(--borderRadius-medium);
+  }
+}
+
+.nonEditable {
+  padding-left: var(--base-size-4);
+  margin-left: calc(var(--base-size-4) * -1);
+  overflow: hidden;
+}

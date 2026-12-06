@@ -1,0 +1,65 @@
+/* Legacy source: packages/memex/src/client/components/board/card/card-base.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.CardBase {
+  &:hover {
+    border-color: var(--borderColor-default);
+  }
+
+  & :global(.js-context-menu-trigger) {
+    margin-right: 0;
+  }
+
+  & :not(:global(.js-disable-context-menu)):not(:global(.js-context-menu-open)) :global(.js-context-menu-trigger) {
+    opacity: 0;
+  }
+
+  /* stylelint-disable-next-line selector-max-type */
+  :global(.js-context-menu-trigger):hover > div,
+  /* stylelint-disable-next-line selector-max-type */
+  &:global(.js-context-menu-open) :global(.js-context-menu-trigger) > div {
+    background: var(--bgColor-muted);
+  }
+
+  /* stylelint-disable-next-line selector-max-type, selector-max-specificity, selector-max-compound-selectors */
+  body:not(:global(.is-keyboard-moving-card)) &:focus-within :not(:global(.js-disable-context-menu)) :global(.js-context-menu-trigger),
+  /* stylelint-disable-next-line selector-max-type, selector-max-specificity, selector-max-compound-selectors */
+  body:not(:global(.is-keyboard-moving-card)) &:focus :not(:global(.js-disable-context-menu)) :global(.js-context-menu-trigger),
+  &:hover :not(:global(.js-disable-context-menu)) :global(.js-context-menu-trigger) {
+    opacity: unset;
+  }
+
+  /*
+   * Base styles overwrite box-shadow, so we need to add a more specific selector here
+   * which overwrites these base styles: [role="button"]:focus:not(:focus-visible):not(.focus-visible)
+   */
+  /* stylelint-disable-next-line selector-max-type, selector-max-specificity */
+  body:not(:global(.is-keyboard-moving-card)) &:focus, body:not(:global(.is-keyboard-moving-card)) &:global(.suspended-focus), body:not(:global(.is-keyboard-moving-card)) &:global(.board-view-column-card):focus,
+  /* show focus ring around selected focused card when keyboard moving card */
+  /* stylelint-disable-next-line selector-max-type, selector-max-specificity */
+  body:global(.is-keyboard-moving-card) &:global(.selected):not(:global(.show-sash)):focus {
+    outline: none;
+    /* stylelint-disable-next-line primer/colors */
+    border-color: var(--bgColor-accent-emphasis);
+
+    /* stylelint-disable-next-line primer/box-shadow */
+    box-shadow: 0 0 0 1px var(--bgColor-accent-emphasis);
+  }
+
+  /* stylelint-disable-next-line selector-max-type */
+  body:global(.is-keyboard-moving-card) & {
+    outline: none;
+  }
+
+  /* stylelint-disable-next-line selector-max-type */
+  &:global(.selected):not(:focus, :global(.suspended-focus)), body:global(.is-keyboard-moving-card) &:global(.selected) {
+    outline: none;
+    /* stylelint-disable-next-line primer/colors */
+    border-color: var(--bgColor-accent-emphasis);
+  }
+}

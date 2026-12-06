@@ -1,0 +1,54 @@
+/* Legacy source: packages/memex/src/client/components/view-tab-nav.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.tabNav {
+  margin-top: 0;
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
+}
+
+.tabList {
+  display: flex;
+  /* stylelint-disable-next-line primer/spacing -- 1px overlap onto the nav border, matching Primer TabNav */
+  margin-bottom: calc(-1 * var(--borderWidth-thin));
+  overflow: auto;
+}
+
+.tabNavLink {
+  color: var(--fgColor-default);
+  font: var(--text-body-shorthand-medium);
+  /* stylelint-disable-next-line primer/typography -- 20px matches the deprecated Primer TabNav for visual parity */
+  line-height: 20px;
+  text-decoration: none;
+  background-color: transparent;
+  border: var(--borderWidth-thin) solid transparent;
+  border-bottom: 0;
+  padding-top: var(--base-size-8);
+  padding-bottom: var(--base-size-8);
+
+  &:hover {
+    color: var(--fgColor-default);
+  }
+
+  &:focus,
+  &:hover {
+    text-decoration: none;
+  }
+
+  &:focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: -6px;
+  }
+
+  &.selected {
+    color: var(--fgColor-default);
+    background-color: var(--bgColor-default);
+    border-color: var(--borderColor-default);
+    border-top-left-radius: var(--borderRadius-medium);
+    border-top-right-radius: var(--borderRadius-medium);
+  }
+}

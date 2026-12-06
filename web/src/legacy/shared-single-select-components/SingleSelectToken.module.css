@@ -1,0 +1,18 @@
+/*
+ * Legacy source: packages/shared-single-select-components/SingleSelectToken.module.css.
+ * The dump only kept the class-name map; rules re-written with Primer tokens.
+ */
+.SingleSelectToken {
+  max-width: 100%;
+  border-width: var(--borderWidth-thin);
+  border-style: solid;
+  font-weight: var(--base-text-weight-medium);
+}
+
+.Interactive {
+  cursor: pointer;
+}
+
+.NonInteractive {
+  cursor: default;
+}

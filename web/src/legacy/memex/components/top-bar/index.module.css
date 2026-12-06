@@ -1,0 +1,62 @@
+/* Legacy source: packages/memex/src/client/components/top-bar/index.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.ButtonGroup {
+  flex-shrink: 0;
+}
+
+.Button_1 {
+  padding-left: var(--base-size-8);
+  padding-right: var(--base-size-8);
+}
+
+.Box {
+  justify-items: center;
+  display: flex;
+  align-items: center;
+  gap: var(--stack-gap-condensed);
+}
+
+.Box_1 {
+  align-items: center;
+  background: none;
+  border: none;
+  display: flex;
+  padding: 0;
+  width: 100%;
+}
+
+.topBarActions {
+  justify-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--stack-gap-condensed);
+}
+
+.topBar {
+  display: flex;
+  flex-shrink: 0;
+  margin-top: 0;
+  padding-left: var(--base-size-16);
+  padding-right: var(--base-size-16);
+  padding-top: var(--base-size-8);
+  padding-bottom: var(--base-size-8);
+  background: var(--bgColor-inset);
+  align-items: flex-start;
+  position: relative;
+  justify-content: flex-end;
+  border-bottom: none;
+  flex-wrap: wrap-reverse;
+}
+
+.topBarWithBorder {
+  border-bottom: var(--borderWidth-thin) solid;
+  border-color: var(--borderColor-muted);
+}

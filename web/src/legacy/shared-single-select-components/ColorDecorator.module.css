@@ -1,0 +1,17 @@
+/* Legacy source: packages/shared-single-select-components/ColorDecorator.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.ColorDecoratorMain {
+  border-width: var(--borderWidth-thick);
+  border-style: solid;
+  width: var(--base-size-16);
+  height: var(--base-size-16);
+  /* stylelint-disable-next-line primer/borders */
+  border-radius: var(--base-size-8);
+  flex-shrink: 0;
+}

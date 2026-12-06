@@ -1,0 +1,56 @@
+/* Legacy source: packages/memex/src/client/components/table/table-row.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.StyledTableRow {
+  display: flex;
+  background-color: var(--bgColor-default);
+  width: 100%;
+  flex-shrink: 0;
+  height: var(--table-cell-height);
+
+  &:global(.row-highlight) {
+    position: relative;
+    background-color: var(--bgColor-accent-muted);
+    /* stylelint-disable-next-line primer/box-shadow */
+    box-shadow: 0 0 0 1px var(--bgColor-accent-emphasis);
+
+    > * {
+      border-bottom: transparent;
+    }
+  }
+
+  &:global(.row-selected) {
+    position: relative;
+    background-color: var(--bgColor-accent-muted);
+
+    &:global(.selection-top-edge) {
+      /* stylelint-disable-next-line primer/box-shadow */
+      box-shadow: 0 -1px 0 0 var(--bgColor-accent-emphasis);
+
+      &:global(.selection-bottom-edge) {
+        /* stylelint-disable-next-line primer/box-shadow */
+        box-shadow: 0 0 0 1px var(--bgColor-accent-emphasis);
+      }
+    }
+
+    &:global(.selection-bottom-edge) {
+      /* stylelint-disable-next-line primer/box-shadow */
+      box-shadow: 0 1px 0 0 var(--bgColor-accent-emphasis);
+    }
+  }
+
+  &:global(.hoverable):not(:global(.is-focused)):hover {
+    background-color: var(--bgColor-muted);
+  }
+
+  &:global(.hoverable):hover :global(.menu-trigger),
+  &:global(.hoverable):focus :global(.menu-trigger),
+  &:global(.hoverable):focus-within :global(.menu-trigger) {
+    opacity: 1;
+  }
+}

@@ -1,0 +1,121 @@
+/* Legacy source: packages/repository-projects/components/projects/RepositoryProjects.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.middlePaneWrapper {
+  margin-top: var(--base-size-16);
+}
+
+.searchInputWrapper {
+  margin-bottom: var(--base-size-16);
+}
+
+.loadingContainer {
+  display: flex;
+  justify-content: center;
+  padding: var(--base-size-48);
+}
+
+.buttonGrp {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  column-gap: var(--base-size-12);
+  row-gap: var(--base-size-16);
+  flex-wrap: wrap;
+  margin-bottom: var(--base-size-16);
+}
+
+.heading {
+  font-size: var(--text-title-size-medium);
+  font-weight: var(--base-text-weight-semibold);
+  color: var(--fgColor-default);
+}
+
+.titleGroup {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  min-width: 0;
+}
+
+.headerTrailing {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  flex-wrap: wrap;
+}
+
+.projectListWrapper {
+  border-width: var(--borderWidth-thin);
+  border-style: solid;
+  border-color: var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.projectRow {
+  margin: 0 var(--base-size-16);
+}
+
+.projectRow:hover {
+  background-color: transparent;
+}
+
+.listItemContent {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.privateLabel {
+  margin-left: var(--base-size-8);
+  vertical-align: middle;
+}
+
+.projectDescription {
+  font: var(--text-body-shorthand-medium);
+  color: var(--fgColor-muted);
+  margin: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.projectMeta {
+  display: flex;
+  gap: var(--base-size-8);
+  align-items: center;
+  color: var(--fgColor-muted);
+  font-size: var(--text-body-size-small);
+}
+
+.tabsContainer {
+  display: flex;
+  gap: var(--base-size-16);
+}
+
+.loadMoreButtonWrapper {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-top: var(--base-size-4);
+  width: 100%;
+}
+
+.loadMoreButton {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-top: var(--base-size-16);
+}
+
+.emptyState {
+  padding: var(--base-size-48) var(--base-size-16);
+  text-align: center;
+}

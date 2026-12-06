@@ -1,0 +1,77 @@
+/* Legacy source: packages/memex/src/client/components/board/Board.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.boardView {
+  flex: auto;
+  height: 0;
+  padding: var(--base-size-8);
+  padding-left: var(--base-size-16);
+  padding-right: var(--base-size-16);
+  overflow-y: hidden;
+  position: relative;
+  display: flex;
+}
+
+@media (--viewportRange-narrow) {
+  .boardView[data-memex-small-viewport-a11y='true'] {
+    overflow-y: visible;
+    height: 100%;
+    /* This is an arbitrary height, chosen to allow 15% of the screen to be usable as a touch/scroll target,
+       so that the column scrolling doesn't prevent scrolling between columns or up and down the page. */
+    max-height: 85vh;
+  }
+}
+
+.OmnibarContainer {
+  position: static;
+  /* stylelint-disable-next-line primer/spacing */
+  bottom: unset;
+  opacity: 0;
+  display: none;
+  transition: opacity 0.2s ease-in-out;
+
+  &[data-omnibar-enabled='true'] {
+    opacity: 1;
+    display: block;
+    bottom: 0 !important;
+  }
+}
+
+.boardContainer {
+  flex-direction: column;
+  flex: auto;
+  overflow-y: hidden;
+  display: flex;
+  position: relative;
+  grid-area: 3/2;
+}
+
+.horizontalGroup {
+  flex-direction: column;
+  overflow-y: auto;
+  padding-top: 0;
+  padding-bottom: var(--base-size-8);
+}
+
+.horizontalGroupHeader {
+  display: flex;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.horizontalGroupContainer {
+  display: flex;
+  background-color: var(--bgColor-default);
+}
+
+.horizontalGroupAreaContainer {
+  isolation: isolate;
+  height: fit-content;
+  width: fit-content;
+}
