@@ -1,0 +1,12 @@
+/* The merge box sits in the timeline column: on wide screens its mergeability icon takes the
+   avatar gutter (legacy MergeabilityIcon is positioned at left: -55px). */
+.mergeBoxRow {
+  margin-top: var(--base-size-16);
+  margin-bottom: var(--base-size-24);
+}
+
+@media (min-width: 1012px) {
+  .mergeBoxRow {
+    margin-left: 56px;
+  }
+}

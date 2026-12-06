@@ -197,7 +197,7 @@ function SummaryItem({ icon, count, label, last }: { icon: React.ReactNode; coun
 
 const dayTitle = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
-function CommitGroups({ loc, commits }: { loc: RepoLoc; commits: Commit[] }) {
+export function CommitGroups({ loc, commits }: { loc: RepoLoc; commits: Commit[] }) {
   const groups = useMemo(() => {
     const out: { title: string; commits: Commit[] }[] = [];
     for (const c of commits) {
@@ -327,7 +327,7 @@ function toEntry(file: FileChange): FileEntry {
   };
 }
 
-function ChangedFiles({ files }: { files: FileChange[] }) {
+export function ChangedFiles({ files }: { files: FileChange[] }) {
   const entries = useMemo(() => files.map(toEntry), [files]);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const [viewed, setViewed] = useState<ReadonlySet<string>>(() => new Set());
