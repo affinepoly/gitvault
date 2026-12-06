@@ -7,13 +7,33 @@ Cargo workspace.
 ## Stack and why
 
 Plain ES modules, no dependencies, no build step. Types are JSDoc
-annotations under `// @ts-check`, so `tsc` can type-check the code when it
-is installed.
+annotations under `// @ts-check`, checked with `tsc` (a dev dependency only).
 
-This was picked because the build machine has no Node.js, npm or `tsc`, so
-React, TypeScript and Vite could not be installed or run. Moving to
-React + TS + Vite later is easy: `src/api.js` has no DOM dependency and can be
-renamed to `.ts` with its typedefs turned into interfaces.
+### Migration path from the legacy frontend: port into this app (option b)
+
+The legacy frontend (`/work/frontend`, see `LEGACY_MAP.md`) is React +
+TypeScript. We considered adopting that stack and importing its components as
+source (option a). Node is now available, so a React + Vite build could be
+verified, but the legacy sources still cannot be imported as working code:
+
+- The dump has no `package.json` or build config. Every page depends on
+  dozens of internal `@gitvault-ui/*` packages (app registration, router,
+  feature flags, analytics, `verifiedFetch`) and on Primer React. Pulling in a
+  page means pulling in that whole graph or stubbing it.
+- Pages get their data from Rails JSON payloads (`jsonRoute`) or GraphQL, not
+  from the REST API our backend serves. The data layer of every component
+  would be rewritten anyway.
+- Most CSS modules in the dump are only class-name maps; the rules and the
+  theme files were extracted away. Token values exist only in third-party
+  `node_modules`. So importing a component as source would not bring its look.
+
+What is reusable is the design language: token names, layout, spacing and the
+page structure. Those port cleanly into the current app, which stays small,
+needs no build, and can be served and checked by `dev_server.py`. We therefore
+keep the dependency-free app and port legacy pieces into it. Legacy CSS
+modules can be pasted into `src/` with little change because `src/tokens.css`
+defines the same token names. If a React rewrite is wanted later,
+`src/api.js` has no DOM dependency and can be renamed to `.ts`.
 
 ## Run
 
@@ -43,12 +63,12 @@ proxy that maps `/api/` to the API. To use a different API base, change the
 
 ```sh
 cd web
-node --test test/        # API client unit tests (Node 18+, node:test, no deps)
-npx tsc -p jsconfig.json # optional type check, when TypeScript is available
+npm install              # dev dependency: typescript
+npm test                 # API client unit tests (node:test)
+npm run check            # tsc type check of src/
+npm run syntax           # node --check on every module
 ```
 
-The tests could not be run on the machine where they were written, because it
-has no Node.
 
 ## Architecture
 
@@ -59,7 +79,10 @@ has no Node.
 | `src/session.js` | Token in `sessionStorage`, with an in-memory fallback |
 | `src/dom.js` | `h()` element builder (text only, never `innerHTML`), `errorBox` |
 | `src/main.js` | Hash router and views |
-| `src/style.css` | Original palette, system font stack, light and dark via `prefers-color-scheme` |
+| `src/tokens.css` | Design tokens with the legacy token names; light and dark via `prefers-color-scheme` or `<html data-color-mode>` |
+| `src/style.css` | Base CSS and page layouts (repo header, underline tabs, file box, branches table, diff file header, release cards), ported from the legacy look |
+| `src/icons.js`, `src/icons/*.svg` | Static icon set, shown via CSS masks |
+| `LEGACY_MAP.md` | Legacy routes and components mapped to our features |
 | `dev_server.py` | Static server plus `/api` proxy (Python standard library) |
 | `test/api.test.js` | Client unit tests with a fake `fetch` |
 
