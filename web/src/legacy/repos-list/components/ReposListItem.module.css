@@ -1,0 +1,289 @@
+/* Legacy source: packages/repos-list/components/ReposListItem.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.DefaultItemTitle {
+  padding-left: var(--base-size-8);
+  font-size: var(--text-body-size-large, --text-title-size-small);
+  font-weight: var(--base-text-weight-medium);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+
+  @media (max-width: 320px) {
+    white-space: normal;
+  }
+}
+
+.DefaultItemTitleContainer {
+  gap: var(--base-size-4);
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+}
+
+.DefaultItemContent {
+  display: flex;
+  flex-direction: column;
+  color: var(--fgColor-muted);
+  gap: var(--base-size-8);
+  padding-left: var(--base-size-8);
+  width: 100%;
+
+  @media screen and (min-width: 768px) {
+    width: calc(100% - 120px);
+  }
+}
+
+.CompactItemTitle {
+  font-size: var(--text-body-size-large, --text-title-size-small);
+  font-weight: var(--base-text-weight-medium);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.CompactItemTitleContainer {
+  gap: var(--base-size-4);
+  padding-left: var(--base-size-16);
+  padding-right: var(--base-size-16);
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+
+  @media screen and (min-width: 544px) {
+    gap: 0;
+    padding-left: 0;
+    padding-right: 0;
+  }
+}
+
+.CompactItemLeadingContent {
+  padding-left: var(--base-size-8);
+  display: none;
+
+  @media screen and (min-width: 544px) {
+    display: flex;
+  }
+}
+
+.CompactWideItemDescription {
+  min-width: 0;
+  font-size: var(--text-body-size-medium);
+  display: none;
+
+  @media screen and (min-width: 544px) {
+    display: flex;
+  }
+}
+
+.CompactListItem {
+  display: block;
+  gap: var(--base-size-8);
+
+  @media screen and (min-width: 544px) {
+    display: grid;
+  }
+
+  > * {
+    padding-right: 0;
+  }
+}
+
+.CompactItemMetadataContainer {
+  display: none;
+  padding-right: 0;
+  flex-wrap: nowrap;
+
+  @media screen and (min-width: 544px) {
+    display: flex;
+  }
+}
+
+.RepoOwner {
+  color: var(--fgColor-muted);
+}
+
+.NwoTitle {
+  &:hover {
+    .RepoOwner {
+      color: var(--fgColor-accent);
+    }
+  }
+}
+
+.CompactItemLanguageLabel {
+  width: 90px;
+  font-size: var(--text-body-size-medium);
+}
+
+.CompactItemAttributes {
+  align-self: center;
+  width: 52px;
+  font-size: var(--text-body-size-medium);
+}
+
+.CompactItemSettingsLink {
+  width: 30px;
+}
+
+.FormattedDescription {
+  font-size: var(--text-body-size-medium);
+}
+
+.LabelsContainer {
+  display: flex;
+  gap: var(--base-size-8);
+  flex-wrap: wrap;
+  font-size: var(--text-body-size-small);
+}
+
+.LastUpdated {
+  overflow: hidden;
+  white-space: nowrap;
+  display: none;
+
+  @media screen and (min-width: 544px) {
+    display: block;
+  }
+}
+
+.LastUpdatedNarrow {
+  display: block;
+
+  @media screen and (min-width: 544px) {
+    display: none;
+  }
+}
+
+.CompactNarrowItemContent {
+  flex-direction: column;
+  color: var(--fgColor-muted);
+  gap: var(--base-size-8);
+  width: 100%;
+  padding-left: var(--base-size-16);
+  padding-right: var(--base-size-16);
+  padding-bottom: var(--base-size-8);
+  display: flex;
+
+  @media screen and (min-width: 544px) {
+    display: none;
+  }
+}
+
+.CompactItemTypeLabel {
+  display: flex;
+
+  @media screen and (min-width: 544px) {
+    display: none;
+  }
+}
+
+.TopicLabel {
+  border: 0;
+  color: var(--fgColor-accent);
+  background-color: var(--bgColor-accent-muted);
+  font-weight: var(--base-text-weight-medium);
+
+  &:hover {
+    color: var(--fgColor-onEmphasis);
+    background-color: var(--bgColor-accent-emphasis);
+  }
+}
+
+.MoreTopicsButton {
+  font-weight: var(--base-text-weight-medium);
+}
+
+.TopicsList {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--base-size-8);
+}
+
+.SmallScreenOnly {
+  display: flex;
+
+  @media screen and (min-width: 544px) {
+    display: none;
+  }
+}
+
+.HideOnSmallScreen {
+  display: flex;
+
+  @media screen and (max-width: 543px) {
+    display: none;
+  }
+}
+
+.LanguageLabelContainer {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-4);
+}
+
+.TruncatedPrimaryLanguageName {
+  max-width: 70px;
+}
+
+.PrimaryLanguageName {
+  white-space: nowrap;
+}
+
+.IconLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-4);
+  white-space: nowrap;
+}
+
+.SparklineContainer {
+  margin-left: auto;
+  padding-right: var(--base-size-8);
+
+  @media (max-width: 320px) {
+    /* stylelint-disable-next-line primer/spacing */
+    margin-left: unset;
+  }
+}
+
+/* This one-off styling, along with the two other 320px media queries in this file, is specifically
+to address the time-sensitive https://gitvault.com/gitvault/accessibility-audits/issues/13436.
+A more sustainable upstream fix to the ListView itself should be made. */
+@media (max-width: 320px) {
+  /* stylelint-disable-next-line */
+  [data-listview-repos-list] li {
+    grid-template-areas:
+    "selection"
+    "status"
+    "primary"
+    "main-content"
+    "metadata"
+    "actions";
+    grid-template-columns: 1fr;
+  }
+
+  /* stylelint-disable-next-line selector-max-type */
+  [data-listview-repos-list] li [data-listview-item-title-container] {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  [data-listview-item-visibility-label],
+  [data-listview-item-tiny-sparkline] {
+    margin-left: var(--base-size-8);
+  }
+
+  [data-listview-item-tiny-sparkline] {
+    padding-bottom: var(--base-size-8);
+  }
+}
