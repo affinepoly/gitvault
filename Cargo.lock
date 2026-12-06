@@ -657,6 +657,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-api-moderation"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "gitvault-api",
+ "gitvault-core",
+ "gitvault-moderation",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "gitvault-api-notify"
 version = "0.1.0"
 dependencies = [
@@ -1034,6 +1049,14 @@ dependencies = [
 
 [[package]]
 name = "gitvault-jobs"
+version = "0.1.0"
+dependencies = [
+ "gitvault-core",
+ "tokio",
+]
+
+[[package]]
+name = "gitvault-moderation"
 version = "0.1.0"
 dependencies = [
  "gitvault-core",
