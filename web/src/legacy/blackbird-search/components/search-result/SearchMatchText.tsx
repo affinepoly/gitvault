@@ -1,7 +1,7 @@
 // Legacy source: packages/blackbird-search/components/search-result/SearchMatchText.tsx (internal imports rewritten to local paths).
 import type {SafeHTMLString} from '../../../shims/safe-html'
 import {clsx} from 'clsx'
-import type {CSSProperties} from 'react'
+import {Fragment, type CSSProperties} from 'react'
 
 import styles from './SearchMatchText.module.css'
 
@@ -42,7 +42,7 @@ export default function SearchMatchText({text, fontWeight, className, lang}: Sea
     >
       {highlightSegments(text).map((seg, i) =>
         // eslint-disable-next-line @eslint-react/no-array-index-key
-        seg.match ? <em key={i}>{seg.text}</em> : <span key={i}>{seg.text}</span>,
+        seg.match ? <em key={i}>{seg.text}</em> : <Fragment key={i}>{seg.text}</Fragment>,
       )}
     </span>
   )
@@ -54,10 +54,18 @@ export default function SearchMatchText({text, fontWeight, className, lang}: Sea
  * rendering markup.
  */
 export function highlightSegments(html: string): {text: string; match: boolean}[] {
+  // Entities are decoded by hand: DOMParser would drop whitespace at the edges of each piece.
+  const named: Record<string, string> = {amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0'}
   const decode = (h: string) =>
-    typeof DOMParser === 'undefined'
-      ? h.replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
-      : (new DOMParser().parseFromString(h, 'text/html').body.textContent ?? '')
+    h
+      .replace(/<[^>]*>/g, '')
+      .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
+        if (e[0] === '#') {
+          const code = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)
+          return Number.isFinite(code) ? String.fromCodePoint(code) : m
+        }
+        return named[e.toLowerCase()] ?? m
+      })
   return html
     .split(/(<em>[\s\S]*?<\/em>)/)
     .filter(part => part !== '')

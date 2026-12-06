@@ -1,3 +1,5 @@
-/* Legacy source: packages/blackbird-search/components/FacetsPane/TypeGroup.module.css */
-// extracted by css-extract-rspack-plugin
-export default {"resolvedCountLabel":"TypeGroup-module__resolvedCountLabel__Fg4dj"};
+/* Legacy source: packages/blackbird-search/components/FacetsPane/TypeGroup.module.css
+   (the dump only had the class map; the rule is rewritten to match LazyCounter's counter). */
+.resolvedCountLabel {
+  color: var(--fgColor-muted);
+}
