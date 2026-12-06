@@ -13,7 +13,7 @@
 //! - [`signature`]: `X-Hub-Signature` (sha1) and `X-Hub-Signature-256`.
 //! - [`payload`]: the push payload and the delivery envelope and headers.
 //! - [`delivery`]: the HTTP sender port, delivery policy, status labels, redelivery.
-//! - [`consumer`]: the outbox consumer that turns `OutboxEvent`s into deliveries.
+//! - [`consumer`]: the outbox consumer that turns outbox `RefUpdated` envelopes into deliveries.
 
 pub mod consumer;
 pub mod delivery;

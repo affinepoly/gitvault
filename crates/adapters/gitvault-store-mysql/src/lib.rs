@@ -3,9 +3,14 @@
 //! One call = one transaction (fundamental 01, step 3): the history row and
 //! every outbox row commit together or not at all. Errors are mapped to
 //! `StorageError` (fundamental 04); MySQL error codes never leave this crate.
+//!
+//! Outbox rows hold the JSON envelope (`schema_version` and `payload`,
+//! migration `0002_outbox_envelope.sql`). `MysqlTransactional` also
+//! implements the relay's `OutboxSource`.
 
 use gitvault_core::error::StorageError;
-use gitvault_core::ports::{OutboxEvent, PushRecord, Transactional};
+use gitvault_core::outbox::{DecodeError, EventId, OutboxPayload, OutboxRecord, OutboxSource, Undecodable, SCHEMA_VERSION};
+use gitvault_core::ports::{OutboxEnvelope, PushRecord, Transactional};
 use sqlx::MySqlPool;
 
 pub mod protection;
@@ -47,7 +52,7 @@ impl MysqlTransactional {
     /// Writes the history row and outbox rows in one transaction.
     /// Dropping the transaction without `commit` rolls it back, so an early
     /// return or a cancelled future never leaves partial writes.
-    async fn commit(&self, record: &PushRecord, outbox: &[OutboxEvent]) -> Result<(), StorageError> {
+    async fn commit(&self, record: &PushRecord, outbox: &[OutboxEnvelope]) -> Result<(), StorageError> {
         let mut tx = self.pool.begin().await.map_err(|e| map_error(&e, "transaction"))?;
 
         sqlx::query(
@@ -64,15 +69,25 @@ impl MysqlTransactional {
         .map_err(|e| map_error(&e, "ref_history"))?;
 
         for event in outbox {
+            let (ref_name, new_oid) = match &event.payload {
+                OutboxPayload::RefUpdated { ref_name, after, .. } => {
+                    (Some(ref_name.as_str().as_bytes()), Some(after.as_str()))
+                }
+                _ => (None, None),
+            };
             sqlx::query(
                 "INSERT INTO outbox \
-                 (repository_id, kind, ref_name, new_oid, created_at) \
-                 VALUES (?, ?, ?, ?, UTC_TIMESTAMP(6))",
+                 (repository_id, kind, schema_version, actor_id, occurred_at, payload, ref_name, new_oid, created_at) \
+                 VALUES (?, ?, ?, ?, FROM_UNIXTIME(? / 1000.0), ?, ?, ?, UTC_TIMESTAMP(6))",
             )
             .bind(event.repo.get())
-            .bind(event.kind)
-            .bind(event.ref_name.as_str().as_bytes())
-            .bind(event.new_oid.as_str())
+            .bind(event.payload.kind())
+            .bind(SCHEMA_VERSION)
+            .bind(event.actor)
+            .bind(event.occurred_at.0)
+            .bind(event.encode())
+            .bind(ref_name)
+            .bind(new_oid)
             .execute(&mut *tx)
             .await
             .map_err(|e| map_error(&e, "outbox"))?;
@@ -86,9 +101,61 @@ impl Transactional for MysqlTransactional {
     fn commit_ref_update<'a>(
         &'a self,
         record: &'a PushRecord,
-        outbox: &'a [OutboxEvent],
+        outbox: &'a [OutboxEnvelope],
     ) -> impl std::future::Future<Output = Result<(), StorageError>> + Send + 'a {
         self.commit(record, outbox)
+    }
+}
+
+/// Turns a fetched row into a record. A NULL payload is a row written
+/// before migration 0002.
+pub fn decode_row(id: u64, payload: Option<&str>) -> Result<OutboxRecord, Undecodable> {
+    let id = EventId(id);
+    let Some(json) = payload else {
+        return Err(Undecodable { id, error: DecodeError::Malformed("row has no payload (pre-0002)".into()) });
+    };
+    OutboxEnvelope::decode(json).map(|envelope| OutboxRecord { id, envelope }).map_err(|error| Undecodable { id, error })
+}
+
+type Fetched = Vec<Result<OutboxRecord, Undecodable>>;
+
+impl MysqlTransactional {
+    async fn fetch(&self, limit: usize) -> Result<Fetched, StorageError> {
+        use sqlx::Row;
+        let rows = sqlx::query(
+            "SELECT id, CAST(payload AS CHAR) AS payload FROM outbox \
+             WHERE published_at IS NULL ORDER BY id LIMIT ?",
+        )
+        .bind(limit as u64)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_error(&e, "outbox"))?;
+        Ok(rows
+            .iter()
+            .map(|r| decode_row(r.get::<u64, _>("id"), r.get::<Option<String>, _>("payload").as_deref()))
+            .collect())
+    }
+
+    async fn mark(&self, id: EventId) -> Result<(), StorageError> {
+        sqlx::query("UPDATE outbox SET published_at = UTC_TIMESTAMP(6) WHERE id = ? AND published_at IS NULL")
+            .bind(id.0)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| map_error(&e, "outbox"))?;
+        Ok(())
+    }
+}
+
+impl OutboxSource for MysqlTransactional {
+    fn fetch_unpublished(
+        &self,
+        limit: usize,
+    ) -> impl std::future::Future<Output = Result<Fetched, StorageError>> + Send + '_ {
+        self.fetch(limit)
+    }
+
+    fn mark_published(&self, id: EventId) -> impl std::future::Future<Output = Result<(), StorageError>> + Send + '_ {
+        self.mark(id)
     }
 }
 
@@ -100,6 +167,13 @@ mod tests {
     fn unknown_database_error_becomes_other_and_keeps_detail_internal() {
         let err = sqlx::Error::RowNotFound;
         assert!(matches!(map_error(&err, "ref_history"), StorageError::Other(_)));
+    }
+
+    #[test]
+    fn pre_0002_rows_are_undecodable_not_dropped() {
+        let err = decode_row(5, None).unwrap_err();
+        assert_eq!(err.id, EventId(5));
+        assert!(matches!(err.error, DecodeError::Malformed(_)));
     }
 
     #[test]

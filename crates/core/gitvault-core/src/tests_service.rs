@@ -32,12 +32,19 @@ mod tests {
         let (prot, hooks) = (MemProtections::default(), MemHooks::default());
         let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default() };
 
-        let out = svc.update_ref(&Principal::Anonymous, update(A, B)).await.unwrap();
+        let out = svc.update_ref(&Principal::Actor { id: 7 }, update(A, B)).await.unwrap();
 
         assert_eq!(out.after, oid(B));
         assert_eq!(refs.get(repo(), &name()), Some(oid(B)));
         assert_eq!(db.records().len(), 1);
-        assert_eq!(db.outbox().len(), 1);
+        let outbox = db.outbox();
+        assert_eq!(outbox.len(), 1);
+        assert_eq!(outbox[0].actor, Some(7));
+        assert_eq!(outbox[0].repo, repo());
+        assert_eq!(
+            outbox[0].payload,
+            crate::outbox::OutboxPayload::RefUpdated { ref_name: name(), before: oid(A), after: oid(B), forced: None }
+        );
         assert!(rec.queued().is_empty());
     }
 

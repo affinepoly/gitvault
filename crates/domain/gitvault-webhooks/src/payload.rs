@@ -63,7 +63,7 @@ pub struct Pusher {
 }
 
 /// A ref update, the input of the push, create and delete events. Built from
-/// an `OutboxEvent` plus the `before` value, which the outbox row does not carry.
+/// an outbox `RefUpdated` payload plus the pusher looked up from its actor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RefUpdate {
     pub ref_name: String,

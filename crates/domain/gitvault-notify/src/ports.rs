@@ -124,9 +124,14 @@ pub trait Directory {
 }
 
 /// Idempotency for the outbox consumer (fundamental 08, decision 4).
+///
+/// `mark` runs after the effects. A database-backed implementation should
+/// write it in the same transaction as the inbox writes (fundamental 08,
+/// decision 4); until the stores share a transaction, a crash between the
+/// effects and `mark` re-runs the event (at-least-once), never loses it.
 pub trait ProcessedEvents {
-    /// Records `id`; returns false if it was already recorded.
-    fn record(&self, id: u64) -> impl Future<Output = Result<bool, StorageError>> + Send + '_;
+    fn is_processed(&self, id: u64) -> impl Future<Output = Result<bool, StorageError>> + Send + '_;
+    fn mark(&self, id: u64) -> impl Future<Output = Result<(), StorageError>> + Send + '_;
 }
 
 /// Hand-off to the email sender (a separate job).

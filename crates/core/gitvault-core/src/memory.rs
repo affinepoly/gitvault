@@ -11,9 +11,10 @@ use crate::auth::{Action, AuthError, Authenticator, Authorizer, Decision, Princi
 use crate::error::{GitError, StorageError};
 use crate::ids::RepoId;
 use crate::ports::{
-    HookOutcome, OutboxEvent, PreReceiveHooks, ProtectionStore, PushRecord, ReconcileQueue, RefEntry, RefReader,
+    HookOutcome, OutboxEnvelope, PreReceiveHooks, ProtectionStore, PushRecord, ReconcileQueue, RefEntry, RefReader,
     RefStore, RepoDirectory, RepoInfo, RulesetStore, Transactional,
 };
+use crate::outbox::{DeadLetters, EventId, OutboxRecord, OutboxSource, ProcessedLog, Undecodable};
 use crate::protection::BranchProtection;
 use crate::rulesets::{RepositoryRulesets, Ruleset};
 use crate::refs::{ObjectType, Oid, RefName, UpdateRef};
@@ -146,7 +147,7 @@ impl RefReader for MemRefs {
 pub struct MemDb {
     fail_with: Mutex<Option<StorageError>>,
     records: Mutex<Vec<PushRecord>>,
-    outbox: Mutex<Vec<OutboxEvent>>,
+    outbox: Mutex<Vec<OutboxEnvelope>>,
 }
 
 impl MemDb {
@@ -159,11 +160,11 @@ impl MemDb {
         self.records.lock().unwrap().clone()
     }
 
-    pub fn outbox(&self) -> Vec<OutboxEvent> {
+    pub fn outbox(&self) -> Vec<OutboxEnvelope> {
         self.outbox.lock().unwrap().clone()
     }
 
-    fn commit_now(&self, record: &PushRecord, outbox: &[OutboxEvent]) -> Result<(), StorageError> {
+    fn commit_now(&self, record: &PushRecord, outbox: &[OutboxEnvelope]) -> Result<(), StorageError> {
         // All-or-nothing: check failure before any write.
         if let Some(e) = self.fail_with.lock().unwrap().take() {
             return Err(e);
@@ -178,7 +179,7 @@ impl Transactional for MemDb {
     fn commit_ref_update<'a>(
         &'a self,
         record: &'a PushRecord,
-        outbox: &'a [OutboxEvent],
+        outbox: &'a [OutboxEnvelope],
     ) -> impl Future<Output = Result<(), StorageError>> + Send + 'a {
         std::future::ready(self.commit_now(record, outbox))
     }
@@ -393,5 +394,118 @@ impl PreReceiveHooks for MemHooks {
             _ => HookOutcome::Accepted,
         };
         std::future::ready(Ok(outcome))
+    }
+}
+
+/// In-memory outbox table for relay tests.
+#[derive(Default)]
+pub struct MemOutbox {
+    rows: Mutex<Vec<(EventId, String, bool)>>,
+    fail_next_mark: Mutex<bool>,
+}
+
+impl MemOutbox {
+    /// Appends an encoded envelope and returns its id.
+    pub fn append(&self, env: OutboxEnvelope) -> EventId {
+        self.append_raw(&env.encode())
+    }
+
+    pub fn append_raw(&self, json: &str) -> EventId {
+        let mut rows = self.rows.lock().unwrap();
+        let id = EventId(rows.len() as u64 + 1);
+        rows.push((id, json.to_owned(), false));
+        id
+    }
+
+    /// The next `mark_published` fails, as if the relay crashed after dispatch.
+    pub fn fail_next_mark(&self) {
+        *self.fail_next_mark.lock().unwrap() = true;
+    }
+
+    pub fn unpublished(&self) -> Vec<EventId> {
+        self.rows.lock().unwrap().iter().filter(|r| !r.2).map(|r| r.0).collect()
+    }
+}
+
+type Fetched = Vec<Result<OutboxRecord, Undecodable>>;
+
+impl OutboxSource for MemOutbox {
+    fn fetch_unpublished(&self, limit: usize) -> impl Future<Output = Result<Fetched, StorageError>> + Send + '_ {
+        let rows = self.rows.lock().unwrap();
+        let out = rows
+            .iter()
+            .filter(|r| !r.2)
+            .take(limit)
+            .map(|(id, json, _)| match OutboxEnvelope::decode(json) {
+                Ok(envelope) => Ok(OutboxRecord { id: *id, envelope }),
+                Err(error) => Err(Undecodable { id: *id, error }),
+            })
+            .collect();
+        std::future::ready(Ok(out))
+    }
+
+    fn mark_published(&self, id: EventId) -> impl Future<Output = Result<(), StorageError>> + Send + '_ {
+        let result = if std::mem::take(&mut *self.fail_next_mark.lock().unwrap()) {
+            Err(StorageError::Unavailable)
+        } else {
+            for r in self.rows.lock().unwrap().iter_mut().filter(|r| r.0 == id) {
+                r.2 = true;
+            }
+            Ok(())
+        };
+        std::future::ready(result)
+    }
+}
+
+impl<T: OutboxSource + Sync> OutboxSource for &T {
+    fn fetch_unpublished(&self, limit: usize) -> impl Future<Output = Result<Fetched, StorageError>> + Send + '_ {
+        (**self).fetch_unpublished(limit)
+    }
+    fn mark_published(&self, id: EventId) -> impl Future<Output = Result<(), StorageError>> + Send + '_ {
+        (**self).mark_published(id)
+    }
+}
+
+/// In-memory processed-id log, keyed by consumer name.
+#[derive(Default)]
+pub struct MemProcessedLog {
+    ids: Mutex<std::collections::BTreeSet<(String, EventId)>>,
+}
+
+impl ProcessedLog for MemProcessedLog {
+    fn is_processed<'a>(&'a self, consumer: &'a str, id: EventId) -> impl Future<Output = Result<bool, StorageError>> + Send + 'a {
+        std::future::ready(Ok(self.ids.lock().unwrap().contains(&(consumer.to_owned(), id))))
+    }
+    fn mark<'a>(&'a self, consumer: &'a str, id: EventId) -> impl Future<Output = Result<(), StorageError>> + Send + 'a {
+        self.ids.lock().unwrap().insert((consumer.to_owned(), id));
+        std::future::ready(Ok(()))
+    }
+}
+
+impl<T: ProcessedLog + Sync> ProcessedLog for &T {
+    fn is_processed<'a>(&'a self, consumer: &'a str, id: EventId) -> impl Future<Output = Result<bool, StorageError>> + Send + 'a {
+        (**self).is_processed(consumer, id)
+    }
+    fn mark<'a>(&'a self, consumer: &'a str, id: EventId) -> impl Future<Output = Result<(), StorageError>> + Send + 'a {
+        (**self).mark(consumer, id)
+    }
+}
+
+/// In-memory dead-letter queue.
+#[derive(Default)]
+pub struct MemDeadLetters {
+    letters: Mutex<Vec<(EventId, String)>>,
+}
+
+impl MemDeadLetters {
+    pub fn letters(&self) -> Vec<(EventId, String)> {
+        self.letters.lock().unwrap().clone()
+    }
+}
+
+impl DeadLetters for MemDeadLetters {
+    fn dead_letter<'a>(&'a self, id: EventId, reason: &'a str) -> impl Future<Output = Result<(), StorageError>> + Send + 'a {
+        self.letters.lock().unwrap().push((id, reason.to_owned()));
+        std::future::ready(Ok(()))
     }
 }
