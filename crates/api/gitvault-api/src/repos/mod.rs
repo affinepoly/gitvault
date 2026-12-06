@@ -67,6 +67,14 @@ pub trait ReposBackend: Send + Sync + 'static {
     fn now(&self) -> i64;
     /// `repo.empty?`: no refs.
     fn repo_is_empty(&self, repo: RepoId) -> impl Future<Output = bool> + Send + '_;
+    /// Creates the new repository's bare git directory through the git
+    /// layer (legacy `setup_git_repository`). A failure makes creation fail:
+    /// a repository row without a git directory is never left active.
+    fn init_repository<'a>(
+        &'a self,
+        repo: RepoId,
+        default_branch: &'a str,
+    ) -> impl Future<Output = std::result::Result<(), String>> + Send + 'a;
     /// `refs/heads/<name>` exists.
     fn branch_exists<'a>(&'a self, repo: RepoId, name: &'a str) -> impl Future<Output = bool> + Send + 'a;
 }

@@ -223,6 +223,13 @@ fn new_repo(data: &Value, visibility: Visibility) -> NewRepo {
 }
 
 async fn created<B: ReposBackend>(b: &B, principal: &Principal, repo: &Repository) -> Result<Response> {
+    // The row is useless without its git directory: when the git layer
+    // cannot create it, the row is removed again and creation fails like
+    // legacy's `GH::Result::Error::NotSaved` (repositories.rb:530-531).
+    if b.init_repository(repo.id, &repo.default_branch).await.is_err() {
+        service::delete(b.repos(), repo, b.now()).await.map_err(store_err)?;
+        return Err(RError::new(500, CREATE_FAILURE_MESSAGE));
+    }
     let acc = access(b, principal, repo);
     let r = full_body(b, repo, hash_options(&acc, true)).await?;
     Ok(with_status(r, StatusCode::CREATED))

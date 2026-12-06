@@ -34,6 +34,8 @@ const ORG: u64 = 100;
 #[derive(Default)]
 struct Git {
     branches: Mutex<HashMap<RepoId, HashSet<String>>>,
+    /// Repositories whose git directory cannot be created.
+    fail_init: Mutex<HashSet<RepoId>>,
 }
 
 type Authz = CredentialAuthorizer<AbilityAuthorizer<RepoAbilities<MemRepoStore>>, AbilityAuthorizer<RepoAbilities<MemRepoStore>>>;
@@ -78,6 +80,13 @@ impl ReposBackend for TestBackend {
     fn repo_is_empty(&self, repo: RepoId) -> impl Future<Output = bool> + Send + '_ {
         let empty = self.git.branches.lock().unwrap().get(&repo).is_none_or(|b| b.is_empty());
         async move { empty }
+    }
+    fn init_repository<'a>(&'a self, repo: RepoId, _: &'a str) -> impl Future<Output = Result<(), String>> + Send + 'a {
+        let fail = self.git.fail_init.lock().unwrap().contains(&repo);
+        if !fail {
+            self.git.branches.lock().unwrap().entry(repo).or_default();
+        }
+        async move { if fail { Err("disk full".into()) } else { Ok(()) } }
     }
     fn branch_exists<'a>(&'a self, repo: RepoId, name: &'a str) -> impl Future<Output = bool> + Send + 'a {
         let e = self.git.branches.lock().unwrap().get(&repo).is_some_and(|b| b.contains(name));
@@ -722,4 +731,24 @@ mod narrowing {
         let r = call(&w, "POST", "/organizations/100/repos", Some("admin"), Some(r#"{"name":"bot"}"#)).await;
         assert_eq!(r.status, StatusCode::CREATED);
     }
+}
+
+#[tokio::test]
+async fn creation_fails_when_the_git_directory_cannot_be_made() {
+    let w = world();
+    // The next id the in-memory store hands out (after 21).
+    let next = RepoId::new(22).unwrap();
+    w.b.git.fail_init.lock().unwrap().insert(next);
+    let r = call(&w, "POST", "/user/repos", Some("octo"), Some(r#"{"name":"broken"}"#)).await;
+    assert_eq!(r.status.as_u16(), 500, "{}", r.raw);
+    assert_eq!(r.body["message"], gitvault_repos::service::CREATE_FAILURE_MESSAGE);
+    // No active row is left behind.
+    let octo = Account::user(OCTO, "octo");
+    let row = sync(service::find_by_nwo(&*w.b.repos, &octo, "broken")).unwrap();
+    assert!(row.as_ref().is_none_or(|r| !r.active), "{row:?}");
+    assert!(!w.b.repos.get_sync(22).active);
+}
+
+fn sync<F: Future>(f: F) -> F::Output {
+    futures_lite_block_on(f)
 }

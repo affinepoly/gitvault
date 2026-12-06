@@ -54,8 +54,8 @@ Domain logic ported from legacy packages, each with ports and in-memory adapters
 
 ### `crates/api`
 
-- `gitvault-api`: HTTP API (axum). Ref endpoints (all 8 from `git_refs.rb`), git objects and contents, repositories, branches and compare, releases, auth headers and token revocation, and `platform` middleware (media types, versioning, rate limits, ETags, pagination). `app::app(Arc<AppState>)` mounts every module behind request id, then `auth::middleware` (authenticates once; handlers read the principal through `shared::request::Authed`), then the rest of the platform stack. `AppState` wires the git adapter to in-memory stores. `shared` holds the time formats, node ids, commit bodies, request steps and the splat-route suffix rules. Each module's `routes()` still works on its own (handlers then authenticate from the header, as before). **Writes are not safe to expose yet** (see below).
-- `gitvault-server`: binary serving `app::app` with the git CLI under `GITVAULT_GIT_ROOT` and in-memory stores; settings in `src/config.rs` (env only, fail fast, no secrets). MySQL is not wired: `GITVAULT_MYSQL_URL` is refused.
+- `gitvault-api`: HTTP API (axum). Ref endpoints (all 8 from `git_refs.rb`), git objects and contents, repositories, branches and compare, releases, auth headers and token revocation, and `platform` middleware (media types, versioning, rate limits, ETags, pagination). `app::app(Arc<AppState>)` mounts every module behind request id, then `auth::middleware` (authenticates once; handlers read the principal through `shared::request::Authed`), then the rest of the platform stack. `AppState` wires the git adapter to in-memory stores. `shared` holds the time formats, node ids, commit bodies, request steps and the splat-route suffix rules. Each module's `routes()` still works on its own (handlers then authenticate from the header, as before). Mutating requests are refused with 503 unless `AppState::allow_ephemeral_writes` is on, because the stores are in memory (see below).
+- `gitvault-server`: binary serving `app::app` with the git CLI under `GITVAULT_GIT_ROOT` and in-memory stores; settings in `src/config.rs` (env only, fail fast, no secrets). MySQL is not wired: `GITVAULT_MYSQL_URL` is refused, and writes stay off unless `GITVAULT_ALLOW_EPHEMERAL_WRITES=true`.
 - `gitvault-worker`: binary running the outbox relay (webhooks consumer) and the reconciler against MySQL and the git CLI; settings in `src/config.rs`; `--once` drains and exits. Webhook delivery is plain HTTP only (no TLS client yet); the notifications consumer is refused until its `Directory`/`Outgoing` ports have production adapters.
 
 ## Out of scope
@@ -66,7 +66,7 @@ Domain logic ported from legacy packages, each with ports and in-memory adapters
 
 ## Not yet built
 
-- Persistent wiring in `gitvault-server` (MySQL stores, token store); a repository created through the API gets no bare repository on disk.
+- Persistent wiring in `gitvault-server` (MySQL stores, token store).
 - Persistent stores for rulesets, releases, issues, pulls, timeline, notifications, checks, webhooks, apps and tokens (only in-memory adapters exist), and a MySQL users adapter.
 - Wiring `CredentialAuthorizer` (user abilities intersected with token and installation grants) and an installation-token authenticator into the production backend; only the in-memory pieces and tests use them so far.
 - Giving the API backend a `StatusCheckOracle` (it passes `FailClosedStatusChecks`, so required status checks still fail closed on API writes).

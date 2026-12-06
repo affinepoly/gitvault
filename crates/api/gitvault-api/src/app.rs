@@ -27,6 +27,7 @@ use std::task::{Context, Poll, Waker};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::extract::{Request, State};
+use axum::http::Method;
 use axum::middleware::{from_fn, from_fn_with_state, Next};
 use axum::response::Response;
 use axum::Router;
@@ -175,6 +176,11 @@ pub struct AppState<G, H = MemHooks> {
     api: ApiConfig,
     repos_config: ReposConfig,
     pub platform: Arc<Platform>,
+    /// Whether mutating requests reach handlers whose stores are in memory
+    /// only (everything but git today). Off by default: see
+    /// [`write_guard`]. `gitvault-server` sets it from
+    /// `GITVAULT_ALLOW_EPHEMERAL_WRITES`.
+    pub allow_ephemeral_writes: bool,
 }
 
 impl<G, H> AppState<G, H> {
@@ -217,7 +223,15 @@ impl<G, H> AppState<G, H> {
             api,
             config,
             platform,
+            allow_ephemeral_writes: false,
         }
+    }
+
+    /// Lets mutating requests through to the in-memory stores (tests,
+    /// development). Their effects are lost when the process exits.
+    pub fn with_ephemeral_writes(mut self, on: bool) -> Self {
+        self.allow_ephemeral_writes = on;
+        self
     }
 
     /// Replaces the platform settings (rate limits, versions, clock).
@@ -227,9 +241,29 @@ impl<G, H> AppState<G, H> {
     }
 }
 
+/// Creating a repository's bare git directory. Implemented by the git CLI
+/// adapter; it moves no refs.
+pub trait RepoInit: Send + Sync {
+    fn init_bare<'a>(
+        &'a self,
+        repo: RepoId,
+        default_branch: &'a str,
+    ) -> impl Future<Output = Result<(), gitvault_core::error::GitError>> + Send + 'a;
+}
+
+impl<L: gitvault_git::RepoLocator + 'static> RepoInit for gitvault_git::GitCli<L> {
+    fn init_bare<'a>(
+        &'a self,
+        repo: RepoId,
+        default_branch: &'a str,
+    ) -> impl Future<Output = Result<(), gitvault_core::error::GitError>> + Send + 'a {
+        gitvault_git::GitCli::init_bare(self, repo, default_branch)
+    }
+}
+
 /// What the git adapter must provide.
-pub trait GitAdapter: RefStore + RefReader + ObjectReader + CompareReader + Send + Sync + 'static {}
-impl<T: RefStore + RefReader + ObjectReader + CompareReader + Send + Sync + 'static> GitAdapter for T {}
+pub trait GitAdapter: RefStore + RefReader + ObjectReader + CompareReader + RepoInit + Send + Sync + 'static {}
+impl<T: RefStore + RefReader + ObjectReader + CompareReader + RepoInit + Send + Sync + 'static> GitAdapter for T {}
 
 impl<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static> Backend for AppState<G, H> {
     type Refs = G;
@@ -332,6 +366,9 @@ impl<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static> ReposBackend for
     }
     async fn repo_is_empty(&self, repo: RepoId) -> bool {
         self.git.list_refs(repo, "").await.map_or(true, |r| r.is_empty())
+    }
+    async fn init_repository(&self, repo: RepoId, default_branch: &str) -> Result<(), String> {
+        self.git.init_bare(repo, default_branch).await.map_err(|e| format!("{e:?}"))
     }
     async fn branch_exists(&self, repo: RepoId, name: &str) -> bool {
         let qualified = format!("refs/heads/{name}");
@@ -439,14 +476,47 @@ pub struct AppOptions<K> {
     /// `extra` serves `GET /repositories/{id}/commits/{*rest}` (a dispatcher
     /// in front of [`git_objects::get_commit`]), so it is left out here.
     pub extra_serves_get_commit: bool,
+    /// Mutating-verb paths that change no state (such as `POST /markdown`),
+    /// which [`write_guard`] lets through even when ephemeral writes are off.
+    pub write_exempt: fn(&Method, &str) -> bool,
+    /// `extra` already serves this module's core routes (refs, repos,
+    /// objects, branches, releases, credentials) over a wider state, so they
+    /// are not merged here.
+    pub extra_serves_core: bool,
 }
+
+/// Refuses a mutating request when the state's stores are in memory only and
+/// `allow_ephemeral_writes` is off: 503 with a fixed message (legacy answers
+/// 503 when a write path is unavailable, e.g. pulls.rb:737). Safe methods
+/// (GET, HEAD, OPTIONS) and `exempt` paths pass.
+pub async fn write_guard(allow: bool, exempt: fn(&Method, &str) -> bool, cfg: &ApiConfig, req: Request, next: Next) -> Response {
+    let m = req.method();
+    if allow || *m == Method::GET || *m == Method::HEAD || *m == Method::OPTIONS || exempt(m, req.uri().path()) {
+        return next.run(req).await;
+    }
+    ApiError::new(503, EPHEMERAL_WRITES_REFUSED).render(cfg)
+}
+
+/// The body message of [`write_guard`]'s 503.
+pub const EPHEMERAL_WRITES_REFUSED: &str =
+    "Writes are disabled: this server keeps its data in memory only. Set GITVAULT_ALLOW_EPHEMERAL_WRITES=true to accept writes that are lost on restart.";
 
 /// Every module's routes behind the middleware stack described in the
 /// module docs, with the URL rewrite in front. Unknown paths are the legacy
 /// JSON 404.
 pub fn app<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static>(state: Arc<AppState<G, H>>) -> Router {
     let keys = Arc::new(StateKeys(state.clone()));
-    app_with(state, Router::new(), AppOptions { keys, skip_auth: |_| false, extra_serves_get_commit: false })
+    app_with(
+        state,
+        Router::new(),
+        AppOptions {
+            keys,
+            skip_auth: |_| false,
+            extra_serves_get_commit: false,
+            write_exempt: |_, _| false,
+            extra_serves_core: false,
+        },
+    )
 }
 
 /// [`app`] with more routes (other endpoint crates, already given their
@@ -459,22 +529,22 @@ where
 {
     type S<G, H> = AppState<G, H>;
     let api = state.api.clone();
-    let routes = Router::new()
-        .merge(crate::router(state.clone()))
-        .merge(auth::routes(state.clone()))
-        .merge(repos::routes::<S<G, H>>().with_state(state.clone()))
-        .merge(if opts.extra_serves_get_commit {
-            git_objects::routes_without_get_commit::<S<G, H>>().with_state(state.clone())
-        } else {
-            git_objects::routes::<S<G, H>>().with_state(state.clone())
-        })
-        .merge(branches::routes::<S<G, H>>().with_state(state.clone()))
-        .merge(releases::routes::<S<G, H>>().with_state(state.clone()))
+    let core = if opts.extra_serves_core {
+        Router::new()
+    } else {
+        core_routes(state.clone(), opts.extra_serves_get_commit)
+    };
+    let (allow, exempt, guard_cfg) = (state.allow_ephemeral_writes, opts.write_exempt, state.api.clone());
+    let routes = core
         .merge(extra)
         .fallback(move || {
             let api = api.clone();
             async move { not_found(&api) }
         })
+        .layer(from_fn(move |req: Request, next: Next| {
+            let cfg = guard_cfg.clone();
+            async move { write_guard(allow, exempt, &cfg, req, next).await }
+        }))
         .layer(from_fn_with_state(state.clone(), relocated_repo::<G, H>));
     let skip_auth = opts.skip_auth;
     let auth_state = state.clone();
@@ -491,6 +561,28 @@ where
         }))
         .layer(from_fn(platform::request_id::request_id));
     rewrite::wrap(stack, opts.keys, state.api.clone())
+}
+
+/// This crate's endpoint routes (refs, credentials, repositories, git
+/// objects, branches, releases) over any state that implements their
+/// backends, so an assembly with a wider state can serve them itself.
+/// `without_get_commit` leaves `GET /repositories/{id}/commits/{*rest}` to a
+/// dispatcher of the caller's.
+pub fn core_routes<B>(state: Arc<B>, without_get_commit: bool) -> Router
+where
+    B: AuthBackend + ReposBackend + ObjectsBackend + ReleasesBackend,
+{
+    Router::new()
+        .merge(crate::router(state.clone()))
+        .merge(auth::routes(state.clone()))
+        .merge(repos::routes::<B>().with_state(state.clone()))
+        .merge(if without_get_commit {
+            git_objects::routes_without_get_commit::<B>().with_state(state.clone())
+        } else {
+            git_objects::routes::<B>().with_state(state.clone())
+        })
+        .merge(branches::routes::<B>().with_state(state.clone()))
+        .merge(releases::routes::<B>().with_state(state))
 }
 
 /// The `before "/repositories/:repository_id/?*"` filter's redirect

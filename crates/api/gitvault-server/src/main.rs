@@ -37,12 +37,14 @@ async fn main() {
     };
     let result = match &cfg.hooks_dir {
         Some(dir) => {
-            let state = AppState::new(git, ScriptHooks::new(dir, locator.clone(), cfg.hook_timeout), app_cfg);
+            let state = AppState::new(git, ScriptHooks::new(dir, locator.clone(), cfg.hook_timeout), app_cfg)
+                .with_ephemeral_writes(cfg.allow_ephemeral_writes);
             seed_if_configured(&cfg, &state, &locator);
             serve(&cfg, state).await
         }
         None => {
-            let state = AppState::new(git, gitvault_core::memory::MemHooks::default(), app_cfg);
+            let state = AppState::new(git, gitvault_core::memory::MemHooks::default(), app_cfg)
+                .with_ephemeral_writes(cfg.allow_ephemeral_writes);
             seed_if_configured(&cfg, &state, &locator);
             serve(&cfg, state).await
         }
@@ -81,11 +83,12 @@ async fn serve<H: PreReceiveHooks + Send + Sync + 'static>(
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;
     // Config holds no secrets, so the summary is safe to print.
     eprintln!(
-        "gitvault-server: listening on {} (api {}, git root {}, hooks {})",
+        "gitvault-server: listening on {} (api {}, git root {}, hooks {}, writes {})",
         listener.local_addr()?,
         cfg.api_base,
         cfg.git_root.display(),
         cfg.hooks_dir.as_ref().map_or("none".into(), |d| d.display().to_string()),
+        if cfg.allow_ephemeral_writes { "ENABLED (in memory, lost on exit)" } else { "refused (503)" },
     );
     let router = app(Arc::new(state));
     axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>())

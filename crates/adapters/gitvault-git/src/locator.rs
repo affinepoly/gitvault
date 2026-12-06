@@ -7,6 +7,13 @@ use gitvault_core::ids::RepoId;
 /// Finds the bare repository for a `RepoId` on this host.
 pub trait RepoLocator: Send + Sync {
     fn locate(&self, repo: RepoId) -> Option<PathBuf>;
+
+    /// Where a new repository would be created on this host. `None` (the
+    /// default) means this locator cannot place new repositories, so
+    /// creation fails closed.
+    fn placement(&self, _repo: RepoId) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// `<root>/<repo_id>.git`. This matches the last path segment of the legacy
@@ -32,5 +39,9 @@ impl RepoLocator for FlatLocator {
     fn locate(&self, repo: RepoId) -> Option<PathBuf> {
         let path = self.path_for(repo);
         path.is_dir().then_some(path)
+    }
+
+    fn placement(&self, repo: RepoId) -> Option<PathBuf> {
+        Some(self.path_for(repo))
     }
 }

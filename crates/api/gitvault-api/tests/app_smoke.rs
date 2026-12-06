@@ -60,6 +60,10 @@ struct World {
 }
 
 fn world() -> World {
+    world_with(true)
+}
+
+fn world_with(writes: bool) -> World {
     let tmp = tempfile::tempdir().unwrap();
     let locator = FlatLocator::new(tmp.path());
     let dir = locator.path_for(RepoId::new(REPO).unwrap());
@@ -80,7 +84,8 @@ fn world() -> World {
             web_base: "https://gitvault.test".into(),
             avatars_base: "https://avatars.gitvault.test".into(),
         },
-    );
+    )
+    .with_ephemeral_writes(writes);
     let octo = Account::user(OCTO, "octo");
     state.accounts.insert(octo.clone());
     state.repos.put(Repository {
@@ -282,18 +287,43 @@ async fn a_repository_created_through_the_api_is_visible_to_the_git_endpoints() 
     let r = send(&w, req).await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
     let id = r.body["id"].as_u64().unwrap();
-    // Creating the repository does not create a bare repository on disk yet
-    // (a gap), so the git endpoints report it as missing...
+    // Creation made the bare repository through the git layer, so the git
+    // endpoints find the new row, authorize the creator, and list nothing.
     let auth = Some(format!("token {}", w.token));
-    let r = send(&w, get(&format!("/repositories/{id}/branches"), auth.clone())).await;
-    assert_eq!(r.status, StatusCode::NOT_FOUND);
-    // ...until one exists; then the row from the repository store is found
-    // and authorized (the creator owns it), and the list is empty.
-    let dir = w._tmp.path().join(format!("{id}.git"));
-    assert!(Command::new("git").args(["init", "--bare", "-q"]).arg(&dir).status().unwrap().success());
+    assert!(w._tmp.path().join(format!("{id}.git")).join("HEAD").is_file());
     let r = send(&w, get(&format!("/repositories/{id}/branches"), auth.clone())).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.body, json!([]));
     let r = send(&w, get(&format!("/repositories/{id}"), Some(format!("token {}", w.token)))).await;
     assert_eq!(r.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn writes_are_refused_by_default_on_in_memory_stores() {
+    let w = world_with(false);
+    let req = Request::post("/user/repos")
+        .header("authorization", format!("token {}", w.token))
+        .header("content-type", "application/json")
+        .body(Body::from(json!({ "name": "fresh" }).to_string()))
+        .unwrap();
+    let r = send(&w, req).await;
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        r.body,
+        json!({
+            "message": gitvault_api::app::EPHEMERAL_WRITES_REFUSED,
+            "documentation_url": format!("{DOCS}/rest"),
+            "status": "503"
+        })
+    );
+    // Nothing was created, on disk or in the store.
+    assert!(!std::fs::read_dir(w._tmp.path()).unwrap().any(|e| e.unwrap().file_name() != format!("{REPO}.git").as_str()));
+    // Reads still work.
+    let r = send(&w, get(&format!("/repositories/{REPO}"), Some(format!("token {}", w.token)))).await;
+    assert_eq!(r.status, StatusCode::OK);
+    let del = Request::delete(format!("/repositories/{REPO}/git/refs/heads/main"))
+        .header("authorization", format!("token {}", w.token))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(send(&w, del).await.status, StatusCode::SERVICE_UNAVAILABLE);
 }

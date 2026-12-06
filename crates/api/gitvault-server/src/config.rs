@@ -12,6 +12,7 @@
 //! | `GITVAULT_GIT_ROOT` | yes | (an existing directory of `<repo_id>.git` bare repositories) |
 //! | `GITVAULT_HOOKS_DIR` | no | none: no pre-receive hooks run |
 //! | `GITVAULT_HOOK_TIMEOUT_SECS` | no | `30` |
+//! | `GITVAULT_ALLOW_EPHEMERAL_WRITES` | no | `false`: every mutating request (anything but GET, HEAD and OPTIONS) is refused with 503, because every store but git is in memory and would lose the write on restart. `true` (or `1`) accepts them; for development only. A repository created through the API gets its bare git directory under `GITVAULT_GIT_ROOT`. |
 //! | `GITVAULT_DEV_SEED_TOKEN_FILE` | no | none: no development seed. When set, a development user and a sample repository are created and a new random token is written to this path (which must not exist yet). Development only. |
 //!
 //! No setting here is a secret. `GITVAULT_MYSQL_URL` would hold one (a
@@ -34,6 +35,8 @@ pub struct Config {
     pub hooks_dir: Option<PathBuf>,
     pub hook_timeout: Duration,
     pub dev_seed_token_file: Option<PathBuf>,
+    /// `GITVAULT_ALLOW_EPHEMERAL_WRITES`.
+    pub allow_ephemeral_writes: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -139,7 +142,23 @@ impl Config {
                 return Err(err("GITVAULT_DEV_SEED_TOKEN_FILE", "already exists; remove it or pick a new path"));
             }
         }
-        Ok(Self { bind, api_base, docs_base, web_base, avatars_base, git_root, hooks_dir, hook_timeout, dev_seed_token_file })
+        let allow_ephemeral_writes = match get("GITVAULT_ALLOW_EPHEMERAL_WRITES").as_deref() {
+            None | Some("false" | "0") => false,
+            Some("true" | "1") => true,
+            Some(_) => return Err(err("GITVAULT_ALLOW_EPHEMERAL_WRITES", "must be true, false, 1 or 0")),
+        };
+        Ok(Self {
+            bind,
+            api_base,
+            docs_base,
+            web_base,
+            avatars_base,
+            git_root,
+            hooks_dir,
+            hook_timeout,
+            dev_seed_token_file,
+            allow_ephemeral_writes,
+        })
     }
 }
 
@@ -167,6 +186,19 @@ mod tests {
         assert_eq!(c.docs_base, "https://docs.gitvault.com");
         assert_eq!(c.hooks_dir, None);
         assert_eq!(c.hook_timeout, Duration::from_secs(30));
+        assert!(!c.allow_ephemeral_writes, "writes are refused unless enabled");
+    }
+
+    #[test]
+    fn ephemeral_writes_switch() {
+        let root = tmp();
+        let with = |v: &str| {
+            load(&[("GITVAULT_API_BASE", "https://x.test"), ("GITVAULT_GIT_ROOT", &root), ("GITVAULT_ALLOW_EPHEMERAL_WRITES", v)])
+        };
+        assert!(with("true").unwrap().allow_ephemeral_writes);
+        assert!(with("1").unwrap().allow_ephemeral_writes);
+        assert!(!with("false").unwrap().allow_ephemeral_writes);
+        assert_eq!(with("yes").unwrap_err().variable, "GITVAULT_ALLOW_EPHEMERAL_WRITES");
     }
 
     #[test]
