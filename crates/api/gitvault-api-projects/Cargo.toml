@@ -1,0 +1,23 @@
+[package]
+name = "gitvault-api-projects"
+description = "REST endpoints for projects (v2), ported from app/api/projects_v2.rb."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-api = { path = "../gitvault-api" }
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-authz = { path = "../../domain/gitvault-authz" }
+gitvault-projects = { path = "../../domain/gitvault-projects" }
+axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio"] }
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+serde = "1"
