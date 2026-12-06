@@ -1,0 +1,4 @@
+/* Re-written: the legacy dump only kept the class map of DeleteDialog.module.css. Same rule as FormDialog's. */
+.hidden {
+  visibility: hidden;
+}

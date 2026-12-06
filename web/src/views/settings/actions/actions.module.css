@@ -1,0 +1,79 @@
+/*
+ * Primer::Alpha::TabNav (`.tabnav`, `.tabnav-tabs`, `.tabnav-tab`), rebuilt with tokens because
+ * @primer/css 22 dropped it. Values from @primer/css-legacy navigation/tabnav.scss: margin-bottom
+ * 16px, tab padding 8px 16px, 14px text with 23px line height, selected tab bordered with a 6px top
+ * radius over the bottom rule.
+ */
+.tabnav {
+  margin-top: 0;
+  margin-bottom: var(--base-size-16);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
+}
+
+.tabnavTabs {
+  display: flex;
+  margin-bottom: -1px;
+  overflow: auto;
+}
+
+.tabnavTab {
+  display: inline-block;
+  flex-shrink: 0;
+  padding: var(--base-size-8) var(--base-size-16);
+  font-size: var(--text-body-size-medium);
+  line-height: 23px;
+  color: var(--fgColor-default);
+  text-decoration: none;
+  background-color: transparent;
+  border: var(--borderWidth-thin) solid transparent;
+  border-bottom: 0;
+}
+
+.tabnavTab:hover,
+.tabnavTab:focus {
+  color: var(--fgColor-default);
+  text-decoration: none;
+}
+
+.tabnavTab[aria-current]:not([aria-current='false']) {
+  background-color: var(--bgColor-default);
+  border-color: var(--borderColor-default);
+  border-radius: var(--borderRadius-medium) var(--borderRadius-medium) 0 0;
+}
+
+/* Subhead heading links (`<a href=...>Actions secrets</a> / New secret`) */
+.crumbLink {
+  color: var(--fgColor-accent);
+  text-decoration: none;
+}
+
+.crumbLink:hover {
+  text-decoration: underline;
+}
+
+/* `.color-fg-subtle f6 ml-3` validation rules list under the variable name */
+.rules {
+  margin-left: var(--base-size-16);
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+}
+
+.rules ul {
+  padding-left: var(--base-size-16);
+  margin: 0;
+}
+
+/* `code.f3.color-fg-default`: the secret name on the update page */
+.secretName {
+  display: block;
+  margin-bottom: var(--base-size-8);
+  font-size: var(--text-title-size-medium, 20px);
+  color: var(--fgColor-default);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--base-size-16);
+  margin-top: var(--base-size-16);
+}
