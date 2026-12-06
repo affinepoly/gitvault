@@ -4,9 +4,11 @@
 //! `MemAccounts` that the URL rewrite, the repository endpoints and every
 //! other group read, so a user is the same everywhere. What the core row
 //! does not carry (suspension and spam flags, staff bits) is kept here per
-//! id; emails and reserved logins are a `MemUserStore`.
+//! id; emails and reserved logins are a `MemUserStore`, with an index of
+//! email ids to their user for the ports that look emails up by id or by
+//! address (keys, gists).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::{ready, Future};
 use std::sync::{Arc, Mutex};
 
@@ -27,6 +29,8 @@ pub struct CoreUsers {
     flags: Arc<Mutex<HashMap<u64, User>>>,
     /// Emails and reserved logins.
     pub extra: Arc<MemUserStore>,
+    /// Email id -> user id, for every stored email.
+    email_owners: Arc<Mutex<BTreeMap<EmailId, UserId>>>,
 }
 
 fn account_type(kind: AccountKind) -> AccountType {
@@ -38,7 +42,7 @@ fn account_type(kind: AccountKind) -> AccountType {
 
 impl CoreUsers {
     pub fn new(core: Arc<Core>) -> Self {
-        Self { core, flags: Arc::default(), extra: Arc::new(MemUserStore::new()) }
+        Self { core, flags: Arc::default(), extra: Arc::new(MemUserStore::new()), email_owners: Arc::default() }
     }
 
     fn user_of(&self, a: Account) -> User {
@@ -58,6 +62,23 @@ impl CoreUsers {
     /// Case-insensitive login lookup, synchronously.
     pub fn by_login_now(&self, login: &str) -> Option<User> {
         self.core.accounts.by_login(login).map(|a| self.user_of(a))
+    }
+
+    /// The user's emails, synchronously.
+    pub fn emails_now(&self, user: u64) -> Vec<UserEmail> {
+        now_ready(self.extra.emails(UserId(user))).and_then(Result::ok).unwrap_or_default()
+    }
+
+    /// An email by id, whoever owns it.
+    pub fn email_now(&self, id: u64) -> Option<UserEmail> {
+        let owner = *self.email_owners.lock().unwrap().get(&EmailId(id))?;
+        self.emails_now(owner.0).into_iter().find(|e| e.id == EmailId(id))
+    }
+
+    /// Every stored email.
+    pub fn all_emails_now(&self) -> Vec<UserEmail> {
+        let owners: std::collections::BTreeSet<UserId> = self.email_owners.lock().unwrap().values().copied().collect();
+        owners.into_iter().flat_map(|u| self.emails_now(u.0)).collect()
     }
 
     fn create_now(&self, new: &NewUser) -> Result<User, StorageError> {
@@ -128,7 +149,11 @@ impl UserStore for CoreUsers {
     }
 
     fn add_email<'a>(&'a self, email: &'a UserEmail) -> impl Future<Output = Result<UserEmail, StorageError>> + Send + 'a {
-        self.extra.add_email(email)
+        let r = ready_or_unavailable(self.extra.add_email(email));
+        if let Ok(stored) = &r {
+            self.email_owners.lock().unwrap().insert(stored.id, stored.user_id);
+        }
+        ready(r)
     }
 
     fn replace_emails<'a>(
@@ -136,12 +161,27 @@ impl UserStore for CoreUsers {
         user: UserId,
         emails: &'a [UserEmail],
     ) -> impl Future<Output = Result<(), StorageError>> + Send + 'a {
-        self.extra.replace_emails(user, emails)
+        let r = ready_or_unavailable(self.extra.replace_emails(user, emails));
+        if r.is_ok() {
+            let mut owners = self.email_owners.lock().unwrap();
+            owners.retain(|_, u| *u != user);
+            owners.extend(emails.iter().map(|e| (e.id, user)));
+        }
+        ready(r)
     }
 
     fn remove_email(&self, user: UserId, id: EmailId) -> impl Future<Output = Result<(), StorageError>> + Send + '_ {
-        self.extra.remove_email(user, id)
+        let r = ready_or_unavailable(self.extra.remove_email(user, id));
+        if r.is_ok() {
+            self.email_owners.lock().unwrap().remove(&id);
+        }
+        ready(r)
     }
+}
+
+/// [`now_ready`] for a store call; a store that would wait is an error.
+fn ready_or_unavailable<T, F: Future<Output = Result<T, StorageError>>>(f: F) -> Result<T, StorageError> {
+    now_ready(f).unwrap_or_else(|| Err(StorageError::Other("user store did not answer synchronously".into())))
 }
 
 /// Polls an in-memory (always ready) future: the in-memory stores' async

@@ -72,6 +72,32 @@ async fn accounts_get_user_and_users_login() {
     assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.raw);
 }
 
+/// A classic token for `actor` with `scopes`, in the core token store.
+fn classic_token(w: &World, id: u64, actor: u64, scopes: &[&str]) -> String {
+    use gitvault_auth::format::{generate_oauth, TokenKind};
+    use gitvault_auth::token::{StoredToken, TokenAccess};
+    use gitvault_auth::TokenStore;
+    let t = generate_oauth(TokenKind::ClassicPat);
+    w.full
+        .core
+        .tokens
+        .store()
+        .insert(StoredToken {
+            id,
+            actor_id: actor,
+            kind: TokenKind::ClassicPat,
+            hashed_token: t.hashed.clone(),
+            token_last_eight: t.last_eight.clone(),
+            access: TokenAccess::Scopes(scopes.iter().map(|s| s.to_string()).collect()),
+            expires_at: None,
+            accessed_at: None,
+            created_at: 1_600_000_000,
+            app_token_expiration_enabled: false,
+        })
+        .unwrap();
+    t.raw
+}
+
 /// Polls an in-memory (always ready) future.
 fn now_ready<F: std::future::Future>(f: F) -> F::Output {
     use std::task::{Context, Poll, Waker};
@@ -229,4 +255,35 @@ async fn billing_is_mounted() {
     assert_eq!(authz.decide(&Principal::actor(OCTO), A::ReadUserPlan, R::User(OCTO)), Decision::Allow);
     assert_eq!(authz.decide(&Principal::actor(OCTO), A::ReadUserPlan, R::User(3)), Decision::Deny);
     assert_eq!(authz.decide(&Principal::actor(OCTO), A::ViewBusinessBilling, R::Enterprise(1)), Decision::Deny);
+}
+
+const ED25519: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+
+#[tokio::test]
+async fn keys_are_mounted() {
+    let w = world();
+    // octo's seeded token has no public key scope.
+    let r = w.send("GET", "/user/keys", None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+    let t = classic_token(&w, 2, OCTO, &["admin:public_key", "read:gpg_key"]);
+    let w = World { token: t, ..w };
+    let r = w.send("GET", "/user/keys", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body, json!([]));
+    // Keys need an email: the users domain's emails, shared through
+    // CoreUsers.
+    let r = w.send("POST", "/user/keys", Some(json!({"title": "laptop", "key": ED25519}))).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.raw);
+    use gitvault_api_accounts::gitvault_users::UserId;
+    w.full.people.accounts.users.add_email(UserId(OCTO), "octo@example.com").await.unwrap();
+    let r = w.send("POST", "/user/keys", Some(json!({"title": "laptop", "key": ED25519}))).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    let id = r.body["id"].as_u64().unwrap();
+    let r = w.send_as("GET", "/users/octo/keys", None, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body[0]["id"], id);
+    let r = w.send("GET", "/user/gpg_keys", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    let r = w.send_as("GET", "/user/keys", None, None).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.raw);
 }

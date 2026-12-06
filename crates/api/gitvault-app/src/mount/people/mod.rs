@@ -7,7 +7,7 @@
 //! Organizations and teams are the core `MemOrgStore`, tokens the core
 //! token store.
 //!
-//! Mounted: accounts, audit, billing, meta (without `POST /markdown[/raw]`),
+//! Mounted: accounts, audit, billing, keys, meta (without `POST /markdown[/raw]`),
 //! moderation, scim,
 //! sso.
 //!
@@ -16,6 +16,7 @@
 pub mod accounts;
 pub mod audit;
 pub mod billing;
+pub mod keys;
 pub mod meta;
 pub mod moderation;
 pub mod scim;
@@ -35,13 +36,13 @@ use crate::state::{Core, Full};
 // Crates of this group not mounted yet (remove each line when mounting).
 use gitvault_api_apps as _;
 use gitvault_api_oauth as _;
-use gitvault_api_keys as _;
 use gitvault_api_gists as _;
 
 pub struct Stores {
     pub accounts: accounts::Stores,
     pub audit: audit::Stores,
     pub billing: billing::Stores,
+    pub keys: keys::Stores,
     pub meta: meta::Stores,
     pub moderation: moderation::Stores,
     pub scim: scim::Stores,
@@ -56,6 +57,7 @@ impl Stores {
         Stores {
             audit: audit::Stores::default(),
             billing: billing::Stores::new(core),
+            keys: keys::Stores::new(core, &accounts),
             meta: meta::Stores::new(core),
             moderation: moderation::Stores::new(core, &accounts),
             scim: scim::Stores::default(),
@@ -71,6 +73,7 @@ pub fn routes() -> Router<Arc<Full>> {
         .merge(accounts::routes())
         .merge(audit::routes())
         .merge(billing::routes())
+        .merge(keys::routes())
         .merge(meta::routes())
         .merge(moderation::routes())
         .merge(scim::routes())
