@@ -776,9 +776,7 @@ dependencies = [
  "gitvault-orgs",
  "gitvault-repos",
  "gitvault-setup",
- "gitvault-store-mysql-accounts",
- "gitvault-store-mysql-credentials",
- "gitvault-store-mysql-repos",
+ "gitvault-store-mysql",
  "gitvault-users",
  "sqlx",
  "tempfile",
@@ -1927,7 +1925,6 @@ dependencies = [
  "gitvault-orgs",
  "gitvault-repos",
  "gitvault-store-mysql",
- "gitvault-store-mysql-accounts",
  "gitvault-users",
  "serde",
  "sha2",
@@ -1956,121 +1953,26 @@ dependencies = [
 name = "gitvault-store-mysql"
 version = "0.1.0"
 dependencies = [
- "gitvault-core",
- "sqlx",
- "tokio",
-]
-
-[[package]]
-name = "gitvault-store-mysql-accounts"
-version = "0.1.0"
-dependencies = [
- "gitvault-authz",
- "gitvault-core",
- "gitvault-orgs",
- "gitvault-store-mysql",
- "gitvault-users",
- "sqlx",
- "tokio",
-]
-
-[[package]]
-name = "gitvault-store-mysql-checks"
-version = "0.1.0"
-dependencies = [
- "gitvault-checks",
- "gitvault-core",
- "gitvault-store-mysql",
- "sqlx",
- "tokio",
-]
-
-[[package]]
-name = "gitvault-store-mysql-credentials"
-version = "0.1.0"
-dependencies = [
+ "base64",
  "flate2",
  "gitvault-apps",
  "gitvault-auth",
- "gitvault-core",
- "gitvault-store-mysql",
- "serde_json",
- "sqlx",
- "tokio",
-]
-
-[[package]]
-name = "gitvault-store-mysql-issues"
-version = "0.1.0"
-dependencies = [
+ "gitvault-authz",
+ "gitvault-checks",
  "gitvault-core",
  "gitvault-issues",
- "gitvault-store-mysql",
- "gitvault-timeline",
- "sqlx",
- "tokio",
- "zstd",
-]
-
-[[package]]
-name = "gitvault-store-mysql-jobs"
-version = "0.1.0"
-dependencies = [
- "gitvault-core",
  "gitvault-jobs",
- "gitvault-store-mysql",
- "gitvault-store-mysql-webhooks",
- "sqlx",
- "tokio",
-]
-
-[[package]]
-name = "gitvault-store-mysql-notify"
-version = "0.1.0"
-dependencies = [
- "gitvault-core",
  "gitvault-notify",
- "gitvault-store-mysql",
- "sqlx",
- "tokio",
-]
-
-[[package]]
-name = "gitvault-store-mysql-pulls"
-version = "0.1.0"
-dependencies = [
- "gitvault-core",
- "gitvault-issues",
+ "gitvault-orgs",
  "gitvault-pulls",
- "gitvault-store-mysql",
- "sqlx",
- "tokio",
- "zstd",
-]
-
-[[package]]
-name = "gitvault-store-mysql-repos"
-version = "0.1.0"
-dependencies = [
- "base64",
- "gitvault-core",
  "gitvault-repos",
- "gitvault-store-mysql",
- "serde_json",
- "sqlx",
- "tokio",
-]
-
-[[package]]
-name = "gitvault-store-mysql-webhooks"
-version = "0.1.0"
-dependencies = [
- "gitvault-core",
- "gitvault-store-mysql",
+ "gitvault-timeline",
+ "gitvault-users",
  "gitvault-webhooks",
  "serde_json",
  "sqlx",
  "tokio",
+ "zstd",
 ]
 
 [[package]]
@@ -2123,11 +2025,6 @@ dependencies = [
  "gitvault-notify",
  "gitvault-repos",
  "gitvault-store-mysql",
- "gitvault-store-mysql-accounts",
- "gitvault-store-mysql-jobs",
- "gitvault-store-mysql-notify",
- "gitvault-store-mysql-repos",
- "gitvault-store-mysql-webhooks",
  "gitvault-users",
  "gitvault-webhooks",
  "sqlx",

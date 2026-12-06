@@ -21,7 +21,7 @@ use std::future::Future;
 use gitvault_core::StorageError;
 use gitvault_orgs::{OrgId, OrgStore, Organization};
 use gitvault_store_mysql::map_error;
-use gitvault_store_mysql_accounts::MysqlOrgStore;
+use gitvault_store_mysql::accounts::MysqlOrgStore;
 use gitvault_users::UserId;
 use sqlx::{MySqlPool, Row};
 

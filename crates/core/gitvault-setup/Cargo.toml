@@ -13,7 +13,6 @@ gitvault-orgs = { path = "../../domain/gitvault-orgs" }
 gitvault-auth = { path = "../../domain/gitvault-auth" }
 gitvault-repos = { path = "../../domain/gitvault-repos" }
 gitvault-store-mysql = { path = "../../adapters/gitvault-store-mysql" }
-gitvault-store-mysql-accounts = { path = "../../adapters/gitvault-store-mysql-accounts" }
 sha2 = "0.11"
 base64 = "0.22"
 serde = { version = "1", features = ["derive"] }

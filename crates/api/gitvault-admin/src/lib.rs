@@ -196,8 +196,8 @@ impl MemoryBackend {
 
 /// MySQL stores, every keyspace in the database of one URL.
 pub async fn execute_mysql(cmd: &Command, cfg: &Config, url: &str, out: &mut dyn Write) -> Result<(), SetupError> {
-    use gitvault_store_mysql_accounts::{MysqlOrgStore, MysqlUserStore, OrgPools, UserPools};
-    use gitvault_store_mysql_credentials::{CredentialPools, MysqlTokenStore};
+    use gitvault_store_mysql::accounts::{MysqlOrgStore, MysqlUserStore, OrgPools, UserPools};
+    use gitvault_store_mysql::credentials::{CredentialPools, MysqlTokenStore};
 
     // The URL holds a password: connection errors are reported by kind only.
     let pool = sqlx::mysql::MySqlPoolOptions::new()
@@ -212,7 +212,7 @@ pub async fn execute_mysql(cmd: &Command, cfg: &Config, url: &str, out: &mut dyn
     let roles = MysqlRoleStore { pool: pool.clone() };
     let migrations = MysqlMigrations::single(pool.clone());
     let tokens = MysqlTokenStore::new(CredentialPools::single(pool.clone()), tokio::runtime::Handle::current());
-    let repos = gitvault_store_mysql_repos::MysqlRepoStore::new(gitvault_store_mysql_repos::Pools {
+    let repos = gitvault_store_mysql::repos::MysqlRepoStore::new(gitvault_store_mysql::repos::Pools {
         repositories: pool.clone(),
         users: pool.clone(),
         configurations: pool.clone(),

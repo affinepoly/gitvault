@@ -16,7 +16,7 @@ use gitvault_setup::{
     migrate, run_setup, DeploymentMode, Environment, OauthAppStore, Outcome, Ports, ResetAuthorization, SetupConfig,
     SetupError,
 };
-use gitvault_store_mysql_accounts::{MysqlOrgStore, MysqlUserStore, OrgPools, UserPools};
+use gitvault_store_mysql::accounts::{MysqlOrgStore, MysqlUserStore, OrgPools, UserPools};
 use gitvault_users::UserStore;
 use sqlx::MySqlPool;
 

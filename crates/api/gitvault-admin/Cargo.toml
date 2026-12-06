@@ -12,9 +12,7 @@ gitvault-users = { path = "../../domain/gitvault-users" }
 gitvault-orgs = { path = "../../domain/gitvault-orgs" }
 gitvault-auth = { path = "../../domain/gitvault-auth" }
 gitvault-repos = { path = "../../domain/gitvault-repos" }
-gitvault-store-mysql-accounts = { path = "../../adapters/gitvault-store-mysql-accounts" }
-gitvault-store-mysql-credentials = { path = "../../adapters/gitvault-store-mysql-credentials" }
-gitvault-store-mysql-repos = { path = "../../adapters/gitvault-store-mysql-repos" }
+gitvault-store-mysql = { path = "../../adapters/gitvault-store-mysql" }
 sqlx = { version = "0.9", default-features = false, features = ["mysql", "runtime-tokio"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 

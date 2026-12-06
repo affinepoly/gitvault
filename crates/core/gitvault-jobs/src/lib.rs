@@ -12,7 +12,7 @@
 //! - [`state`]: partition leases (rows with an expiry, so two worker
 //!   processes never handle the same partition, and so never the same row,
 //!   at once) and per-event attempt counts. In-memory versions are in
-//!   [`memory`]; MySQL versions are in `gitvault-store-mysql-jobs`.
+//!   [`memory`]; MySQL versions are in `gitvault-store-mysql::jobs`.
 //! - [`reconcile`]: the reconciler of fundamental 01 decision 6. A git write
 //!   that succeeded but whose database commit failed is queued; the
 //!   reconciler re-reads the ref and its reflog and writes the missing

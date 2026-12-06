@@ -1,4 +1,11 @@
-//! MySQL implementation of `gitvault_core::ports::Transactional`.
+//! MySQL adapters for the GitVault ports, one module per domain
+//! ([`accounts`], [`checks`], [`credentials`], [`issues`], [`jobs`],
+//! [`notify`], [`pulls`], [`repos`], [`webhooks`]), over the tables in
+//! `schemas/`. The crate root holds what they share: [`map_error`], the
+//! `Transactional` and `OutboxSource` implementation ([`MysqlTransactional`])
+//! and [`MysqlProtectionStore`].
+//!
+//! # Transactional
 //!
 //! One call = one transaction (fundamental 01, step 3): the history row and
 //! every outbox row commit together or not at all. Errors are mapped to
@@ -15,6 +22,27 @@ use sqlx::MySqlPool;
 
 pub mod protection;
 pub use protection::{MysqlProtectionStore, ProtectedBranchRow, ProtectionChildren};
+
+// One module per domain, each behind a default-on feature so a binary can
+// leave out the domains (and their domain-crate dependencies) it does not use.
+#[cfg(feature = "accounts")]
+pub mod accounts;
+#[cfg(feature = "checks")]
+pub mod checks;
+#[cfg(feature = "credentials")]
+pub mod credentials;
+#[cfg(feature = "issues")]
+pub mod issues;
+#[cfg(feature = "jobs")]
+pub mod jobs;
+#[cfg(feature = "notify")]
+pub mod notify;
+#[cfg(feature = "pulls")]
+pub mod pulls;
+#[cfg(feature = "repos")]
+pub mod repos;
+#[cfg(feature = "webhooks")]
+pub mod webhooks;
 
 /// MySQL error codes that matter to the service.
 mod code {

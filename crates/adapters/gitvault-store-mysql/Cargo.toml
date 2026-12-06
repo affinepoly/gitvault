@@ -1,14 +1,96 @@
 [package]
 name = "gitvault-store-mysql"
-description = "MySQL adapter for the Transactional port (fundamentals 01, 03)."
+description = "MySQL adapters for the GitVault ports, one module per domain, over the legacy tables and the tables in schemas/ (fundamentals 01, 03)."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = ["accounts", "checks", "credentials", "issues", "jobs", "notify", "pulls", "repos", "webhooks"]
+# AbilityStore (authz), OrgStore (orgs), UserStore (users).
+accounts = ["dep:gitvault-authz", "dep:gitvault-orgs", "dep:gitvault-users"]
+# StatusStore, CheckStore, DeploymentStore.
+checks = ["dep:gitvault-checks"]
+# gitvault-auth TokenStore, gitvault-apps AppStore and installation TokenStore.
+credentials = ["dep:gitvault-auth", "dep:gitvault-apps", "dep:flate2", "dep:serde_json"]
+# IssueStore and the timeline stores.
+issues = ["dep:gitvault-issues", "dep:gitvault-timeline", "dep:zstd"]
+# Job leases, attempts, the reconcile queue and the ref_history lookup.
+jobs = ["dep:gitvault-jobs"]
+# Subscriptions, inbox entries, settings, processed events.
+notify = ["dep:gitvault-notify"]
+# PullStore and IssueBacking.
+pulls = ["dep:gitvault-issues", "dep:gitvault-pulls", "dep:zstd"]
+# RepoStore, AccountLookup, RepoDirectory, RepoFactsSource, RulesetStore.
+repos = ["dep:gitvault-repos", "dep:serde_json", "dep:base64"]
+# HookStore, DeliveryLog, ProcessedEvents, ProcessedLog, DeadLetters.
+webhooks = ["dep:gitvault-webhooks", "dep:serde_json"]
+
 [dependencies]
 gitvault-core = { path = "../../core/gitvault-core" }
 sqlx = { version = "0.9", default-features = false, features = ["mysql", "runtime-tokio"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time"] }
+
+gitvault-apps = { path = "../../domain/gitvault-apps", optional = true }
+gitvault-auth = { path = "../../domain/gitvault-auth", optional = true }
+gitvault-authz = { path = "../../domain/gitvault-authz", optional = true }
+gitvault-checks = { path = "../../domain/gitvault-checks", optional = true }
+gitvault-issues = { path = "../../domain/gitvault-issues", optional = true }
+gitvault-jobs = { path = "../../core/gitvault-jobs", optional = true }
+gitvault-notify = { path = "../../domain/gitvault-notify", optional = true }
+gitvault-orgs = { path = "../../domain/gitvault-orgs", optional = true }
+gitvault-pulls = { path = "../../domain/gitvault-pulls", optional = true }
+gitvault-repos = { path = "../../domain/gitvault-repos", optional = true }
+gitvault-timeline = { path = "../../domain/gitvault-timeline", optional = true }
+gitvault-users = { path = "../../domain/gitvault-users", optional = true }
+gitvault-webhooks = { path = "../../domain/gitvault-webhooks", optional = true }
+
+base64 = { version = "0.22", optional = true }
+# credentials: raw_data is GitVault::ZSON, gzipped JSON (lib/github/packers.rb:28-47).
+flate2 = { version = "1", optional = true }
+serde_json = { version = "1", optional = true }
+zstd = { version = "0.13", optional = true }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+
+[[test]]
+name = "accounts"
+required-features = ["accounts"]
+
+[[test]]
+name = "accounts_users"
+required-features = ["accounts"]
+
+[[test]]
+name = "checks"
+required-features = ["checks"]
+
+[[test]]
+name = "credentials"
+required-features = ["credentials"]
+
+[[test]]
+name = "issues"
+required-features = ["issues"]
+
+[[test]]
+name = "jobs"
+required-features = ["jobs", "webhooks"]
+
+[[test]]
+name = "notify"
+required-features = ["notify"]
+
+[[test]]
+name = "pulls"
+required-features = ["pulls"]
+
+[[test]]
+name = "repos"
+required-features = ["repos"]
+
+[[test]]
+name = "webhooks"
+required-features = ["webhooks"]

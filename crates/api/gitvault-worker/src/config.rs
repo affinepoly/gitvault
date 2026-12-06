@@ -183,7 +183,7 @@ impl Config {
         }
 
         let worker_id = match get("GITVAULT_WORKER_ID") {
-            Some(v) if v.len() <= gitvault_store_mysql_jobs::MAX_OWNER_LEN => v,
+            Some(v) if v.len() <= gitvault_store_mysql::jobs::MAX_OWNER_LEN => v,
             Some(_) => return Err(err("GITVAULT_WORKER_ID", "must be at most 128 bytes")),
             None => format!("{}:{pid}", get("HOSTNAME").unwrap_or_else(|| "worker".into())),
         };
