@@ -1,7 +1,8 @@
 import type { RouteObject } from 'react-router-dom';
-import { SettingsPlaceholder } from '../components';
+import { AutolinksPage, NewAutolinkPage } from './AutolinksPage';
 
-/** Settings routes for autolinks (relative to `/{owner}/{repo}/settings`). */
+/** Autolink reference settings routes (relative to `/{owner}/{repo}/settings`), as legacy `key_links`. */
 export const autolinksRoutes: RouteObject[] = [
-  { path: 'key_links', element: <SettingsPlaceholder title="Autolink references" /> },
+  { path: 'key_links', element: <AutolinksPage /> },
+  { path: 'key_links/new', element: <NewAutolinkPage /> },
 ];
