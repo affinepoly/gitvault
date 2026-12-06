@@ -582,6 +582,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-api-projects"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64",
+ "gitvault-api",
+ "gitvault-authz",
+ "gitvault-core",
+ "gitvault-projects",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "gitvault-api-pulls"
 version = "0.1.0"
 dependencies = [
@@ -789,6 +806,15 @@ dependencies = [
 name = "gitvault-orgs"
 version = "0.1.0"
 dependencies = [
+ "gitvault-core",
+ "tokio",
+]
+
+[[package]]
+name = "gitvault-projects"
+version = "0.1.0"
+dependencies = [
+ "gitvault-authz",
  "gitvault-core",
  "tokio",
 ]
