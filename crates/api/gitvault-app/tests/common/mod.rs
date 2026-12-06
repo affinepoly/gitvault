@@ -210,6 +210,41 @@ pub fn classic_token(w: &World, id: u64, actor: u64, scopes: &[&str]) -> String 
     t.raw
 }
 
+/// A fine-grained token for `actor` on all of octo's repositories with
+/// `permissions` (metadata is implied).
+pub fn fine_grained_token(
+    full: &Full,
+    id: u64,
+    actor: u64,
+    permissions: &[(&str, gitvault_auth::token::PermissionLevel)],
+) -> String {
+    use gitvault_auth::token::{FineGrantedAccess, Grant, RepositorySelection, Target};
+    let t = gitvault_auth::format::generate_fine_grained();
+    let grant = Grant {
+        target: Target::User(OCTO),
+        repository_selection: RepositorySelection::All,
+        repository_ids: Vec::new(),
+        permissions: permissions.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
+    };
+    full.core
+        .tokens
+        .store()
+        .insert(StoredToken {
+            id,
+            actor_id: actor,
+            kind: TokenKind::FineGrained,
+            hashed_token: t.hashed.clone(),
+            token_last_eight: t.last_eight.clone(),
+            access: TokenAccess::FineGrained(FineGrantedAccess { grants: vec![grant] }),
+            expires_at: None,
+            accessed_at: None,
+            created_at: 1_600_000_000,
+            app_token_expiration_enabled: false,
+        })
+        .unwrap();
+    t.raw
+}
+
 pub struct Res {
     pub status: StatusCode,
     pub body: Value,

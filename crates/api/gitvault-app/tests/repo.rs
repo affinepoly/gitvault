@@ -192,3 +192,219 @@ async fn release_assets_follow_their_release() {
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
     assert!(w.full.repo.release_assets.blobs.is_empty());
 }
+
+fn now_ready<F: std::future::Future>(f: F) -> F::Output {
+    use std::task::{Context, Poll, Waker};
+    match std::pin::pin!(f).as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(v) => v,
+        Poll::Pending => unreachable!("in-memory stores are always ready"),
+    }
+}
+
+/// The Actions credential rules (`actions_reader` / `actions_writer`,
+/// `repo_actions_secrets_*`, `repo_actions_variables_*`, roles.rb:3575-3632,
+/// 4016-4042, 4274-4300) through the mounted crate, on a public and a
+/// private `octo/hello`: workflows by `actions` (reads open on a public
+/// repository), secrets by `secrets` and variables by `actions_variables`;
+/// classic tokens need `repo` for secrets and variables, never
+/// `public_repo`.
+#[tokio::test]
+async fn actions_credentials_follow_the_legacy_rules() {
+    use gitvault_actions::workflow::{Workflow, WorkflowState};
+    use gitvault_api_actions::ports::WorkflowRow;
+    use gitvault_auth::token::PermissionLevel::{Read, Write};
+    use std::collections::HashMap;
+
+    const PAT: &str = "Resource not accessible by personal access token";
+    const ADMIN: &str = "Must have admin rights to Repository.";
+    const SECRETS_R: &str = "You must have repository read permissions or have the repository secrets fine-grained permission.";
+    const SECRETS_W: &str = "You must have repository write permissions or have the repository secrets fine-grained permission.";
+    const VARS_R: &str = "You must have repository read permissions or have the repository variables fine-grained permission.";
+    const VARS_W: &str = "You must have repository write permissions or have the repository variables fine-grained permission.";
+
+    #[derive(Clone, Copy, Debug)]
+    enum Probe {
+        ActionsRead,
+        ActionsWrite,
+        SecretsRead,
+        SecretsWrite,
+        VarsRead,
+        VarsWrite,
+    }
+    use Probe::*;
+
+    // (token, probe, public answer, private answer): `Ok` is the success
+    // status, `Err((status, message))` a denial.
+    type Want = Result<u16, (u16, &'static str)>;
+    const NF: Want = Err((404, "Not Found"));
+    #[rustfmt::skip]
+    let table: Vec<(&str, Probe, Want, Want)> = vec![
+        ("repo", ActionsRead, Ok(200), Ok(200)),
+        ("repo", ActionsWrite, Ok(204), Ok(204)),
+        ("repo", SecretsRead, Ok(200), Ok(200)),
+        ("repo", SecretsWrite, Ok(201), Ok(201)),
+        ("repo", VarsRead, Ok(200), Ok(200)),
+        ("repo", VarsWrite, Ok(201), Ok(201)),
+        // `public_repo` reaches workflows on a public repository, never
+        // secrets or variables.
+        ("public_repo", ActionsRead, Ok(200), NF),
+        ("public_repo", ActionsWrite, Ok(204), NF),
+        ("public_repo", SecretsRead, Err((403, SECRETS_R)), NF),
+        ("public_repo", SecretsWrite, Err((403, SECRETS_W)), NF),
+        ("public_repo", VarsRead, Err((403, VARS_R)), NF),
+        ("public_repo", VarsWrite, Err((403, VARS_W)), NF),
+        ("no scopes", ActionsRead, Ok(200), NF),
+        ("no scopes", ActionsWrite, Err((403, ADMIN)), NF),
+        ("no scopes", SecretsRead, Err((403, SECRETS_R)), NF),
+        ("anonymous", ActionsRead, Ok(200), NF),
+        ("anonymous", ActionsWrite, Err((403, ADMIN)), NF),
+        ("anonymous", SecretsRead, Err((403, SECRETS_R)), NF),
+        ("anonymous", VarsRead, Err((403, VARS_R)), NF),
+        // Fine-grained: the resource's own permission.
+        ("fg actions:read", ActionsRead, Ok(200), Ok(200)),
+        ("fg actions:read", ActionsWrite, Err((403, PAT)), Err((403, PAT))),
+        ("fg actions:read", SecretsRead, Err((403, PAT)), Err((403, PAT))),
+        ("fg actions:write", ActionsWrite, Ok(204), Ok(204)),
+        ("fg actions:write", VarsRead, Err((403, PAT)), Err((403, PAT))),
+        ("fg secrets:read", ActionsRead, Ok(200), Err((403, PAT))),
+        ("fg secrets:read", SecretsRead, Ok(200), Ok(200)),
+        ("fg secrets:read", SecretsWrite, Err((403, PAT)), Err((403, PAT))),
+        ("fg secrets:read", VarsRead, Err((403, PAT)), Err((403, PAT))),
+        ("fg secrets:write", SecretsWrite, Ok(201), Ok(201)),
+        ("fg secrets:write", VarsWrite, Err((403, PAT)), Err((403, PAT))),
+        ("fg variables:read", VarsRead, Ok(200), Ok(200)),
+        ("fg variables:read", VarsWrite, Err((403, PAT)), Err((403, PAT))),
+        ("fg variables:write", VarsWrite, Ok(201), Ok(201)),
+        ("fg variables:write", SecretsRead, Err((403, PAT)), Err((403, PAT))),
+        // `contents: write` is not `actions`, `secrets` or `actions_variables`.
+        ("fg contents:write", ActionsRead, Ok(200), Err((403, PAT))),
+        ("fg contents:write", ActionsWrite, Err((403, PAT)), Err((403, PAT))),
+        ("fg contents:write", SecretsRead, Err((403, PAT)), Err((403, PAT))),
+        ("fg contents:write", VarsWrite, Err((403, PAT)), Err((403, PAT))),
+    ];
+
+    for public in [true, false] {
+        let mut tokens: HashMap<&str, String> = HashMap::new();
+        let w = world_with(|full| {
+            use gitvault_repos::store::RepoStore;
+            if !public {
+                let id = gitvault_core::ids::RepoId::new(REPO).unwrap();
+                let mut repo = now_ready(full.core.repos.get(id)).unwrap().unwrap();
+                repo.visibility = gitvault_repos::model::Visibility::Private;
+                full.core.repos.put(repo);
+            }
+            full.repo.actions.store.add_workflow(WorkflowRow {
+                workflow: Workflow {
+                    id: 50,
+                    repository_id: REPO,
+                    path: ".gitvault/workflows/ci.yml".into(),
+                    name: "CI".into(),
+                    state: WorkflowState::Active,
+                    imposer_repository_id: 0,
+                    present_in_default_branch: true,
+                    enabled_at: None,
+                    disabled_at: None,
+                },
+                created_at: 1_600_000_000,
+                updated_at: 1_600_000_000,
+            });
+            let fg = |id, perm: &str, level| fine_grained_token(full, id, OCTO, &[(perm, level)]);
+            tokens.insert("fg actions:read", fg(10, "actions", Read));
+            tokens.insert("fg actions:write", fg(11, "actions", Write));
+            tokens.insert("fg secrets:read", fg(12, "secrets", Read));
+            tokens.insert("fg secrets:write", fg(13, "secrets", Write));
+            tokens.insert("fg variables:read", fg(14, "actions_variables", Read));
+            tokens.insert("fg variables:write", fg(15, "actions_variables", Write));
+            tokens.insert("fg contents:write", fg(16, "contents", Write));
+        });
+        tokens.insert("repo", w.token.clone());
+        tokens.insert("public_repo", classic_token(&w, 20, OCTO, &["public_repo"]));
+        tokens.insert("no scopes", classic_token(&w, 21, OCTO, &[]));
+        let key = w.send("GET", "/repos/octo/hello/actions/secrets/public-key", None).await;
+        assert_eq!(key.status, StatusCode::OK, "{}", key.raw);
+        let key_id = key.body["key_id"].as_str().unwrap().to_owned();
+
+        let mut failures = Vec::new();
+        for (i, (who, probe, on_public, on_private)) in table.iter().enumerate() {
+            let want = if public { on_public } else { on_private };
+            let base = "/repos/octo/hello/actions";
+            let (method, uri, body) = match probe {
+                ActionsRead => ("GET", format!("{base}/workflows"), None),
+                ActionsWrite => ("PUT", format!("{base}/workflows/50/enable"), None),
+                SecretsRead => ("GET", format!("{base}/secrets"), None),
+                SecretsWrite => (
+                    "PUT",
+                    format!("{base}/secrets/S_{i}"),
+                    Some(json!({"encrypted_value": "c2VhbGVk", "key_id": key_id})),
+                ),
+                VarsRead => ("GET", format!("{base}/variables"), None),
+                VarsWrite => ("POST", format!("{base}/variables"), Some(json!({"name": format!("V_{i}"), "value": "x"}))),
+            };
+            let token = (*who != "anonymous").then(|| tokens[who].clone());
+            let r = w.send_as(method, &uri, token.as_deref(), body).await;
+            let got = if r.status.is_success() {
+                Ok(r.status.as_u16())
+            } else {
+                Err((r.status.as_u16(), r.body["message"].as_str().unwrap_or("").to_owned()))
+            };
+            let want_owned = want.map_err(|(s, m)| (s, m.to_owned()));
+            if got != want_owned {
+                failures.push(format!("public={public} {who} {probe:?}: got {got:?}, want {want_owned:?}"));
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+}
+
+/// Secret values are stored as received and never returned; the public key
+/// is per repository.
+#[tokio::test]
+async fn actions_secrets_are_write_only() {
+    use gitvault_actions::ports::CredentialKind;
+    use gitvault_actions::secrets::{base64_strict_decode, unembed, SecretOwner};
+
+    let w = world();
+    let key = w.send("GET", "/repos/octo/hello/actions/secrets/public-key", None).await;
+    assert_eq!(key.status, StatusCode::OK, "{}", key.raw);
+    let key_id = key.body["key_id"].as_str().unwrap().to_owned();
+    assert_ne!(key_id, "1");
+    assert_eq!(base64_strict_decode(key.body["key"].as_str().unwrap()).unwrap().len(), 32);
+    let again = w.send("GET", "/repos/octo/hello/actions/secrets/public-key", None).await;
+    assert_eq!(again.body, key.body);
+
+    let body = json!({"encrypted_value": "c2VhbGVkIGJveA==", "key_id": key_id});
+    let r = w.send("PUT", "/repos/octo/hello/actions/secrets/DEPLOY", Some(body)).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    let stale = json!({"encrypted_value": "c2VhbGVkIGJveA==", "key_id": "1"});
+    let r = w.send("PUT", "/repos/octo/hello/actions/secrets/DEPLOY", Some(stale)).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.raw);
+
+    let raw = w
+        .full
+        .repo
+        .actions
+        .credentials
+        .raw_value(CredentialKind::Secret, SecretOwner::Repository(REPO), "DEPLOY")
+        .unwrap();
+    let packed = base64_strict_decode(&raw).unwrap();
+    assert_eq!(unembed(key_id.parse().unwrap(), &packed).unwrap(), b"sealed box");
+
+    for uri in ["/repos/octo/hello/actions/secrets", "/repos/octo/hello/actions/secrets/DEPLOY"] {
+        let r = w.send("GET", uri, None).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+        assert!(!r.raw.contains("value") && !r.raw.contains("c2VhbGVk"), "{}", r.raw);
+    }
+    // Held back: environment secrets, runner tokens, dispatch, reruns, log
+    // downloads.
+    for (method, uri) in [
+        ("GET", "/repos/octo/hello/environments/prod/secrets"),
+        ("POST", "/repos/octo/hello/actions/runners/registration-token"),
+        ("POST", "/repos/octo/hello/actions/runners/remove-token"),
+        ("POST", "/repos/octo/hello/actions/workflows/1/dispatches"),
+        ("POST", "/repos/octo/hello/actions/runs/1/rerun"),
+        ("GET", "/repos/octo/hello/actions/runs/1/logs"),
+    ] {
+        let r = w.send(method, uri, None).await;
+        assert!(matches!(r.status.as_u16(), 404 | 405), "{method} {uri}: {} {}", r.status, r.raw);
+    }
+}

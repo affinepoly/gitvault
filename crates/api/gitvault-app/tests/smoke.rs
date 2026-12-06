@@ -65,6 +65,7 @@ fn probes() -> Vec<Probe> {
         p("gitvault-api (releases)", "GET", "/repos/octo/hello/releases", 200),
         p("gitvault-api-protection", "GET", "/repos/octo/hello/rulesets", 200),
         p("gitvault-api-accounts", "GET", "/users/octo", 200),
+        p("gitvault-api-actions", "GET", "/repos/octo/hello/actions/secrets", 200),
         p("gitvault-api-activity", "GET", "/users/octo/events/public", 200),
         p("gitvault-api-apps", "GET", "/app", 401),
         p("gitvault-api-archives", "GET", "/repos/octo/hello/readme", 200),
