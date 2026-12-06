@@ -1,0 +1,15 @@
+[package]
+name = "gitvault-discussions"
+description = "Discussions domain: categories, discussions, threaded comments, answers, locks, pins, polls, upvotes, issue conversion (legacy packages/discussions)."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-authz = { path = "../gitvault-authz" }
+gitvault-issues = { path = "../gitvault-issues" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
