@@ -1,0 +1,91 @@
+# Security — frontend coverage
+
+## 1. Summary
+- Legacy: 44 packages assigned to security (none moved out; a few flagged in §5). The large React apps are security-center (overview + metrics), security-campaigns, security-products-enablement (security configurations), secret-scanning-alerts, dependabot-alert-list, delegated-bypass, code-quality, license-policy / license-compliance-alerts and secret-risk-assessment. The repo code scanning alert list and alert pages, the repo security overview, the org alert lists, custom patterns and repository advisories are still **server-rendered Rails**, with React partials (`registerReactPartial`) and DOM modules in /work/frontend/app/assets/modules/gitvault/{secret-scanning,dependabot-alerts,security-center,advisories,settings}.
+- No GraphQL in any security package (grep for `graphql\`` / fetchGraphQL finds none). Data comes from jsonRoute payloads (the Rails JSON for the same web URL) plus `verifiedFetch`/`reactFetchJSON` calls to Rails web endpoints.
+- web/src coverage: **none** (0 routes, 0 components, 0 API calls).
+- Backend: `gitvault-api-security` implements repo/org **alert REST APIs** for code scanning, secret scanning and Dependabot, plus three repo settings toggles and push-protection bypass creation. It is **not mounted** in gitvault-server. Everything else is missing: security overview/metrics, campaigns, security configurations, license compliance, bypass/dismissal requests, custom patterns, public monitoring, assignees, autofix, and all enterprise scopes.
+
+## 2. Legacy packages
+
+App-level packages (route paths from `path:` / `jsonRoute` strings; the payload is the Rails JSON for that URL):
+
+| name | files (ts/tsx) | what it renders | registration and web routes | explicit fetch URLs |
+|---|---|---|---|---|
+| security-center | 130/79 | Org and enterprise Security overview dashboard; metrics reports for CodeQL, secret scanning, Dependabot and enablement trends | `registerNavigatorApp('security-center')`; security-center.ts:15-25: `/orgs/:org/security/overview`, `/orgs/:org/security/metrics/{enablement,codeql,secret-scanning,dependabot}`, `/enterprises/:business/security/overview`, `/enterprises/:business/security/metrics/{enablement,codeql,secret-scanning}` | via common/contexts/Paths.tsx: `{root}/security/overview/alert-trends-by-*`, `{root}/security/metrics/codeql/{alerts-found,alerts-fixed,alerts-fixed-with-autofix,autofix-suggestions,remediation-rates,remediation-time,most-prevalent-rules,repositories,export}`, `{root}/security/metrics/dependabot/{alerts-funnel,alerts-closed-by-state,most-vulnerable-package,repositories}`, `{root}/security/options?options-type=`, `{root}/security/alerts/dependabot?q=` |
+| security-center-pagination | 2/1 | pagination partial for server-rendered overview lists | registerReactPartial | — |
+| security-overview-export-button | 3/1 | CSV export button partial | registerReactPartial | — |
+| security-ux-preview | 26/15 | Preview of a new org security UX (overview/alerts/risks/settings) | registerDataRouterApp; `/orgs/:org/security/ux-preview[/alerts|/overview|/risks|/settings]` | — |
+| security-campaigns | 124/86 | Org campaigns list, new, draft, publish, detail; repo campaign list/detail | registerNavigatorApp; `/orgs/:owner/security/campaigns/{new,publish,:number,:number/publish}`, `/:owner/:repo/security/campaigns[/:number]` | paths/path.ts:1904-1990: `/orgs/{org}/security/campaigns`, `/counts`, `/closed`, `/drafts`, `/drafts/{n}`, `/{n}`, `/{n}/close`, `/{n}/reopen`, `/{n}/publish`, `/alerts/summary`; `/settings/dismiss-notice/security_campaigns_artifact_filters_popover` |
+| dependabot-alert-list | 36/26 | Repo Dependabot alerts list (+ malware alerts) | registerNavigatorApp; `/:owner/:repo/security/dependabot`, `/:owner/:repo/security/malware` | link to `/{owner}/{repo}/pulls/app%2Fdependabot` |
+| dependabot-alert-show-header / -show-sidebar / -assignees-section | 9/3, 7/6, 2/1 | Partials on the server-rendered Dependabot alert page | registerReactPartial | `/{o}/{r}/security/dependabot/{n}/assignees`, `/available-assignees` (path.ts:1757-1763); `/security/dependabot/{n}/agent_assignments` (Copilot, out of scope) |
+| dependabot-repository-access-org-settings | 2/1 | Org setting: repos Dependabot can access | registerReactPartial | — |
+| dependabot-runner-settings-element, dependabot-settings-toggle-element, security-analysis-dependabot-updates-element, security-analysis-ghas-element | 1/0 each | Catalyst elements on settings pages | @controller | DOM/forms |
+| code-scanning-alert-show-header, code-scanning-alert-sidebar, code-scanning-integrated-scanners | 7/2, 12/10, 6/3 | Partials on the server-rendered code scanning alert page (header, severity/branches/tags sidebar, delete stale configurations) | registerReactPartial | path.ts:1637-1700: `/{o}/{r}/security/code-scanning/{n}`, `/{n}/assignees`, `/available-assignees`, `/{n}/tracking-links`, `/{n}/branches`, `/{n}/links`, `/{n}/autofix/commits`, `/{n}/generate-autofix`, `/delete-configurations` (DeleteConfigurationDialog.tsx:50), `/alert-picker`, `/search`, `/hybrid-scanning` |
+| code-scanning-shared, code-scanning-assignees-section, code-scanning-development-section, code-scanning-tracking-section | 28/13, 4/1, 8/7, 3/1 | Shared types/components for those partials (assignees use-alert-assignees-query.ts:31) | library | as above |
+| code-scanning-organization-model-pack-settings | 3/2 | Org CodeQL model packs setting | registerNavigatorApp; `organizations/:organization_id/settings/code_scanning/model_packs` | — |
+| repository-code-scanning-settings | 4/3 | Repo code scanning default setup | registerNavigatorApp; `/:owner/:repo/settings/code-scanning/default-setup` | — |
+| secret-scanning-alerts | 74/49 | Repo secret scanning alerts list + alert page (locations, timeline, validity check, resolve, assign, closure requests) | registerDataRouterApp; `/:owner/:repo/security/secret-scanning[/:id]` | `/{o}/{r}/security/secret-scanning/{n}`, `/{id}/locations?page=`, `/{id}/timeline`, `/{id}/report`, `/{n}/validate-token`, `/{n}/assign`, `/available-assignees`, `/resolve-react`, `/closure-requests`, `/{id}/partner-token-metadata.json`, `/{id}/aws-permissions`, `/{o}/{r}/secret_scanning/closure_requests/{id}`, `/{o}/{r}/settings/security_analysis/custom_patterns/{id}` |
+| secret-scanning, secret-scanning-api, secret-scanning-push-protection, secret-scanning-bypass-paths, secret-detected-dialog-blob | 6/1, 3/0, 1/0, 1/0, 3/3 | Push protection "secret detected" dialog in the web editor/blob commit flow, with bypass reasons | library | — |
+| secret-scanning-bypassers-dialog, secret-scanning-push-protection-bypassers-list, bypass-actors, bypass-reason-selector-element | 2/1, 2/1, 17/11, 1/0 | Choose who may bypass push protection (actors list, used by repos-rules too) | registerReactPartial / @controller | — |
+| push-protection-pattern-configurations | 10/4 | Org/enterprise push protection per-pattern config | registerDataRouterApp; `/organizations/:org/settings/security_analysis/pattern_configurations`, `/enterprises/:slug/...` | — |
+| secret-scanning-public-monitoring | 34/23 | Enterprise public leak monitoring alerts | registerDataRouterApp; `/enterprises/:slug/security/public-monitoring` | `/enterprises/{slug}/security/public-monitoring/{n}[/dismiss|/reopen|/timeline]`, `/attribution-counts`, `/enterprise-members-count` |
+| secret-scanning-public-monitoring-landing-page | 18/7 | Marketing/landing for public monitoring | registerDataRouterApp; `/security/public-monitoring` | — |
+| secret-risk-assessment | 53/39 | Org secret risk assessment report and enablement CTA | registerNavigatorApp; `/orgs/:org/security/assessments/` | `/orgs/{org}/security/assessments/{n}/repositories`, `/eligibility`, `/csra-json`, `/csra-results-csv.csv`, `/all-repos-enabled`, `/enable-ghsp[-on-selected-repos]`, `/enable-code-scanning[-on-selected-repos]`, `/has-config-conflict` |
+| delegated-bypass | 41/27 | Bypass/dismissal request queues and request pages (secret scanning push protection, code scanning, Dependabot, license compliance, rulesets) | registerNavigatorApp; delegated-bypass.ts:20-29 `/orgs/:org/security/bypass-requests/{secret-scanning,code-scanning,license-compliance}`, `/orgs/:org/security/closure-requests/{dependabot,secret-scanning}`; enterprise equivalents; `/:owner/:repo/exemptions/:hash`, `/:owner/:repo/secret_scanning/exemptions/...`, `/:owner/:repo/secret_scanning/closure_requests/:number`, `/:owner/:repo/security/secret_scanning/bypass_requests`, `/:owner/:repo/settings/rules/bypass_requests` | `${url}?${query}` (from payload) |
+| security-products-enablement | 100/79 | Security configurations (org/enterprise: list, new, edit, view, apply to repos) and the repo "Code security" settings page | registerNavigatorApp; `/organizations/:organization/settings/security_products[/configurations/{new,edit/:id,view/:id,setup/new}]`, `/enterprises/:enterprise/settings/security_analysis[/configurations/...]`, `/:organization/:repository/settings/security_analysis` | `/organizations/{org}/settings/security_products/dismiss_failure_banner`, `/enterprises/{e}/settings/security_analysis/{ai_detection,public_monitoring,resource_link,user_namespace_ghas_toggle}` |
+| security-products-alert-assignees | 7/3 | Shared assignee picker for alerts | library | — |
+| security-managers | 5/4 | Enterprise security manager role assignments | registerNavigatorApp; `/enterprises/:business/security-managers` | `/enterprises/{b}/security-managers[/{slug}|/teams|/assignment-suggestions]` |
+| license-compliance-alerts | 37/23 | Repo license compliance alert page | registerDataRouterApp; `/:owner/:repo/security/license-compliance/:number` | `/{o}/{r}/security/license-compliance/{n}` |
+| license-policy | 56/35 | Repo and enterprise license policy editor | registerDataRouterApp; `/:organization/:repository/settings/license_policy`, `/enterprises/:business/settings/advanced_security/license_policy[/default]` | — |
+| code-quality | 135/80 | Code quality findings (repo/org), rules, AI findings; code quality settings/policies | registerDataRouterApp; `/:owner/:repo/security/quality[/ai-findings|/rules/:rule_id]`, `/orgs/:org/security/quality`, `/:owner/:repo/settings/code-quality[/workflow-config]`, `/organizations/:org/settings/code-quality`, `/enterprises/:business/settings/code_quality_policies` | `/{o}/{r}/settings/code-quality/coverage/start`, `/enterprises/{e}/settings/code_quality_policies/{organizations,update_code_quality_availability,update_org_code_quality_availability}`; `/agents/swe/v1/jobs/...` (Copilot agent, out of scope) |
+
+Not in packages/ (server-rendered views, DOM modules, or apps under app/assets/modules): repo Security tab overview (`/:owner/:repo/security`), repo code scanning alert list (`/:owner/:repo/security/code-scanning`), org alert lists `/orgs/{org}/security/alerts/{code-scanning,secret-scanning,dependabot}` (JSON helpers at path.ts:1722-1756), secret scanning custom patterns (modules/gitvault/secret-scanning/custom-patterns*.ts), repository security advisories (modules/gitvault/advisories/*), and the secret scanning "allow secret" page, a React navigator app outside packages/ (modules/secret-scanning-bypass/index.ts, route `/:owner/:repo/security/secret-scanning/unblock-secret/:placeholder_ksuid`).
+
+## 3. web/src today
+None. There is no Security tab in RepoPage.tsx:14-20.
+
+## 4. Missing
+
+Rust: crates/api/gitvault-api-security/src/lib.rs (`routes()` at :69). Not merged by gitvault-server (app.rs:458-469). Org paths are `/organizations/{id}/...` (reached from `/orgs/{org}`, rules.rs:198/393). There are **no enterprise routes**.
+
+| page / feature | components needed | backend endpoint | Rust status |
+|---|---|---|---|
+| Repo Security tab overview (counts per tool, policy, advisories) | overview cards | alert lists below for counts; SECURITY.md via contents (git_objects/mod.rs:90-92, served); advisories: none | partly: contents served, alerts not mounted, advisories missing |
+| Repo code scanning alert list (filters: tool, branch, rule, severity, state) | alert list, filter bar | GET /repositories/{id}/code-scanning/alerts (lib.rs:72) | implemented in gitvault-api-security, not mounted |
+| Code scanning alert page (header, sidebar, path/flow, instances, dismiss) | ported show-header/sidebar partials | GET/PATCH .../code-scanning/alerts/{number} (lib.rs:74), GET .../alerts/{number}/instances (lib.rs:79) | implemented in gitvault-api-security, not mounted |
+| Code scanning analyses / tool status, delete stale configurations | analyses list | GET .../code-scanning/analyses (lib.rs:81), GET .../analyses/{analysis} (lib.rs:83); DELETE analysis / delete-configurations: none | list/get implemented, not mounted; delete missing |
+| Code scanning assignees, tracking links/issues, create branch, autofix | sidebar sections | none | missing (autofix is Copilot, out of scope) |
+| Code scanning default setup (repo), model packs (org) | settings pages | none (no code-scanning/default-setup) | missing |
+| Org code scanning alerts | list | GET /organizations/{id}/code-scanning/alerts (lib.rs:85) | implemented in gitvault-api-security, not mounted |
+| Repo secret scanning alert list | ported secret-scanning-alerts list | GET /repositories/{id}/secret-scanning/alerts (lib.rs:87) | implemented in gitvault-api-security, not mounted |
+| Secret scanning alert page (resolve/reopen, locations) | alert page | GET/PATCH .../secret-scanning/alerts/{number} (lib.rs:89), GET .../alerts/{number}/locations (lib.rs:94) | implemented in gitvault-api-security, not mounted |
+| Secret alert timeline, validity check, assignees, report, partner metadata, closure requests | alert page sections | none | missing |
+| Org secret scanning alerts | list | GET /organizations/{id}/secret-scanning/alerts (lib.rs:98) | implemented in gitvault-api-security, not mounted |
+| Push protection "secret detected" dialog + bypass in web commit flow | ported secret-detected-dialog-blob | POST /repositories/{id}/secret-scanning/push-protection-bypasses (lib.rs:96); the web commit flow itself is missing (no contents PUT; only GET contents is served, git_objects/mod.rs:90-92) | bypass implemented, not mounted; the commit flow it guards is missing |
+| Push protection bypassers / delegated bypass request queues, exemptions, closure/dismissal requests | delegated-bypass pages | none | missing |
+| Custom patterns, pattern configurations | settings pages | none | missing |
+| Repo Dependabot alert list | ported dependabot-alert-list | GET /repositories/{id}/dependabot/alerts (lib.rs:100) | implemented in gitvault-api-security, not mounted |
+| Dependabot alert page (dismiss/reopen) | ported header/sidebar partials | GET/PATCH .../dependabot/alerts/{number} (lib.rs:102) | implemented in gitvault-api-security, not mounted. Assignees: body has an `assignees` field (dependabot.rs:95) but it is always empty (:166) and there is no assign route. Malware alerts: missing. |
+| Org Dependabot alerts | list | GET /organizations/{id}/dependabot/alerts (lib.rs:107) | implemented in gitvault-api-security, not mounted |
+| Repo "Code security" settings page | ported security-products-enablement repo page | vulnerability alerts GET/PUT/DELETE /repositories/{id}/vulnerability-alerts (lib.rs:109); Dependabot security updates /automated-security-fixes (lib.rs:116); private vulnerability reporting (lib.rs:123); GHAS / secret scanning / push protection toggles: none (no `security_and_analysis` in repos PATCH; enablement rules exist only as pure functions in crates/domain/gitvault-security/src/enablement.rs) | 3 toggles implemented, not mounted; the GHAS/secret scanning/push protection toggles are missing |
+| Dependabot version updates, runner settings, org repository access | settings | none | missing |
+| Security configurations (org/enterprise: list/create/edit/apply/defaults) | ported security-products-enablement | none (no code-security/configurations) | missing |
+| Security overview dashboard + metrics (CodeQL, secret scanning, Dependabot, enablement trends), export | ported security-center | none. The org alert lists (lib.rs:85, 98, 107) could feed a naive client-side aggregate. | missing |
+| Security campaigns | ported security-campaigns | none | missing |
+| Secret risk assessment | ported secret-risk-assessment | none | missing |
+| Public monitoring (enterprise) | ported secret-scanning-public-monitoring | none | missing |
+| License compliance alerts + license policy | ported license-compliance-alerts / license-policy | none | missing |
+| Code quality | ported code-quality | none | missing |
+| Security managers (enterprise role) | ported security-managers | none in this crate | missing |
+| Repository security advisories | server-rendered today | none | missing |
+| Enterprise scopes of any of the above | — | none (security crate routes are repo/org only) | missing |
+
+## 5. Notes / reassignments
+- No packages moved. Possible reassignments to consider:
+  - **bypass-actors**, **bypass-reason-selector-element**, and the ruleset parts of **delegated-bypass** (`/:owner/:repo/settings/rules/bypass_requests`, `/enterprises/:e/settings/policies/:policy_type/bypass_requests`) are shared with repository rulesets (repos-rules, repos-rules-types and group-settings also import bypass-actors).
+  - **security-managers** is an enterprise role-assignment page (could move to enterprise-admin).
+  - **code-quality** is a quality product under `/security/quality`; kept here.
+  - **security-ux-preview** also calls `registerDataRouterApp(appShellApp)` with the app shell imported from @gitvault-ui/app-shell (security-ux-preview.ts:1, :32). Its `/` path is that layout route (routes/layout/layout-route.ts:4), not a page.
+- Packages already in out-of-scope that touch security: code-scanning-agentic-autofix-banner, code-scanning-assign-to-copilot-button, copilot-findings. The `/agent_assignments` and `/agents/swe/...` calls above are Copilot and out of scope.
+- The org alert JSON endpoints legacy uses (`/orgs/{org}/security/alerts/*/alert-list`, `repository-list.json`, `rule-list.json`, path.ts:1722-1756) are Rails web endpoints. Rust only has the REST equivalents (filtering is limited to what the REST handlers support; not checked in detail).

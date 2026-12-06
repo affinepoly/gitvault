@@ -11,6 +11,49 @@ Paths are relative to `/work/rust` (Rust) and `/work/decoded` (legacy) unless th
 
 ---
 
+## Executive summary: top 10 findings
+
+1. `[critical]` **Repository endpoints ignore token scopes and fine-grained grants, on the mounted server** (1.1).
+   - Evidence: `crates/api/gitvault-api/src/repos/mod.rs:282-300` (comment: "Credentials do not narrow here yet"); `handlers.rs:87,115,490`.
+   - Effect: any token of the owner can read private repositories, and can rename, change visibility of, or delete any of the owner's repositories. Legacy requires the `delete_repo` scope (`roles.rb:982`).
+   - Fix: use `CredentialAuthorizer` with `DeleteRepo`/`CreateRepo` actions, and add narrowing-token tests.
+2. `[high]` **The 5-action core catalogue folds statuses, checks, issues, pulls and deployments into `contents`** (1.2).
+   - Evidence: `gitvault-core/src/auth.rs:187-206`; `gitvault-api-checks/src/statuses.rs:60`; `gitvault-apps/src/authz.rs:42-49`.
+   - Effect: apps and fine-grained tokens get write access legacy denies (legacy needs `statuses: write`, `checks: write`, `issues: write` per `programmatic_access.yaml:30588, 2984, 14916`). Apps can never administer.
+   - Fix: generate actions from `programmatic_access.yaml`.
+3. `[high]` **The shipped server exposes in-memory writes** (section 2).
+   - Effect: ref writes, repository create/update/delete and release writes are live. History and outbox are lost on restart, and created repositories get no git directory. This contradicts `README.md:62`.
+   - Fix: read-only by default until MySQL is wired.
+4. `[high]` **No OAuth app policy, IP allowlist or SAML enforcement** (1.3). Fix: add request constraints to `CredentialAuthorizer`.
+5. `[high]` **The endpoint crates can't be assembled** (section 2).
+   - Evidence: overlapping routes at `gitvault-api-protection/src/lib.rs:343` and `gitvault-api/src/branches/mod.rs:77`; conflicting parameter names at `accounts/src/lib.rs:140` and `repo-admin/src/lib.rs:184`.
+   - Fix: a full-assembly test, plus one owner per path.
+6. `[medium]` **Error `documentation_url` is `/rest` on most crates; legacy uses per-operation docs** (section 3). Fix: a per-route doc extension and one `ApiError`.
+7. `[medium]` **The worker can't read legacy webhooks, and new hook secrets are stored in plaintext** (1.6).
+   - Evidence: `gitvault-store-mysql-webhooks/src/hooks.rs:55-72,242`; legacy `hook_config_attribute.rb:6`.
+   - Fix: an Active Record encryption codec.
+8. `[medium]` **The route parity test checks 40 routes in one direction only, with lenient splats** (section 4).
+   - Evidence: `crates/api/gitvault-api/tests/route_parity.rs:18,258-284`.
+   - Fix: scan every crate and add a two-way coverage report.
+9. `[medium]` **MySQL integration suites (49+ tests) have never run; there is no CI, and 34 are a bare `#[ignore]`** (section 4). Fix: CI with a MySQL 8 service.
+10. `[medium]` **Parity defects in endpoint behaviour** (section 3):
+    - checks/create persists a suite before validating the body (`gitvault-api-checks/src/checks.rs:350-381`);
+    - repos/get lacks `temp_clone_token`;
+    - gists/create skips OpenAPI validation and parses the body before checking auth (`gitvault-api-gists/src/handlers.rs:452`);
+    - the ref `sha` length check is missing;
+    - the default-branch permission 422 is missing.
+
+Verified sound:
+- Every ref write goes through `UpdateRefService`, except the two dev seeds.
+- No real secrets are in the history; tokens are stored hashed and compared in constant time.
+- SQL is parameterised.
+- Request bodies are bounded.
+- Path components are validated.
+- JWT verification is strict.
+- Tests and clippy are clean.
+
+---
+
 ## 1. Security invariants
 
 ### 1.1 `[critical]` Repository endpoints ignore the credential: tokens get the user's full rights (mounted) (verified)
@@ -157,6 +200,10 @@ Legacy quirks are kept deliberately: `iat` is not time-checked.
 They are reachable only in their own tests.
 
 **Other observations:**
+- `[high]` **The endpoint crates can't be merged into one router as written** (verified from the route strings; not run). axum panics at startup on overlapping routes and on conflicting parameter names at the same position. Two examples:
+  - `crates/api/gitvault-api-protection/src/lib.rs:343` registers `/repositories/{id}/branches/{*rest}` (`any`), and `crates/api/gitvault-api/src/branches/mod.rs:77` registers `/repositories/{id}/branches/{*name}` (`get`).
+  - `crates/api/gitvault-api-accounts/src/lib.rs:140` registers `/repositories/{id}/collaborators/{user}`, and `crates/api/gitvault-api-repo-admin/src/lib.rs:184` registers `/repositories/{id}/collaborators/{username}`.
+  - **Fix:** an assembly test that builds the full merged router (every crate) and serves one request. That catches every conflict at once. Then give each shared path one owner, with dispatchers.
 - `[medium]` `README.md:62` says "**Writes are not safe to expose yet**", yet the shipped binary serves ref writes, repository create/update/delete and release writes, protected only by an in-memory token store.
   - Fix option 1: a `GITVAULT_READ_ONLY` default that refuses non-GET methods until MySQL is wired.
   - Fix option 2: at least refuse to bind a non-loopback address when no persistent stores are configured.
@@ -265,7 +312,9 @@ The Rust tests and docs encode the wrong value: `gitvault-api/tests/refs_api.rs:
 
 ## 4. Tests
 
-TESTS_PLACEHOLDER
+- **Runs** (verified on `fa730cb`, `CARGO_TARGET_DIR` isolated):
+  - `cargo test --workspace --no-fail-fast`: exit 0. 1,617 passed, 0 failed, 52 ignored, across 221 test binaries.
+  - `cargo clippy --workspace --all-targets -- -D warnings`: exit 0, no warnings.
 
 - **Ignored suites:** all 49 MySQL tests across the `gitvault-store-mysql*` crates, plus `crates/core/gitvault-setup/tests/mysql_integration.rs`. They need `GITVAULT_TEST_MYSQL_URL`.
   - No MySQL or docker is installed on this host, and the repo has no CI, so these tests have never run.
