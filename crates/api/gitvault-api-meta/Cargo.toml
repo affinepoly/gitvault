@@ -7,6 +7,16 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+gitvault-api = { path = "../gitvault-api" }
+gitvault-api-archives = { path = "../gitvault-api-archives" }
+gitvault-core = { path = "../../core/gitvault-core" }
+axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio"] }
 base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
+sha2 = "0.11"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
