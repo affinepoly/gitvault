@@ -358,7 +358,11 @@ enum ActionKey {
 impl From<Action> for ActionKey {
     fn from(a: Action) -> Self {
         match a {
-            Action::ReadRefs | Action::ReadMetadata => Self::Read,
+            Action::ReadRefs
+            | Action::ReadMetadata
+            | Action::ReadStatuses
+            | Action::ReadDeployments
+            | Action::ReadChecks => Self::Read,
             Action::WriteRef
             | Action::WriteWorkflowRef
             | Action::WriteStatuses
@@ -367,6 +371,10 @@ impl From<Action> for ActionKey {
             Action::AdminRepo | Action::BypassBranchProtection | Action::EditRepo | Action::DeleteRepo => Self::Admin,
         }
     }
+}
+
+fn action_is_read(a: Action) -> bool {
+    ActionKey::from(a) == ActionKey::Read
 }
 
 impl MemGrants {
@@ -381,7 +389,7 @@ impl MemGrants {
 
 impl Authorizer for MemGrants {
     fn decide(&self, principal: &Principal, action: Action, repo: RepoId) -> Decision {
-        if matches!(action, Action::ReadRefs | Action::ReadMetadata) && self.public.lock().unwrap().contains(&repo) {
+        if action_is_read(action) && self.public.lock().unwrap().contains(&repo) {
             return Decision::Allow;
         }
         // User layer only: a principal carrying a credential grant is denied
@@ -393,7 +401,11 @@ impl Authorizer for MemGrants {
                 let has = |k: ActionKey| grants.contains(&(id, k, repo));
                 // Admin implies write; write implies read.
                 match action {
-                    Action::ReadRefs | Action::ReadMetadata => {
+                    Action::ReadRefs
+                    | Action::ReadMetadata
+                    | Action::ReadStatuses
+                    | Action::ReadDeployments
+                    | Action::ReadChecks => {
                         has(ActionKey::Read) || has(ActionKey::Write) || has(ActionKey::Admin)
                     }
                     Action::WriteRef

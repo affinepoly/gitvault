@@ -217,7 +217,11 @@ impl<S: AbilityStore> AbilityAuthorizer<S> {
 impl<S: AbilityStore> Authorizer for AbilityAuthorizer<S> {
     fn decide(&self, principal: &Principal, action: Action, repo: RepoId) -> Decision {
         let level = match action {
-            Action::ReadRefs | Action::ReadMetadata => Level::Read,
+            Action::ReadRefs
+            | Action::ReadMetadata
+            | Action::ReadStatuses
+            | Action::ReadDeployments
+            | Action::ReadChecks => Level::Read,
             // A user who may write may write workflow files; only credentials
             // need more (`workflow` scope, `workflows: write`).
             Action::WriteRef

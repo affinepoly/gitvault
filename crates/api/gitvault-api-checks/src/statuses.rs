@@ -104,7 +104,7 @@ pub async fn list<B: ChecksBackend>(
     let cfg = b.config().clone();
     respond(&cfg, async {
         let p = caller(&*b, &auth, &headers)?;
-        let repo = repo_access(&*b, &p, &id, Action::ReadRefs, None).await?;
+        let repo = repo_access(&*b, &p, &id, Action::ReadStatuses, None).await?;
         let sha = ref_to_sha(&*b, &repo, &rest).await?.ok_or_else(Fail::not_found)?;
         let rows = b.statuses_for_sha(repo.id, &sha).await.map_err(internal)?;
         let (rows, link) = page(&cfg, &rows, &query, raw.as_deref(), &format!("/repositories/{id}/statuses/{rest}"));
@@ -127,7 +127,7 @@ pub async fn combined<B: ChecksBackend>(
     let cfg = b.config().clone();
     respond(&cfg, async {
         let p = caller(&*b, &auth, &headers)?;
-        let repo = repo_access(&*b, &p, &id, Action::ReadRefs, None).await?;
+        let repo = repo_access(&*b, &p, &id, Action::ReadStatuses, None).await?;
         let sha = ref_to_sha(&*b, &repo, &rest).await?.ok_or_else(|| Fail::status(404, "Ref not found"))?;
         let current = b.statuses().current_for_shas(repo.id, std::slice::from_ref(&sha), None).await.map_err(internal)?;
         let states: Vec<_> = current.iter().map(|s| s.state.state()).collect();

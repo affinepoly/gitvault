@@ -76,7 +76,7 @@ fn run_filters(runs: &mut Vec<CheckRun>, q: &HashMap<String, String>) {
 
 async fn read_repo<B: ChecksBackend>(b: &B, p: &Principal, id: &str) -> Result<RepoInfo> {
     let repo = gitvault_api::shared::request::find_repo(b, id).await?;
-    check_access(b, p, &repo, Action::ReadRefs, public_forbid(b, &repo))?;
+    check_access(b, p, &repo, Action::ReadChecks, public_forbid(b, &repo))?;
     Ok(repo)
 }
 
@@ -220,7 +220,7 @@ pub async fn get_run<B: ChecksBackend>(
         let p = caller(&*b, &auth, &headers)?;
         let repo = gitvault_api::shared::request::find_repo(&*b, &id).await?;
         let (run, suite) = find_run(&*b, &repo, &run_id).await?;
-        check_access(&*b, &p, &repo, Action::ReadRefs, public_forbid(&*b, &repo))?;
+        check_access(&*b, &p, &repo, Action::ReadChecks, public_forbid(&*b, &repo))?;
         Ok(ok(200, &serial::run(&*b, &repo, &run, &suite)))
     })
     .await

@@ -67,7 +67,12 @@ impl CredentialGrant for TokenGrant {
     }
 
     fn permits(&self, action: Action, repo: &RepoFacts) -> bool {
-        if matches!(action, Action::ReadRefs | Action::ReadMetadata) && repo.public {
+        // `access.allow(:everyone) { resource.public? }` on every read.
+        if matches!(
+            action,
+            Action::ReadRefs | Action::ReadMetadata | Action::ReadStatuses | Action::ReadDeployments | Action::ReadChecks
+        ) && repo.public
+        {
             return true;
         }
         match self {
@@ -87,6 +92,13 @@ impl CredentialGrant for TokenGrant {
                     }
                     // Check writers are granular actors only (roles.rb:3495-3555).
                     Action::WriteChecks => false,
+                    // `role :status_reader, scope: "repo:status"`,
+                    // `role :deployment_lister, scope: "repo_deployment"`
+                    // (roles.rb:988, 1001); check readers fall back to
+                    // `oauth_allows_access?` (roles.rb:3490, 3544).
+                    Action::ReadStatuses => has(scopes, "repo:status"),
+                    Action::ReadDeployments => has(scopes, "repo_deployment"),
+                    Action::ReadChecks => base,
                     Action::ReadRefs
                     | Action::ReadMetadata
                     | Action::WriteRef
@@ -111,6 +123,9 @@ impl CredentialGrant for TokenGrant {
                     Action::WriteStatuses => grant.allows("statuses", PermissionLevel::Write),
                     Action::WriteDeployments => grant.allows("deployments", PermissionLevel::Write),
                     Action::WriteChecks => grant.allows("checks", PermissionLevel::Write),
+                    Action::ReadStatuses => grant.allows("statuses", PermissionLevel::Read),
+                    Action::ReadDeployments => grant.allows("deployments", PermissionLevel::Read),
+                    Action::ReadChecks => grant.allows("checks", PermissionLevel::Read),
                     // Repository administration is not one fine-grained
                     // permission in legacy; fail closed (as gitvault-apps does).
                     Action::AdminRepo => false,
@@ -260,5 +275,55 @@ mod tests {
         assert!(full.permits(Action::WriteStatuses, &repo(false)));
         assert!(full.permits(Action::WriteDeployments, &repo(false)));
         assert!(!full.permits(Action::WriteChecks, &repo(false)));
+    }
+
+    /// `status_reader` / `deployment_lister` (scope `repo:status` /
+    /// `repo_deployment`), check readers `oauth_allows_access?`; everyone
+    /// reads them on a public repository.
+    #[test]
+    fn classic_status_deployment_and_check_reads() {
+        let reads = [Action::ReadStatuses, Action::ReadDeployments, Action::ReadChecks];
+        for a in reads {
+            assert!(classic(&[]).permits(a, &repo(true)), "{a:?}");
+            assert!(!classic(&[]).permits(a, &repo(false)), "{a:?}");
+            assert!(classic(&["repo"]).permits(a, &repo(false)), "{a:?}");
+        }
+        let status = classic(&["repo:status"]);
+        assert!(status.permits(Action::ReadStatuses, &repo(false)));
+        assert!(!status.permits(Action::ReadDeployments, &repo(false)));
+        assert!(!status.permits(Action::ReadChecks, &repo(false)));
+        let deploy = classic(&["repo_deployment"]);
+        assert!(deploy.permits(Action::ReadDeployments, &repo(false)));
+        assert!(!deploy.permits(Action::ReadStatuses, &repo(false)));
+        // `public_repo` does not read a private repository's checks.
+        assert!(!classic(&["public_repo"]).permits(Action::ReadChecks, &repo(false)));
+    }
+
+    /// Fine-grained reads need the narrow permission; `contents` does not
+    /// stand in for it.
+    #[test]
+    fn fine_grained_status_deployment_and_check_reads() {
+        let g = |perm: &str, level| {
+            TokenGrant::FineGrained(FineGrantedAccess {
+                grants: vec![Grant {
+                    target: Target::Organization(10),
+                    repository_selection: RepositorySelection::All,
+                    repository_ids: vec![],
+                    permissions: [(perm.to_string(), level)].into_iter().collect(),
+                }],
+            })
+        };
+        let contents = g("contents", PermissionLevel::Write);
+        for a in [Action::ReadStatuses, Action::ReadDeployments, Action::ReadChecks] {
+            assert!(!contents.permits(a, &repo(false)), "{a:?}");
+            assert!(contents.permits(a, &repo(true)), "{a:?}");
+        }
+        for (perm, a) in
+            [("statuses", Action::ReadStatuses), ("deployments", Action::ReadDeployments), ("checks", Action::ReadChecks)]
+        {
+            assert!(g(perm, PermissionLevel::Read).permits(a, &repo(false)), "{a:?}");
+            assert!(g(perm, PermissionLevel::Write).permits(a, &repo(false)), "{a:?}");
+            assert!(!g(perm, PermissionLevel::Read).permits(Action::ReadRefs, &repo(false)), "{a:?}");
+        }
     }
 }

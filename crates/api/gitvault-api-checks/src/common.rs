@@ -221,8 +221,11 @@ pub fn check_access<B: ChecksBackend>(
     action: Action,
     forbid: Option<&str>,
 ) -> Result<()> {
-    let ok = allowed(b, p, Action::ReadRefs, repo.id) && (action == Action::ReadRefs || allowed(b, p, action, repo.id));
-    if ok {
+    // Legacy checks only the verb's roles; each action carries the user
+    // layer's read or write level, and the credential's own permission
+    // (`ReadStatuses`, `WriteChecks`, ...), so no `ReadRefs` (contents)
+    // precondition.
+    if allowed(b, p, action, repo.id) {
         return Ok(());
     }
     Err(match forbid {

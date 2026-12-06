@@ -64,6 +64,9 @@ pub fn required_permission(action: Action) -> Option<(&'static str, Level)> {
         Action::WriteStatuses => Some(("statuses", Level::Write)),
         Action::WriteDeployments => Some(("deployments", Level::Write)),
         Action::WriteChecks => Some(("checks", Level::Write)),
+        Action::ReadStatuses => Some(("statuses", Level::Read)),
+        Action::ReadDeployments => Some(("deployments", Level::Read)),
+        Action::ReadChecks => Some(("checks", Level::Read)),
         Action::AdminRepo => None,
     }
 }
@@ -78,7 +81,11 @@ pub fn decide(
     repo_owner: Account,
     repo_public: bool,
 ) -> Decision {
-    if matches!(action, Action::ReadRefs | Action::ReadMetadata) && repo_public {
+    if matches!(
+        action,
+        Action::ReadRefs | Action::ReadMetadata | Action::ReadStatuses | Action::ReadDeployments | Action::ReadChecks
+    ) && repo_public
+    {
         return Decision::Allow;
     }
     if action == Action::ReadMetadata {
@@ -179,6 +186,21 @@ mod tests {
         assert_eq!(decide(&read, Action::BypassBranchProtection, r1, owner, false), Decision::Allow);
         // `All` reaches only the target's own repositories.
         assert_eq!(decide(&read, Action::ReadRefs, r1, Account::org(11), false), Decision::Deny);
+    }
+
+    #[test]
+    fn status_deployment_and_check_reads_need_their_permission() {
+        let r1 = RepoId::new(1).unwrap();
+        let owner = Account::org(10);
+        let sel = || RepositorySelection::Selected([r1].into());
+        let contents = grant(&[("contents", Level::Write)], sel());
+        for (perm, a) in
+            [("statuses", Action::ReadStatuses), ("deployments", Action::ReadDeployments), ("checks", Action::ReadChecks)]
+        {
+            assert_eq!(decide(&contents, a, r1, owner, false), Decision::Deny, "{a:?}");
+            assert_eq!(decide(&contents, a, r1, owner, true), Decision::Allow, "{a:?}");
+            assert_eq!(decide(&grant(&[(perm, Level::Read)], sel()), a, r1, owner, false), Decision::Allow, "{a:?}");
+        }
     }
 
     #[test]

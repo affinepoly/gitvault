@@ -41,7 +41,7 @@ pub async fn list<B: ChecksBackend>(
     let cfg = b.config().clone();
     respond(&cfg, async {
         let p = caller(&*b, &auth, &headers)?;
-        let repo = repo_access(&*b, &p, &id, Action::ReadRefs, None).await?;
+        let repo = repo_access(&*b, &p, &id, Action::ReadDeployments, None).await?;
         let mut rows = b.list_deployments(repo.id).await.map_err(internal)?;
         let f = |k: &str| q.get(k).map(String::as_str).filter(|v| !v.is_empty());
         if let Some(v) = f("ref") {
@@ -186,7 +186,7 @@ pub async fn get_one<B: ChecksBackend>(
     let cfg = b.config().clone();
     respond(&cfg, async {
         let p = caller(&*b, &auth, &headers)?;
-        let repo = repo_access(&*b, &p, &id, Action::ReadRefs, None).await?;
+        let repo = repo_access(&*b, &p, &id, Action::ReadDeployments, None).await?;
         let d = find_deployment(&*b, &repo, &dep).await?;
         Ok(ok(200, &serial::deployment(&*b, &repo, &d)))
     })
@@ -307,7 +307,7 @@ pub async fn list_statuses<B: ChecksBackend>(
     let cfg = b.config().clone();
     respond(&cfg, async {
         let p = caller(&*b, &auth, &headers)?;
-        let (repo, d) = deployment_access(&*b, &p, &id, &dep, Action::ReadRefs).await?;
+        let (repo, d) = deployment_access(&*b, &p, &id, &dep, Action::ReadDeployments).await?;
         let rows = b.deployments().statuses(repo.id, d.id).await.map_err(internal)?;
         let path = format!("/repositories/{id}/deployments/{dep}/statuses");
         let (rows, link) = page(&cfg, &rows, &q, raw.as_deref(), &path);
@@ -327,7 +327,7 @@ pub async fn get_status<B: ChecksBackend>(
     let cfg = b.config().clone();
     respond(&cfg, async {
         let p = caller(&*b, &auth, &headers)?;
-        let (repo, d) = deployment_access(&*b, &p, &id, &dep, Action::ReadRefs).await?;
+        let (repo, d) = deployment_access(&*b, &p, &id, &dep, Action::ReadDeployments).await?;
         let sid = parse_id(&status_id)?;
         let rows = b.deployments().statuses(repo.id, d.id).await.map_err(internal)?;
         let s = rows.into_iter().find(|s| s.id == sid).ok_or_else(Fail::not_found)?;

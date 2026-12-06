@@ -282,6 +282,25 @@ pub enum Action {
     /// granular actors only, `checks: write`; classic scopes never grant
     /// it. For a user, write access.
     WriteChecks,
+    /// Read commit statuses (legacy `control_access :read_status`,
+    /// `commit_statuses_access.rb:5-9`): everyone on a public repository,
+    /// else role `status_reader` (`roles.rb:988-992`): classic scope
+    /// `repo:status`, `statuses: read` for fine-grained tokens and apps. For
+    /// a user, read access.
+    ReadStatuses,
+    /// Read deployments and their statuses (legacy `:list_deployments`,
+    /// `:read_deployment`, `:read_deployment_status`,
+    /// `deployments_access.rb:5-26`): everyone on a public repository, else
+    /// roles `deployment_lister` / `deployment_reader` (`roles.rb:1001-1011`):
+    /// classic scope `repo_deployment`, `deployments: read` for fine-grained
+    /// tokens and apps. For a user, read access.
+    ReadDeployments,
+    /// Read check runs and suites (legacy `:read_check_run`,
+    /// `:read_check_suite`, `checks_access.rb:5-15`): everyone on a public
+    /// repository, else roles `check_run_reader` / `check_suite_reader`
+    /// (`roles.rb:3482-3544`): `checks: read` for granular actors,
+    /// `oauth_allows_access?` for classic scopes. For a user, read access.
+    ReadChecks,
     /// Bypass branch protection rules whose enforcement level is "non-admins"
     /// (legacy `bypass_branch_protection` fine-grained permission, checked by
     /// `ProtectedBranch#can_override_protection?`). Separate from `AdminRepo`:
@@ -428,7 +447,7 @@ mod tests {
         }
     }
 
-    const ALL: [Action; 11] = [
+    const ALL: [Action; 14] = [
         Action::ReadRefs,
         Action::WriteRef,
         Action::WriteWorkflowRef,
@@ -440,6 +459,9 @@ mod tests {
         Action::WriteStatuses,
         Action::WriteDeployments,
         Action::WriteChecks,
+        Action::ReadStatuses,
+        Action::ReadDeployments,
+        Action::ReadChecks,
     ];
 
     #[test]
