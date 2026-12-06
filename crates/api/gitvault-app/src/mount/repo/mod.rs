@@ -2,15 +2,13 @@
 //! backend impl for [`Full`], and where needed its route subset).
 //!
 //! Mounted: [`checks`] (plus the commit splat hook [`commit_checks`]),
-//! [`archives`] (API routes; codeload is another host), [`release_assets`]
+//! [`archives`] (API routes; codeload is another host), [`contents`]
+//! (object writes and ref moves through the core), [`release_assets`]
 //! (plus the release hooks), [`repo_admin`] (without create-fork and
 //! transfer), [`dependency_graph`], [`packages`], [`migrations`] (exports
 //! only).
 //!
 //! Not mounted:
-//! - `gitvault-api-contents`: needs an object writer
-//!   (`gitvault_git_write::GitWriter`) over the repositories' locator, and
-//!   neither `Core` nor `GitCli` exposes the `FlatLocator`.
 //! - `gitvault-api-wikis`: its one route, `POST /internal/wikis/audits`,
 //!   is authenticated only by the timestamp-only `Request-HMAC`.
 //! - `gitvault-api-pages`: reads and writes are authorized as `ReadRefs` /
@@ -50,6 +48,7 @@ use crate::state::{Core, Full};
 
 pub mod archives;
 pub mod checks;
+pub mod contents;
 pub mod dependency_graph;
 pub mod migrations;
 pub mod packages;
@@ -57,7 +56,6 @@ pub mod release_assets;
 pub mod repo_admin;
 
 // Crates of this group not mounted yet (remove each line when mounting).
-use gitvault_api_contents as _;
 use gitvault_api_wikis as _;
 use gitvault_api_pages as _;
 use gitvault_api_actions as _;
@@ -66,6 +64,7 @@ use gitvault_lfs as _;
 
 pub struct Stores {
     pub checks: checks::Stores,
+    pub contents: contents::Stores,
     pub archives: archives::Stores,
     pub release_assets: release_assets::Stores,
     pub repo_admin: repo_admin::Stores,
@@ -78,6 +77,7 @@ impl Stores {
     pub fn new(core: &Arc<Core>) -> Self {
         Stores {
             checks: checks::Stores::default(),
+            contents: contents::Stores::new(core),
             archives: archives::Stores::new(core),
             release_assets: release_assets::Stores::default(),
             repo_admin: repo_admin::Stores::new(core),
@@ -91,6 +91,7 @@ impl Stores {
 pub fn routes() -> Router<Arc<Full>> {
     Router::new()
         .merge(gitvault_api_checks::routes::<Full>())
+        .merge(gitvault_api_contents::routes::<Full>())
         .merge(gitvault_api_archives::routes::<Full>())
         .merge(gitvault_api_release_assets::routes::<Full>())
         .merge(repo_admin::routes())

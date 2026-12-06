@@ -100,3 +100,43 @@ async fn api_configured_protection_is_enforced_on_ref_writes() {
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
 }
+
+/// Contents writes create objects in the repository's git and move the
+/// ref through the core: a branch protected through the API refuses the
+/// commit, an unprotected one takes it, and the new file reads back.
+#[tokio::test]
+async fn contents_writes_go_through_api_configured_protection() {
+    let w = world();
+    let r = w
+        .send(
+            "PUT",
+            "/repos/octo/hello/branches/main/protection",
+            Some(json!({
+                "required_status_checks": null,
+                "enforce_admins": true,
+                "required_pull_request_reviews": {"required_approving_review_count": 1},
+                "restrictions": null
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    // "aGVsbG8=" is "hello".
+    let put = |branch: &str| json!({"message": "add a file", "content": "aGVsbG8=", "branch": branch});
+    // 409 with the protection message (repository_contents.rb:221).
+    let r = w.send("PUT", "/repos/octo/hello/contents/new.txt", Some(put("main"))).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.raw);
+    assert_eq!(r.body["message"], "Could not create file: Changes must be made through a pull request.");
+    let r = w.send("GET", "/repos/octo/hello/branches/main", None).await;
+    assert_eq!(r.body["commit"]["sha"], w.main_sha.as_str(), "{}", r.raw);
+
+    let r = w.send("PUT", "/repos/octo/hello/contents/new.txt", Some(put("feature"))).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    let commit = r.body["commit"]["sha"].as_str().unwrap().to_owned();
+    assert_eq!(r.body["commit"]["author"]["name"], "octo", "{}", r.raw);
+    assert!(r.body["commit"]["author"]["email"].as_str().unwrap().contains("+octo@users.noreply."), "{}", r.raw);
+    let r = w.send("GET", "/repos/octo/hello/branches/feature", None).await;
+    assert_eq!(r.body["commit"]["sha"], commit.as_str(), "{}", r.raw);
+    let r = w.send("GET", "/repos/octo/hello/contents/new.txt?ref=feature", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body["content"].as_str().unwrap().replace('\n', ""), "aGVsbG8=", "{}", r.raw);
+}

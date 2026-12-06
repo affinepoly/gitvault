@@ -15,6 +15,7 @@ tower = { version = "0.5", default-features = false }
 gitvault-api = { path = "../gitvault-api" }
 gitvault-core = { path = "../../core/gitvault-core" }
 gitvault-git = { path = "../../adapters/gitvault-git" }
+gitvault-git-write = { path = "../../adapters/gitvault-git-write" }
 gitvault-auth = { path = "../../domain/gitvault-auth" }
 gitvault-authz = { path = "../../domain/gitvault-authz" }
 gitvault-repos = { path = "../../domain/gitvault-repos" }

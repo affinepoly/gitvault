@@ -137,7 +137,6 @@ DELETE	/organizations/:organization_id/security-managers/team/:team_id
 DELETE	/organizations/:organization_id/settings/immutable-releases/repositories/:repository_id
 DELETE	/organizations/:organization_id/settings/network-configurations/:network_configuration_id
 DELETE	/personal_schedule_reminders/:organization_id
-DELETE	/repositories/(\d+)/contents/(.+)
 DELETE	/repositories/:repository_id/actions/artifacts/:artifact_id
 DELETE	/repositories/:repository_id/actions/caches
 DELETE	/repositories/:repository_id/actions/caches/:cache_id
@@ -1455,10 +1454,6 @@ POST	/repositories/:repository_id/duplicate/issues
 POST	/repositories/:repository_id/environments/:environment/deployment-branch-policies
 POST	/repositories/:repository_id/environments/:environment/deployment_protection_rules
 POST	/repositories/:repository_id/environments/:environment/variables
-POST	/repositories/:repository_id/git/blobs
-POST	/repositories/:repository_id/git/commits
-POST	/repositories/:repository_id/git/tags
-POST	/repositories/:repository_id/git/trees
 POST	/repositories/:repository_id/hooks
 POST	/repositories/:repository_id/hooks/:hook_id
 POST	/repositories/:repository_id/hooks/:hook_id/config
@@ -1470,7 +1465,6 @@ POST	/repositories/:repository_id/immutable-actions/migrate-semver-releases
 POST	/repositories/:repository_id/immutable-releases/migrations
 POST	/repositories/:repository_id/import/issues
 POST	/repositories/:repository_id/merge-upstream
-POST	/repositories/:repository_id/merges
 POST	/repositories/:repository_id/pages
 POST	/repositories/:repository_id/pages/builds
 POST	/repositories/:repository_id/pages/deployment
@@ -1644,7 +1638,6 @@ PUT	/organizations/:organization_id/settings/immutable-releases
 PUT	/organizations/:organization_id/settings/immutable-releases/repositories
 PUT	/organizations/:organization_id/settings/immutable-releases/repositories/:repository_id
 PUT	/personal_schedule_reminders/:organization_id
-PUT	/repositories/(\d+)/contents/(.+)
 PUT	/repositories/:repository_id/actions/cache/retention-limit
 PUT	/repositories/:repository_id/actions/cache/storage-limit
 PUT	/repositories/:repository_id/actions/oidc/customization/sub

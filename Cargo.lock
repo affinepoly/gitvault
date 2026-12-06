@@ -1076,6 +1076,7 @@ dependencies = [
  "gitvault-discussions",
  "gitvault-gists",
  "gitvault-git",
+ "gitvault-git-write",
  "gitvault-issues",
  "gitvault-keys",
  "gitvault-lfs",
