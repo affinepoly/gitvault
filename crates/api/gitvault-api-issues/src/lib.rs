@@ -111,6 +111,20 @@ pub trait IssuesBackend: Backend {
     }
 }
 
+/// `issue_hash(issue)` as `issue_search_result_hash` renders a search hit
+/// (`app/api/serializer/search_dependency.rb`): the body the issue
+/// endpoints render (default media type, no `repository`, no
+/// `closed_by`), as JSON text in legacy field order. `None` when the
+/// issue's repository is unknown or a store fails. Visibility is the
+/// caller's to check.
+pub async fn issue_search_json<B: IssuesBackend>(b: &B, principal: &Principal, issue: &gitvault_issues::Issue) -> Option<String> {
+    use gitvault_core::ports::RepoDirectory as _;
+    let repo = b.directory().get(issue.repo).await?;
+    let renderer = body::Renderer::load(b, &repo, principal).await.ok()?;
+    let rendered = renderer.issue(b, &repo, issue, body::IssueOpts::default()).await.ok()?;
+    serde_json::to_string(&rendered).ok()
+}
+
 /// Every endpoint of this crate.
 pub fn routes<B: IssuesBackend>() -> Router<Arc<B>> {
     let issue = "/repositories/{id}/issues/{number}";
