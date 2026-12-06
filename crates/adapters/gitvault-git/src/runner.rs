@@ -87,6 +87,36 @@ impl Output {
     }
 }
 
+/// A git version such as `2.39.5`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct GitVersion {
+    pub major: u32,
+    pub minor: u32,
+    pub patch: u32,
+}
+
+/// `merge-tree --write-tree`, used by `merge`, needs git 2.38.
+pub const MIN_GIT_VERSION: GitVersion = GitVersion { major: 2, minor: 38, patch: 0 };
+
+impl GitVersion {
+    /// Parses `git version` output: `git version 2.39.5`, also with suffixes
+    /// such as `2.39.5.windows.1` or ` (Apple Git-143)`.
+    pub fn parse(out: &str) -> Option<Self> {
+        let v = out.trim().strip_prefix("git version ")?.split_whitespace().next()?;
+        let mut nums = v.split('.').map(|p| p.parse::<u32>().ok());
+        let major = nums.next()??;
+        let minor = nums.next()??;
+        let patch = nums.next().flatten().unwrap_or(0);
+        Some(Self { major, minor, patch })
+    }
+}
+
+impl std::fmt::Display for GitVersion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
+    }
+}
+
 /// Runs git with a fixed binary and a scrubbed environment.
 #[derive(Clone, Debug)]
 pub struct GitRunner {
@@ -100,6 +130,19 @@ impl GitRunner {
 
     pub fn binary(&self) -> &Path {
         &self.git
+    }
+
+    /// The installed git version; an error if it is older than
+    /// [`MIN_GIT_VERSION`] or cannot be determined. Meant for startup.
+    pub async fn check_version(&self) -> Result<GitVersion, GitError> {
+        let out = self.global().arg("version").max_output(4096).run().await?.ok()?;
+        let text = out.text();
+        let v = GitVersion::parse(&text)
+            .ok_or_else(|| GitError::Other(format!("cannot parse git version: {:?}", text.trim())))?;
+        if v < MIN_GIT_VERSION {
+            return Err(GitError::Other(format!("git {v} is too old; gitvault needs {MIN_GIT_VERSION} or newer")));
+        }
+        Ok(v)
     }
 
     /// A command against the bare repository at `git_dir`.
@@ -274,6 +317,36 @@ mod tests {
         assert!(out.success() && out.text().starts_with("git version"));
         let err = r.global().arg("version").max_output(4).run().await.unwrap_err();
         assert!(matches!(err, GitError::Other(m) if m.contains("exceeded")));
+    }
+
+    #[test]
+    fn version_parsing() {
+        let v = GitVersion::parse;
+        assert_eq!(v("git version 2.39.5\n"), Some(GitVersion { major: 2, minor: 39, patch: 5 }));
+        assert_eq!(v("git version 2.38.0.windows.1"), Some(GitVersion { major: 2, minor: 38, patch: 0 }));
+        assert_eq!(v("git version 2.37.1 (Apple Git-137.1)"), Some(GitVersion { major: 2, minor: 37, patch: 1 }));
+        assert_eq!(v("git version 2.40"), Some(GitVersion { major: 2, minor: 40, patch: 0 }));
+        assert_eq!(v("hg 6.0"), None);
+    }
+
+    fn fake_git(dir: &Path, version: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("git");
+        std::fs::write(&path, format!("#!/bin/sh\necho 'git version {version}'\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    #[tokio::test]
+    async fn version_check_requires_2_38() {
+        assert!(GitRunner::new("git").check_version().await.unwrap() >= MIN_GIT_VERSION);
+        let tmp = tempfile::tempdir().unwrap();
+        let old = GitRunner::new(fake_git(tmp.path(), "2.37.9"));
+        assert!(matches!(old.check_version().await, Err(GitError::Other(m)) if m.contains("too old")));
+        let newer = tmp.path().join("newer");
+        std::fs::create_dir(&newer).unwrap();
+        let ok = GitRunner::new(fake_git(&newer, "2.38.0"));
+        assert_eq!(ok.check_version().await.unwrap(), MIN_GIT_VERSION);
     }
 
     #[tokio::test]

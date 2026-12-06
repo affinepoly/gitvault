@@ -322,3 +322,10 @@ async fn workflow_files_and_blob_lookup() {
     assert_eq!(f.store.blob_at(f.repo, &commit, ci).await.unwrap(), Some(Oid::new(&wf).unwrap()));
     assert_eq!(f.store.blob_at(f.repo, &commit, ".gitvault/workflows/none.yml").await.unwrap(), None);
 }
+
+#[tokio::test]
+async fn installed_git_meets_the_minimum_version() {
+    let f = fixture(0);
+    let v = f.store.check_version().await.unwrap();
+    assert!(v >= gitvault_git::runner::MIN_GIT_VERSION, "{v}");
+}

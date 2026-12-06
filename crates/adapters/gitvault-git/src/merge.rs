@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use gitvault_core::error::GitError;
 use gitvault_core::ids::RepoId;
 use gitvault_core::refs::Oid;
-use crate::runner::{Cancel, GitRunner, Output};
+use crate::runner::{Cancel, GitRunner, GitVersion, Output};
 use crate::parse::parse_commit;
 use crate::RepoLocator;
 
@@ -80,6 +80,11 @@ impl<L: RepoLocator> GitMerger<L> {
             runner: GitRunner::new(git),
             locator,
         }
+    }
+
+    /// Checks that git supports `merge-tree --write-tree` (2.38+).
+    pub async fn check_version(&self) -> Result<GitVersion, GitError> {
+        self.runner.check_version().await
     }
 
     pub async fn create(&self, req: &MergeRequest) -> Result<MergeResult, GitError> {

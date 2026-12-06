@@ -7,7 +7,7 @@ use gitvault_core::error::GitError;
 use gitvault_core::ids::RepoId;
 
 use crate::locator::RepoLocator;
-use crate::runner::{Cancel, GitRunner, Output};
+use crate::runner::{Cancel, GitRunner, GitVersion, Output};
 
 /// The git CLI adapter. Implements `RefStore` and `RefReader` (in `refs`),
 /// `objects::ObjectReader` and `compare::CompareReader`.
@@ -24,6 +24,12 @@ impl<L: RepoLocator> GitCli<L> {
 
     pub fn with_binary(git: impl Into<PathBuf>, locator: L) -> Self {
         Self { runner: GitRunner::new(git), locator }
+    }
+
+    /// Checks at startup that git is at least `runner::MIN_GIT_VERSION`
+    /// (2.38, for `merge-tree --write-tree`) and returns its version.
+    pub async fn check_version(&self) -> Result<GitVersion, GitError> {
+        self.runner.check_version().await
     }
 
     pub(crate) fn repo_path(&self, repo: RepoId) -> Result<PathBuf, GitError> {
