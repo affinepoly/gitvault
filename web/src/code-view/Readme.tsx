@@ -81,7 +81,13 @@ function markdownComponents(loc: RepoLoc, refName: string, dir: string): Compone
         );
       }
       const [p = '', hash] = href.split('#', 2);
-      const target = resolvePath(dir, decodeURIComponent(p));
+      let decoded = p;
+      try {
+        decoded = decodeURIComponent(p);
+      } catch {
+        /* malformed percent-encoding (`%zz`): use the link as written instead of throwing */
+      }
+      const target = resolvePath(dir, decoded);
       const to = p.endsWith('/') ? treePath(loc, refName, target) : blobPath(loc, refName, target);
       return (
         <Link to={hash ? `${to}#${hash}` : to} {...rest}>

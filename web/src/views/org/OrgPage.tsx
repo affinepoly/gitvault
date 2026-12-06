@@ -6,6 +6,7 @@
  * `OrgReposPage` layout with the imported `OrgSidebar` type links and
  * `ReposList`.
  */
+import { websiteUrl } from '../../components/safe-url';
 import { CheckIcon, LinkIcon, LocationIcon, MailIcon, PeopleIcon, RepoIcon, TableIcon } from '@primer/octicons-react';
 import { Breadcrumbs, Button, Label, Spinner } from '@primer/react';
 import { Blankslate } from '@primer/react/experimental';
@@ -94,10 +95,6 @@ function OrgFrame({ org, tab, team }: { org: Organization; tab: OrgTab; team?: s
   );
 }
 
-function blogHref(blog: string): string {
-  return /^https?:\/\//i.test(blog) ? blog : `https://${blog}`;
-}
-
 /** Legacy orgs/_header: 100px square avatar, 24px name, description and details row. */
 function OrgHeader({ org }: { org: Organization }) {
   return (
@@ -125,9 +122,13 @@ function OrgHeader({ org }: { org: Organization }) {
             {org.blog ? (
               <li>
                 <LinkIcon />
-                <a href={blogHref(org.blog)} rel="nofollow noreferrer" target="_blank">
-                  {org.blog}
-                </a>
+                {websiteUrl(org.blog) ? (
+                  <a href={websiteUrl(org.blog) ?? undefined} rel="nofollow noreferrer" target="_blank">
+                    {org.blog}
+                  </a>
+                ) : (
+                  <span>{org.blog}</span>
+                )}
               </li>
             ) : null}
             {org.email ? (

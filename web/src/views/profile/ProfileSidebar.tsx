@@ -4,6 +4,7 @@
  * organisation avatars. Follow writes (`PUT /user/following/{login}`) are not
  * wired: the button links to the sign-in-free followers tab instead.
  */
+import { websiteUrl } from '../../components/safe-url';
 import { LinkIcon, LocationIcon, MailIcon, OrganizationIcon, PeopleIcon } from '@primer/octicons-react';
 import { Button } from '@primer/react';
 
@@ -13,10 +14,6 @@ import { useAsync } from '../../components/common';
 import { GitVaultAvatar } from '../../legacy/shims/avatar';
 import { orgPath, userTabPath } from '../../legacy/shims/paths';
 import styles from './ProfileSidebar.module.css';
-
-function blogHref(blog: string): string {
-  return /^https?:\/\//i.test(blog) ? blog : `https://${blog}`;
-}
 
 export function ProfileSidebar({ user, isViewer }: { user: User; isViewer: boolean }) {
   const { api } = useApi();
@@ -76,9 +73,13 @@ export function ProfileSidebar({ user, isViewer }: { user: User; isViewer: boole
         {user.blog ? (
           <li>
             <LinkIcon className={styles.detailIcon} />
-            <a href={blogHref(user.blog)} rel="nofollow me noreferrer" target="_blank">
-              {user.blog}
-            </a>
+            {websiteUrl(user.blog) ? (
+              <a href={websiteUrl(user.blog) ?? undefined} rel="nofollow me noreferrer" target="_blank">
+                {user.blog}
+              </a>
+            ) : (
+              <span>{user.blog}</span>
+            )}
           </li>
         ) : null}
       </ul>

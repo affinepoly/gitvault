@@ -8,6 +8,7 @@
  * Stubs (no backend yet): Watch/Fork/Star actions, upload,
  * the Code button's clone panel only shows the clone URL, Languages.
  */
+import { httpUrl } from '../components/safe-url';
 import { CopyToClipboardIconButton } from '../legacy/diff-file-header/CopyToClipboardIconButton';
 import { BookIcon, CodeIcon, EyeIcon, GitBranchIcon, KebabHorizontalIcon, LawIcon, PulseIcon, RepoForkedIcon, SearchIcon, StarIcon, TagIcon, TriangleDownIcon } from '@primer/octicons-react';
 import { ActionList, ActionMenu, AnchoredOverlay, Button, CounterLabel, IconButton, Label, Link as PrimerLink, RelativeTime, TextInput } from '@primer/react';
@@ -198,9 +199,14 @@ function AboutSection({ loc, repo, hasReadme }: { loc: RepoLoc; repo: Repo; hasR
       {repo.description ? <p className={styles.Description}>{repo.description}</p> : <p className="fgColor-muted f5 mb-3"><em>No description, website, or topics provided.</em></p>}
       {repo.homepage ? (
         <p className="mb-3">
-          <PrimerLink href={repo.homepage} rel="nofollow noopener noreferrer" className="text-bold">
-            {repo.homepage.replace(/^https?:\/\//, '')}
-          </PrimerLink>
+          {httpUrl(repo.homepage) ? (
+            <PrimerLink href={httpUrl(repo.homepage) ?? undefined} rel="nofollow noopener noreferrer" className="text-bold">
+              {repo.homepage.replace(/^https?:\/\//, '')}
+            </PrimerLink>
+          ) : (
+            // Not an http(s) URL (e.g. `javascript:`): plain text, never a link.
+            <span className="text-bold">{repo.homepage}</span>
+          )}
         </p>
       ) : null}
       {repo.topics?.length ? (
