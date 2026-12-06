@@ -67,7 +67,7 @@ pub async fn seed(full: &Arc<Full>, locator: &FlatLocator, token_file: &Path, no
     let repo_id = RepoId::new(DEV_REPO_ID).ok_or("invalid repository id")?;
     ensure_bare_repo(&locator.path_for(repo_id))?;
 
-    let user = Account::user(DEV_USER_ID, DEV_USER_LOGIN);
+    let user = Account::user(DEV_USER_ID, DEV_USER_LOGIN).created(now as i64);
     core.accounts.insert(user.clone());
     core.repos.put(Repository {
         id: repo_id,
@@ -111,7 +111,7 @@ pub async fn seed(full: &Arc<Full>, locator: &FlatLocator, token_file: &Path, no
         .map_err(|_| "could not store the development token".to_string())?;
     write_token(token_file, &token.raw)?;
 
-    seed_org(full).await?;
+    seed_org(full, now).await?;
     seed_repository(full, &token.raw).await
 }
 
@@ -128,9 +128,9 @@ fn write_token(token_file: &Path, raw: &str) -> Result<(), String> {
 }
 
 /// `devorg`, owned by `dev`, with team `Core`.
-async fn seed_org(full: &Full) -> Result<(), String> {
+async fn seed_org(full: &Full, now: u64) -> Result<(), String> {
     let core = &full.core;
-    core.accounts.insert(Account::org(DEV_ORG_ID, DEV_ORG_LOGIN));
+    core.accounts.insert(Account::org(DEV_ORG_ID, DEV_ORG_LOGIN).created(now as i64));
     core.orgs
         .create_org(&Organization::new(OrgId(DEV_ORG_ID), DEV_ORG_LOGIN, UserId(DEV_USER_ID)))
         .await
@@ -385,6 +385,14 @@ mod tests {
         let members = get("/orgs/devorg/members").await;
         assert_eq!(members[0]["login"], "dev", "{members}");
         get("/user/emails").await;
+        // The seed time, not the epoch (1_700_000_000 is 2023-11-14T22:13:20Z).
+        assert_eq!(org["created_at"], "2023-11-14T22:13:20Z", "{org}");
+        assert_eq!(org["updated_at"], "2023-11-14T22:13:20Z", "{org}");
+        for path in ["/users/dev", "/user"] {
+            let user = get(path).await;
+            assert_eq!(user["created_at"], "2023-11-14T22:13:20Z", "{path}: {user}");
+            assert_eq!(user["updated_at"], "2023-11-14T22:13:20Z", "{path}: {user}");
+        }
         let team = f.core.orgs.get_team(TeamId(DEV_TEAM_ID)).await;
         assert_eq!(team.unwrap().slug, "core");
         // The served router still refuses writes.

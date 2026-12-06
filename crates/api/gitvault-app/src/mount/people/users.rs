@@ -7,13 +7,17 @@
 //! id; emails and reserved logins are a `MemUserStore`, with an index of
 //! email ids to their user for the ports that look emails up by id or by
 //! address (keys, gists).
+//!
+//! The core row also owns the account's `created_at` and `updated_at`:
+//! [`CoreUsers`] stamps them (the wall clock, as the database's
+//! `UTC_TIMESTAMP()` does) when it creates or updates an account.
 
 use std::collections::{BTreeMap, HashMap};
 use std::future::{ready, Future};
 use std::sync::{Arc, Mutex};
 
 use gitvault_users::{
-    AccountType, EmailId, MemUserStore, NewUser, ReservedLogin, User, UserEmail, UserId, UserStore,
+    AccountType, EmailId, MemUserStore, NewUser, ReservedLogin, Timestamp, User, UserEmail, UserId, UserStore,
 };
 use gitvault_core::StorageError;
 use gitvault_repos::model::{Account, AccountKind};
@@ -46,10 +50,18 @@ impl CoreUsers {
     }
 
     fn user_of(&self, a: Account) -> User {
-        let base = User::new(UserId(a.id), a.login.clone(), account_type(a.kind));
+        let mut base = User::new(UserId(a.id), a.login.clone(), account_type(a.kind));
+        base.created_at = a.created_at.map(Timestamp);
+        base.updated_at = a.updated_at.map(Timestamp);
         match self.flags.lock().unwrap().get(&a.id) {
-            // The core row owns the login and the type.
-            Some(f) => User { login: a.login, account_type: base.account_type, ..f.clone() },
+            // The core row owns the login, the type and the timestamps.
+            Some(f) => User {
+                login: a.login,
+                account_type: base.account_type,
+                created_at: base.created_at,
+                updated_at: base.updated_at,
+                ..f.clone()
+            },
             None => base,
         }
     }
@@ -86,14 +98,17 @@ impl CoreUsers {
             return Err(StorageError::Conflict { table: "users" });
         }
         let id = (1..).find(|i| self.core.accounts.by_id(*i).is_none()).expect("a free id");
+        let now = wall_clock();
         let account = if new.account_type.is_organization() {
             Account::org(id, &new.login)
         } else {
             Account::user(id, &new.login)
         };
-        self.core.accounts.insert(account);
+        self.core.accounts.insert(account.created(now));
         let mut user = User::new(UserId(id), new.login.clone(), new.account_type);
         user.enterprise_managed = new.enterprise_managed;
+        user.created_at = Some(Timestamp(now));
+        user.updated_at = Some(Timestamp(now));
         self.flags.lock().unwrap().insert(id, user.clone());
         Ok(user)
     }
@@ -107,10 +122,9 @@ impl CoreUsers {
                 return Err(StorageError::Conflict { table: "users" });
             }
         }
-        if account.login != user.login {
-            account.login = user.login.clone();
-            self.core.accounts.insert(account);
-        }
+        account.login = user.login.clone();
+        account.updated_at = Some(wall_clock());
+        self.core.accounts.insert(account);
         self.flags.lock().unwrap().insert(user.id.0, user.clone());
         Ok(())
     }
@@ -177,6 +191,11 @@ impl UserStore for CoreUsers {
         }
         ready(r)
     }
+}
+
+/// Unix seconds.
+fn wall_clock() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
 /// [`now_ready`] for a store call; a store that would wait is an error.

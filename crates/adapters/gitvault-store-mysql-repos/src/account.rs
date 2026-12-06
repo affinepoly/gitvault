@@ -9,6 +9,7 @@
 //! | `members_can_create_repositories` | organization: `disable_members_can_create_repositories` not in `ALL_ALIASES` (lib/configurable/members_can_create_repositories.rb:11-16, :289-291) |
 //! | `members_can_delete_repositories` | organization: `!config.enabled?("disable_members_can_delete_repositories")` (lib/configurable/members_can_delete_repositories.rb:76-80) |
 //! | `default_new_repo_branch` | `default_new_repo_branch` entry, else `"main"` (lib/configurable/default_new_repo_branch.rb:89-97) |
+//! | `created_at`, `updated_at` | not read here (`None`); the users adapter (`gitvault-store-mysql-accounts`) reads them for the account bodies |
 //!
 //! Configuration values cascade global < Business < User ([`crate::config`]).
 

@@ -73,6 +73,10 @@ pub struct Account {
     pub members_can_delete_repositories: bool,
     /// `owner_default_new_repo_branch`.
     pub default_new_repo_branch: String,
+    /// `users.created_at`, Unix seconds; `None` when the store does not know it.
+    pub created_at: Option<i64>,
+    /// `users.updated_at`, Unix seconds.
+    pub updated_at: Option<i64>,
 }
 
 impl Account {
@@ -86,7 +90,16 @@ impl Account {
             members_can_create_repositories: false,
             members_can_delete_repositories: false,
             default_new_repo_branch: "main".into(),
+            created_at: None,
+            updated_at: None,
         }
+    }
+
+    /// The account as created at `now` (Unix seconds): both timestamps set.
+    pub fn created(mut self, now: i64) -> Self {
+        self.created_at = Some(now);
+        self.updated_at = Some(now);
+        self
     }
 
     pub fn org(id: u64, login: &str) -> Self {

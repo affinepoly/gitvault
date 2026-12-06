@@ -44,7 +44,8 @@ pub struct Profile {
     pub public_gists: u64,
     pub followers: u64,
     pub following: u64,
-    /// Unix seconds.
+    /// Unix seconds. Used only when the account row has no timestamps
+    /// (`User::created_at` / `updated_at`), which the core accounts record.
     pub created_at: i64,
     pub updated_at: i64,
     pub archived_at: Option<i64>,

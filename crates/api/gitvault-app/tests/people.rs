@@ -77,6 +77,53 @@ async fn accounts_get_user_and_users_login() {
     assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.raw);
 }
 
+/// `created_at` and `updated_at` come from the core account row, never the
+/// epoch: rows stamped at creation, and accounts created through the users
+/// service (`CoreUsers`) stamped with the wall clock.
+#[tokio::test]
+async fn account_timestamps_come_from_the_core_rows() {
+    use gitvault_users::{AccountType, NewUser, UserStore};
+    let w = world_with(|full| {
+        use gitvault_orgs::{OrgId, OrgStore, Organization, UserId};
+        let mut acme = Account::org(2, "acme").created(1_600_000_000);
+        acme.updated_at = Some(1_650_000_000);
+        full.core.accounts.insert(acme);
+        now_ready(full.core.orgs.create_org(&Organization::new(OrgId(2), "acme", UserId(OCTO)))).unwrap();
+        full.core.accounts.insert(Account::user(3, "carol").created(1_700_000_000));
+    });
+    let r = w.send("GET", "/orgs/acme", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body["created_at"], "2020-09-13T12:26:40Z", "{}", r.raw);
+    assert_eq!(r.body["updated_at"], "2022-04-15T05:20:00Z", "{}", r.raw);
+    let r = w.send("GET", "/users/carol", None).await;
+    assert_eq!(r.body["created_at"], "2023-11-14T22:13:20Z", "{}", r.raw);
+    assert_eq!(r.body["updated_at"], "2023-11-14T22:13:20Z", "{}", r.raw);
+
+    let before = w.full.now();
+    let store = &w.full.people.accounts.users.store;
+    let dave = store
+        .create_user(&NewUser { login: "dave".into(), account_type: AccountType::User, enterprise_managed: false })
+        .await
+        .unwrap();
+    let after = w.full.now();
+    let created = dave.created_at.expect("stamped").0;
+    assert!((before..=after).contains(&created), "{created} not in {before}..={after}");
+    let row = gitvault_repos::store::AccountLookup::by_id(&w.full.core.accounts, dave.id.0).unwrap();
+    assert_eq!((row.created_at, row.updated_at), (Some(created), Some(created)));
+    let r = w.send("GET", "/users/dave", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert!(!r.body["created_at"].as_str().unwrap().starts_with("1970"), "{}", r.raw);
+    assert_eq!(r.body["created_at"], r.body["updated_at"], "{}", r.raw);
+
+    // An update keeps created_at and moves updated_at.
+    let mut renamed = store.get(dave.id).await.unwrap().unwrap();
+    renamed.login = "david".into();
+    store.update_user(&renamed).await.unwrap();
+    let row = gitvault_repos::store::AccountLookup::by_id(&w.full.core.accounts, dave.id.0).unwrap();
+    assert_eq!(row.created_at, Some(created));
+    assert!(row.updated_at.unwrap() >= created);
+}
+
 /// Polls an in-memory (always ready) future.
 fn now_ready<F: std::future::Future>(f: F) -> F::Output {
     use std::task::{Context, Poll, Waker};

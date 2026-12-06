@@ -83,6 +83,8 @@ pub struct UserRow {
     pub spammy: Option<bool>,
     pub spammy_reason: Option<String>,
     pub gh_role: Option<String>,
+    pub created_at: Option<i64>,
+    pub updated_at: Option<i64>,
 }
 
 /// `users` row -> `User`.
@@ -93,6 +95,8 @@ pub fn user_from_row(row: UserRow) -> Result<User, StorageError> {
     u.spammy = row.spammy.unwrap_or(false);
     u.spammy_reason = row.spammy_reason;
     u.site_admin = row.gh_role.as_deref() == Some(legacy::GH_ROLE_STAFF);
+    u.created_at = row.created_at.map(Timestamp);
+    u.updated_at = row.updated_at.map(Timestamp);
     Ok(u)
 }
 
@@ -208,7 +212,11 @@ const FROM_EPOCH: &str = "DATE_ADD('1970-01-01 00:00:00', INTERVAL ? SECOND)";
 const USER_COLUMNS: &str = concat!(
     "id, login, type, CAST(business_id AS UNSIGNED) AS business_id, ",
     epoch!("suspended_at"),
-    " AS suspended_at, spammy, spammy_reason, gh_role"
+    " AS suspended_at, spammy, spammy_reason, gh_role, ",
+    epoch!("created_at"),
+    " AS created_at, ",
+    epoch!("updated_at"),
+    " AS updated_at"
 );
 
 const EMAIL_COLUMNS: &str =
@@ -224,6 +232,8 @@ fn user_row(r: &MySqlRow) -> Result<UserRow, sqlx::Error> {
         spammy: r.try_get("spammy")?,
         spammy_reason: r.try_get("spammy_reason")?,
         gh_role: r.try_get("gh_role")?,
+        created_at: r.try_get("created_at")?,
+        updated_at: r.try_get("updated_at")?,
     })
 }
 
@@ -579,6 +589,8 @@ mod tests {
             spammy: None,
             spammy_reason: None,
             gh_role: None,
+            created_at: None,
+            updated_at: None,
         }
     }
 
@@ -597,6 +609,10 @@ mod tests {
         assert_eq!(u.account_type, AccountType::Bot);
         assert!(u.enterprise_managed && u.spammy && u.site_admin && !u.employee);
         assert_eq!(u.suspended_at, Some(Timestamp(100)));
+        let mut r = urow();
+        (r.created_at, r.updated_at) = (Some(1_600_000_000), Some(1_700_000_000));
+        let u = user_from_row(r).unwrap();
+        assert_eq!((u.created_at, u.updated_at), (Some(Timestamp(1_600_000_000)), Some(Timestamp(1_700_000_000))));
         let mut r = urow();
         r.gh_role = Some("biz".into());
         assert!(!user_from_row(r).unwrap().site_admin);

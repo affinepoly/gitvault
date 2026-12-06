@@ -27,6 +27,12 @@ fn time(t: i64) -> Value {
     Value::from(xmlschema(t))
 }
 
+/// `user.created_at` and `user.updated_at`: the account row's, else the
+/// bridge profile's (for stores that do not record them).
+fn account_times(u: &User, d: &Profile) -> (i64, i64) {
+    (u.created_at.map_or(d.created_at, |t| t.0), u.updated_at.map_or(d.updated_at, |t| t.0))
+}
+
 /// `user.user_type` (the STI `type` column).
 fn user_type(t: AccountType) -> &'static str {
     match t {
@@ -131,8 +137,8 @@ pub fn user_hash(cfg: &ReposConfig, u: &User, p: Option<&Profile>, o: UserOpts) 
         .set("public_gists", d.public_gists)
         .set("followers", d.followers)
         .set("following", d.following)
-        .set("created_at", time(d.created_at))
-        .set("updated_at", time(d.updated_at))
+        .set("created_at", time(account_times(u, &d).0))
+        .set("updated_at", time(account_times(u, &d).1))
         .set("user_view_type", "public");
     if o.view == UserView::Private {
         h.set("private_gists", d.private_gists)
@@ -271,8 +277,8 @@ pub fn org_hash(cfg: &ReposConfig, org: &User, p: Option<&Profile>, o: &OrgOpts)
             .set("followers", d.followers)
             .set("following", d.following)
             .set("html_url", format!("{}/{}", cfg.web_base, org.login))
-            .set("created_at", time(d.created_at))
-            .set("updated_at", time(d.updated_at))
+            .set("created_at", time(account_times(org, &d).0))
+            .set("updated_at", time(account_times(org, &d).1))
             .set("archived_at", d.archived_at.map_or(Value::Null, time))
             .set("type", "Organization");
     }

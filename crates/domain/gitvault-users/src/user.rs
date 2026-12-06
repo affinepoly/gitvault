@@ -73,6 +73,10 @@ pub struct User {
     /// Site admin / staff; affects `suspendable?` and visibility.
     pub site_admin: bool,
     pub employee: bool,
+    /// `users.created_at`; `None` when the store does not record it.
+    pub created_at: Option<Timestamp>,
+    /// `users.updated_at`.
+    pub updated_at: Option<Timestamp>,
 }
 
 impl User {
@@ -87,6 +91,8 @@ impl User {
             spammy_reason: None,
             site_admin: false,
             employee: false,
+            created_at: None,
+            updated_at: None,
         }
     }
 
