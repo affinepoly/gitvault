@@ -7,6 +7,7 @@
  * Not ported: Type, Fields, Projects, Relationships, Development and the notifications/options
  * sections (no REST data in the Rust backend).
  */
+import { CheckIcon, CommentIcon, DotFillIcon, FileDiffIcon } from '@primer/octicons-react';
 import { Button, SelectPanel, type SelectPanelItemInput } from '@primer/react';
 import { useRef, useState } from 'react';
 
@@ -39,6 +40,22 @@ type Props = {
   labelHref: (name: string) => string;
   milestoneHref: (m: Milestone) => string;
   userHref: (login: string) => string;
+  /**
+   * Pull requests: the legacy Reviewers section above Assignees (requested reviewers and the
+   * latest review state per reviewer; the picker requests or removes review requests).
+   */
+  reviewers?: {
+    requested: SimpleUser[];
+    reviews: Array<{ user: SimpleUser; state: string }>;
+    onChange: (logins: string[]) => Promise<void>;
+  };
+};
+
+const REVIEW_STATE_ICON: Record<string, { icon: React.ElementType; className: string; label: string }> = {
+  APPROVED: { icon: CheckIcon, className: 'fgColor-success', label: 'Approved these changes' },
+  CHANGES_REQUESTED: { icon: FileDiffIcon, className: 'fgColor-danger', label: 'Requested changes' },
+  COMMENTED: { icon: CommentIcon, className: 'fgColor-muted', label: 'Left review comments' },
+  PENDING: { icon: DotFillIcon, className: 'fgColor-attention', label: 'Awaiting requested review' },
 };
 
 function Picker({
@@ -114,7 +131,7 @@ const assigneeOf = (u: SimpleUser, userHref: (login: string) => string) => ({
   profileResourcePath: userHref(u.login),
 });
 
-export function IssueSidebar({ issue, data, participants, viewer, canEdit, onUpdate, labelHref, milestoneHref, userHref }: Props) {
+export function IssueSidebar({ issue, data, participants, viewer, canEdit, onUpdate, labelHref, milestoneHref, userHref, reviewers }: Props) {
   const readonly = !canEdit;
   const users = data?.users ?? issue.assignees;
   const labels = data?.labels ?? issue.labels;
@@ -152,8 +169,49 @@ export function IssueSidebar({ issue, data, participants, viewer, canEdit, onUpd
   );
 
   const shownParticipants = participants.slice(0, 10);
+  const reviewerRows = reviewers
+    ? [
+        ...reviewers.requested.map((u) => ({ user: u, state: 'PENDING' })),
+        ...reviewers.reviews.filter((r) => !reviewers.requested.some((u) => u.login === r.user.login)),
+      ]
+    : [];
   return (
     <div className={sidebarStyles.sidebarContent}>
+      {reviewers && (
+        <Section
+          id="sidebar-reviewers-section"
+          sectionHeader={
+            <Picker
+              title="Request up to 15 reviewers"
+              sectionTitle="Reviewers"
+              items={assigneeItems.filter((i) => i.id !== issue.user?.login)}
+              selectedIds={reviewers.requested.map((u) => u.login)}
+              multiple
+              readonly={readonly}
+              onCommit={(ids) => void reviewers.onChange(ids)}
+            />
+          }
+          emptyText={reviewerRows.length > 0 ? undefined : 'No reviews'}
+        >
+          <ul className="list-style-none">
+            {reviewerRows.map(({ user: u, state }) => {
+              const s = REVIEW_STATE_ICON[state] ?? REVIEW_STATE_ICON.COMMENTED!;
+              const StateIcon = s.icon;
+              return (
+                <li key={u.login} className="d-flex flex-items-center py-1" style={{ gap: 'var(--base-size-8)' }}>
+                  <GitVaultAvatar src={u.avatar_url ?? ''} size={20} alt="" />
+                  <a href={userHref(u.login)} className="flex-1 f6 text-bold color-fg-default">
+                    {u.login}
+                  </a>
+                  <span title={s.label} aria-label={s.label} className={s.className}>
+                    <StateIcon size={16} />
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </Section>
+      )}
       <Section
         id="sidebar-assignees-section"
         sectionHeader={
