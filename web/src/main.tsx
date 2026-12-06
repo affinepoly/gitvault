@@ -19,6 +19,7 @@ import { installMockFetch, mockEnabled } from './mock';
 // Dev-only mock data for endpoints the server does not mount yet (VITE_GITVAULT_MOCK=1).
 if (mockEnabled()) {
   await import('./mock/accounts');
+  (await import('./api/mocks')).registerIssueAndPullMocks();
   installMockFetch();
 }
 
