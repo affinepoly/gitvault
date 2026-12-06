@@ -91,12 +91,12 @@ fn setup() -> (Arc<B>, Router) {
     directory.insert(info(2, "old", true));
     let authz = MemGrants::default();
     for r in [1, 2] {
-        for a in [Action::ReadRefs, Action::WriteRef, Action::AdminRepo] {
+        for a in [Action::ReadPages, Action::WritePages, Action::AdminPages, Action::AdminRepo] {
             authz.grant(ADMIN, a, repo_id(r));
         }
-        authz.grant(READER, Action::ReadRefs, repo_id(r));
-        authz.grant(WRITER, Action::ReadRefs, repo_id(r));
-        authz.grant(WRITER, Action::WriteRef, repo_id(r));
+        authz.grant(READER, Action::ReadPages, repo_id(r));
+        authz.grant(WRITER, Action::ReadPages, repo_id(r));
+        authz.grant(WRITER, Action::WritePages, repo_id(r));
     }
     let authn = MemTokens::default();
     authn.insert("admin", ADMIN);

@@ -62,9 +62,9 @@ pub trait PagesBackend: Send + Sync + 'static {
     /// Unix seconds.
     fn now(&self) -> i64;
 
-    /// `control_access` with the Pages roles. The default maps them onto the
-    /// API backend's core authorizer ([`decide_with_core`]); a backend with
-    /// a `pages` permission source overrides this.
+    /// `control_access` with the Pages roles: the API backend's core
+    /// authorizer on `ReadPages` / `WritePages` / `AdminPages`
+    /// ([`decide_with_core`]).
     fn pages_decision(&self, p: &Principal, ability: PagesAbility, repo: RepoId) -> Decision {
         decide_with_core(self.api().authz(), p, ability, repo)
     }

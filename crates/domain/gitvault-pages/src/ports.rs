@@ -33,12 +33,11 @@ pub trait PagesAuthorizer: Send + Sync {
     fn decide(&self, principal: &Principal, ability: PagesAbility, repo: RepoId) -> Decision;
 }
 
-/// Maps the Pages abilities onto the core actions until `gitvault-core` has
-/// Pages actions: read is `ReadRefs`, write is `WriteRef`, admin is
-/// `AdminRepo`. For users this matches legacy (`pages` readable with read
-/// access, writable with push, admin through `manage_settings_pages`); for
-/// credentials it checks the `contents` and `administration` grants
-/// instead of `pages`.
+/// Maps the Pages abilities onto the core Pages actions: read is
+/// `ReadPages` (`repo_pages_reader`, `roles.rb:728`), write is `WritePages`
+/// (`repo_pages_writer`, `roles.rb:735`), admin is `AdminPages`
+/// (`repo_pages_admin`, `roles.rb:742-756`). Never public; credentials need
+/// `pages: read/write` (and `administration: write` for admin).
 pub struct CoreMappedPagesAuthorizer<A>(pub A);
 
 impl<A: Authorizer> PagesAuthorizer for CoreMappedPagesAuthorizer<A> {
@@ -50,9 +49,9 @@ impl<A: Authorizer> PagesAuthorizer for CoreMappedPagesAuthorizer<A> {
 /// The mapping of [`CoreMappedPagesAuthorizer`] over a borrowed authorizer.
 pub fn decide_with_core<A: Authorizer + ?Sized>(a: &A, p: &Principal, ability: PagesAbility, repo: RepoId) -> Decision {
     let action = match ability {
-        PagesAbility::Read => Action::ReadRefs,
-        PagesAbility::Write => Action::WriteRef,
-        PagesAbility::Admin => Action::AdminRepo,
+        PagesAbility::Read => Action::ReadPages,
+        PagesAbility::Write => Action::WritePages,
+        PagesAbility::Admin => Action::AdminPages,
     };
     a.decide(p, action, repo)
 }
