@@ -175,6 +175,18 @@ async fn sso_and_scim_are_mounted() {
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
     let r = w.send("GET", "/scim/v2/organizations/nope/Users", None).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+
+    // With SAML on acme (sso's stores), scim reaches the access decision:
+    // the token cannot carry organization SCIM permissions.
+    use gitvault_api_sso::gitvault_sso::provider::SamlProvider;
+    use gitvault_api_sso::gitvault_sso::store::{OrgFacts, SsoStore};
+    use gitvault_api_sso::gitvault_sso::{OrgId, ProviderId, ProviderTarget};
+    let sso = &w.full.people.sso;
+    sso.facts.set_org(OrgId(2), OrgFacts { business_plus: true, soft_deleted: false });
+    let provider = SamlProvider::new(ProviderId(1), ProviderTarget::Org(OrgId(2)), "https://idp.test/sso", "cert", 0);
+    now_ready(sso.sso.save_provider(provider)).unwrap();
+    let r = w.send("GET", "/scim/v2/organizations/acme/Users", None).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.raw);
 }
 
 #[tokio::test]
@@ -192,4 +204,29 @@ async fn moderation_is_mounted() {
     let r = w.send("GET", "/repos/octo/hello/interaction-limits", None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
     assert_eq!(r.body, json!({}));
+}
+
+#[tokio::test]
+async fn billing_is_mounted() {
+    let w = world_with(seed_acme);
+    // Account abilities need a non-narrowing credential (tokens cannot show
+    // `admin:org` / `user` to the core grant port); a denial is a 404.
+    let r = w.send("GET", "/orgs/acme/settings/billing/actions", None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+    let r = w.send("GET", "/users/octo/settings/billing/usage", None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+    let r = w.send("GET", "/orgs/acme/settings/billing/budgets", None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+    let r = w.send_as("GET", "/orgs/acme/settings/billing/budgets", None, None).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.raw);
+
+    // The authorizer itself: owners with a non-narrowing credential.
+    use gitvault_api_billing::{BillingAction as A, BillingAuthorizer, BillingBackend, BillingResource as R};
+    use gitvault_core::auth::{Decision, Principal};
+    let authz = <gitvault_app::Full as BillingBackend>::authz(&w.full);
+    assert_eq!(authz.decide(&Principal::actor(OCTO), A::ManageOrgBilling, R::Org(2)), Decision::Allow);
+    assert_eq!(authz.decide(&Principal::actor(3), A::ViewOrgSettings, R::Org(2)), Decision::Deny);
+    assert_eq!(authz.decide(&Principal::actor(OCTO), A::ReadUserPlan, R::User(OCTO)), Decision::Allow);
+    assert_eq!(authz.decide(&Principal::actor(OCTO), A::ReadUserPlan, R::User(3)), Decision::Deny);
+    assert_eq!(authz.decide(&Principal::actor(OCTO), A::ViewBusinessBilling, R::Enterprise(1)), Decision::Deny);
 }
