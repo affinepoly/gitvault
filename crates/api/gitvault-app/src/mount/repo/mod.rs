@@ -1,8 +1,37 @@
-//! Repository features: checks, contents, archives, release-assets,
-//! repo-admin, wikis, pages, lfs, dependency-graph, packages, actions,
-//! webhooks, migrations.
+//! Repository features: one submodule per mounted crate (its stores, its
+//! backend impl for [`Full`], and where needed its route subset).
 //!
-//! Not mounted yet.
+//! Mounted: [`checks`] (plus the commit splat hook [`commit_checks`]),
+//! [`archives`] (API routes; codeload is another host), [`release_assets`]
+//! (plus the release hooks), [`repo_admin`] (without create-fork and
+//! transfer), [`dependency_graph`], [`packages`], [`migrations`] (exports
+//! only).
+//!
+//! Not mounted:
+//! - `gitvault-api-contents`: needs an object writer
+//!   (`gitvault_git_write::GitWriter`) over the repositories' locator, and
+//!   neither `Core` nor `GitCli` exposes the `FlatLocator`.
+//! - `gitvault-api-wikis`: its one route, `POST /internal/wikis/audits`,
+//!   is authenticated only by the timestamp-only `Request-HMAC`.
+//! - `gitvault-api-pages`: reads and writes are authorized as `ReadRefs` /
+//!   `WriteRef` (contents) where legacy needs `pages: read/write`
+//!   (`roles.rb:728-756`), CNAME commits need the object writer, and the
+//!   build, deploy and OIDC ports have only in-memory fakes.
+//! - `gitvault-api-actions`: workflows/runs/jobs/artifacts are
+//!   `ReadRefs`/`WriteRef` where legacy needs `actions: read/write`, and
+//!   secrets/variables are `WriteRef` where legacy needs the
+//!   `secrets`/`variables` permissions or classic `repo` (a `public_repo`
+//!   token passes `WriteRef` on a public repository); its secret-key, token
+//!   signer, runner and dispatch ports are fakes (a fixed public key,
+//!   unsigned `user:scope:expiry` runner tokens).
+//! - `gitvault-api-webhooks`: repository hooks are `AdminRepo`, which a
+//!   classic `public_repo`/`repo` token passes, where legacy needs the
+//!   `read/write/admin:repo_hook` scopes (`roles.rb:1030-1052`); the
+//!   organization hooks would conflict with `/organizations/{organization_id}`
+//!   (they take `{id}`) and accept sessions only.
+//! - `gitvault-lfs`: served on the git host (`/{owner}/{repo}.git/info/lfs`,
+//!   its hrefs point there); `gitvault_api::rewrite` has no rule for that
+//!   form, so the API host cannot reach it.
 
 use std::collections::HashMap;
 use std::sync::Arc;
