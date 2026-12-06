@@ -19,7 +19,10 @@
 //!   into `status(es)/{ref}` (`gitvault_api::rewrite`).
 //! - `/repositories/{id}/collaborators/{username}`: GET is accounts'
 //!   check-collaborator, PUT is repo-admin's add-collaborator; the method
-//!   routers merge (one parameter name, legacy's).
+//!   routers merge (one parameter name, legacy's). Accounts also serves
+//!   GET `/repositories/{id}/collaborators` (list-collaborators),
+//!   `.../collaborators/{username}/permission` and `/repositories/{id}/teams`
+//!   (list-teams).
 
 use std::collections::HashMap;
 use std::sync::Arc;

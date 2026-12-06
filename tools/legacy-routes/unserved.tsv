@@ -804,7 +804,6 @@ GET	/repositories/:repository_id/codespaces/permissions_check
 GET	/repositories/:repository_id/codespaces/secrets
 GET	/repositories/:repository_id/codespaces/secrets/:name
 GET	/repositories/:repository_id/codespaces/secrets/public-key
-GET	/repositories/:repository_id/collaborators
 GET	/repositories/:repository_id/commits/*/branches-where-head
 GET	/repositories/:repository_id/commits/*/pulls
 GET	/repositories/:repository_id/community/profile
@@ -890,7 +889,6 @@ GET	/repositories/:repository_id/stats/contributors
 GET	/repositories/:repository_id/stats/participation
 GET	/repositories/:repository_id/stats/punch_card
 GET	/repositories/:repository_id/tags
-GET	/repositories/:repository_id/teams
 GET	/repositories/:repository_id/traffic/clones
 GET	/repositories/:repository_id/traffic/popular/paths
 GET	/repositories/:repository_id/traffic/popular/referrers
