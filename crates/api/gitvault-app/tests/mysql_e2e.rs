@@ -25,7 +25,7 @@ use gitvault_auth::format::{generate_oauth, TokenKind};
 use gitvault_auth::token::{StoredToken, TokenAccess};
 use gitvault_auth::TokenStore;
 use gitvault_git::{FlatLocator, GitCli};
-use gitvault_repos::model::{NetworkId, Repository, Visibility};
+use gitvault_repos::model::{Repository, Visibility};
 use gitvault_repos::store::RepoStore;
 use gitvault_users::{AccountType, NewUser, UserStore};
 
@@ -192,6 +192,7 @@ async fn api_writes_survive_a_rebuild() {
             .await
             .unwrap();
         let repo_id = a.full.core.repos.allocate_id().await.unwrap();
+        let network = a.full.core.repos.allocate_network().await.unwrap();
         bare_repo(&FlatLocator::new(root).path_for(repo_id));
         a.full.core.repos.put(Repository {
             id: repo_id,
@@ -206,7 +207,7 @@ async fn api_writes_survive_a_rebuild() {
             locked: false,
             default_branch: "main".into(),
             parent_id: None,
-            network_id: NetworkId(repo_id.get()),
+            network_id: network,
             active: true,
             is_template: false,
             has_issues: true,
@@ -248,7 +249,7 @@ async fn api_writes_survive_a_rebuild() {
             )
             .await;
         assert_eq!(s, StatusCode::OK, "{b}");
-        let (s, b) = a.send("POST", "/credentials/revoke", t, Some(json!({"credentials": [revoked.clone()]}))).await;
+        let (s, b) = a.send("POST", "/credentials/revoke", None, Some(json!({"credentials": [revoked.clone()]}))).await;
         assert!(s.is_success(), "{s} {b}");
         (token, revoked)
     };

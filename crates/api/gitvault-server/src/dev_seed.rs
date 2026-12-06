@@ -108,6 +108,11 @@ pub async fn seed(full: &Arc<Full>, locator: &FlatLocator, token_file: &Path, no
         if allocated != repo_id {
             return Err(format!("the repository got id {allocated:?}, not {DEV_REPO_ID}: the database is not empty"));
         }
+        // `insert` claims an allocated network (its root on first use).
+        let network = core.repos.allocate_network().await.map_err(|e| format!("cannot allocate a network: {e:?}"))?;
+        if network != NetworkId(DEV_REPO_ID) {
+            return Err(format!("the network got id {network:?}, not {DEV_REPO_ID}: the database is not empty"));
+        }
     }
     core.accounts.insert(user.clone());
     let author = Identities::of(full).git_author(DEV_USER_ID).ok_or("no development user")?;
@@ -135,6 +140,10 @@ pub async fn seed(full: &Arc<Full>, locator: &FlatLocator, token_file: &Path, no
         updated_at: now as _,
         pushed_at: None,
     });
+    // `put` reports a store failure on stderr only.
+    if !matches!(core.repos.get(repo_id).await, Ok(Some(_))) {
+        return Err(format!("the repository row {DEV_USER_LOGIN}/{DEV_REPO_NAME} was not stored"));
+    }
 
     let token = generate_oauth(TokenKind::ClassicPat);
     core.tokens
