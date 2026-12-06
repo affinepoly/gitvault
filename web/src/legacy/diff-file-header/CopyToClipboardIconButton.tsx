@@ -2,15 +2,15 @@
  * Reduced port of the legacy packages/copy-to-clipboard/CopyToClipboardIconButton.tsx (with its
  * use-copy-to-clipboard hook folded in), kept next to DiffFileHeader, its only user here.
  * Kept: the props used by the header, the "Copied!" tooltip text and check icon for 2 seconds.
- * Changed: `navigator.clipboard.writeText` only (the legacy execCommand fallback is dropped);
+ * Changed: copying goes through src/components/copy.ts (clipboard API, execCommand fallback);
  * `Announce` from @primer/react/experimental replaced by a polite live region.
  */
 import { CheckIcon, CopyIcon } from '@primer/octicons-react';
 import { IconButton, Tooltip, type TooltipProps } from '@primer/react';
 import { clsx } from 'clsx';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId } from 'react';
 
-const copyConfirmationMsDelay = 2000;
+import { useCopyToClipboard } from '../../components/copy';
 
 export interface CopyToClipboardIconButtonProps {
   textToCopy: string;
@@ -22,19 +22,12 @@ export interface CopyToClipboardIconButtonProps {
 }
 
 export function CopyToClipboardIconButton({ textToCopy, ariaLabel, onCopy, size = 'medium', className, tooltipProps }: CopyToClipboardIconButtonProps) {
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<number | undefined>(undefined);
+  const { copied, copy: copyToClipboard } = useCopyToClipboard(textToCopy);
   const tooltipId = useId();
-  useEffect(() => () => window.clearTimeout(timer.current), []);
 
   const label = ariaLabel ?? `Copy "${textToCopy}" to clipboard`;
   const copy = () => {
-    void navigator.clipboard?.writeText(textToCopy).then(() => {
-      setCopied(true);
-      onCopy?.();
-      window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => setCopied(false), copyConfirmationMsDelay);
-    });
+    void copyToClipboard().then((ok) => ok && onCopy?.());
   };
 
   return (

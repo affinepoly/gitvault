@@ -8,7 +8,8 @@
  * Stubs (no backend yet): Watch/Fork/Star actions, upload,
  * the Code button's clone panel only shows the clone URL, Languages.
  */
-import { BookIcon, CodeIcon, EyeIcon, GitBranchIcon, KebabHorizontalIcon, LawIcon, PulseIcon, RepoForkedIcon, SearchIcon, StarIcon, TagIcon, TriangleDownIcon, CopyIcon } from '@primer/octicons-react';
+import { CopyToClipboardIconButton } from '../legacy/diff-file-header/CopyToClipboardIconButton';
+import { BookIcon, CodeIcon, EyeIcon, GitBranchIcon, KebabHorizontalIcon, LawIcon, PulseIcon, RepoForkedIcon, SearchIcon, StarIcon, TagIcon, TriangleDownIcon } from '@primer/octicons-react';
 import { ActionList, ActionMenu, AnchoredOverlay, Button, CounterLabel, IconButton, Label, Link as PrimerLink, RelativeTime, TextInput } from '@primer/react';
 import { clsx } from 'clsx';
 import { useState } from 'react';
@@ -183,7 +184,7 @@ function CodeButton({ loc }: { loc: RepoLoc }) {
         <p className="f6 fgColor-muted mb-2">HTTPS clone URL (cloning over HTTP is not served by this backend yet).</p>
         <div className="d-flex gap-2">
           <TextInput aria-label="Clone URL" readOnly value={url} block monospace onFocus={(e) => e.currentTarget.select()} />
-          <IconButton icon={CopyIcon} aria-label="Copy URL to clipboard" onClick={() => void navigator.clipboard?.writeText(url)} />
+          <CopyToClipboardIconButton textToCopy={url} ariaLabel="Copy URL to clipboard" />
         </div>
       </div>
     </AnchoredOverlay>

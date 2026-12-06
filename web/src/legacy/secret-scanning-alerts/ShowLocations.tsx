@@ -3,6 +3,7 @@
 // `GET .../secret-scanning/alerts/{n}/locations`; the code snippet is never shown (it would reveal the
 // secret, and the REST location has no redacted lines), so every location shows the preview-unavailable
 // note. Commit messages and authors are not in the REST location; the short SHA links to the commit.
+import { copyText } from '../../components/copy';
 import { ChevronDownIcon, ChevronRightIcon, CopyIcon, KebabHorizontalIcon, LockIcon } from '@primer/octicons-react';
 import { ActionList, ActionMenu, Details, Heading, IconButton, Link, Stack, useDetails } from '@primer/react';
 import { Link as RouterLink } from 'react-router-dom';
@@ -53,7 +54,7 @@ function RepoBlobLocation({ location, index, blobPath, commitPath }: { location:
             aria-label="Copy path"
             onClick={(e) => {
               e.preventDefault();
-              void navigator.clipboard?.writeText(d.path);
+              void copyText(d.path);
             }}
           />
           <ActionMenu>

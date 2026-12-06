@@ -8,6 +8,7 @@
  * renders it on the full issue page. Changed: plain props; the title is plain text (no `titleHTML`);
  * no linked PRs / sub-issue / parent / tracked-by pills (no REST data), no sticky mini-header.
  */
+import {useCopyToClipboard} from '../../../components/copy'
 import {CopyIcon, MilestoneIcon, PencilIcon} from '@primer/octicons-react'
 import {AvatarStack, Button, IconButton, Link, PageHeader, StateLabel, TextInput, Truncate} from '@primer/react'
 import {clsx} from 'clsx'
@@ -131,7 +132,7 @@ function HeaderViewer({data, newIssueHref, onEditTitle}: {data: HeaderData; newI
 }
 
 function HeaderMenu({url, newIssueHref}: {url: string; newIssueHref?: string}) {
-  const [copied, setCopied] = useState(false)
+  const {copied, copy} = useCopyToClipboard()
   return (
     <div className={menuStyles.menuActionsContainer}>
       <div className={clsx(menuStyles.buttonContainer, menuStyles.buttonContainer_container)}>
@@ -146,9 +147,7 @@ function HeaderMenu({url, newIssueHref}: {url: string; newIssueHref?: string}) {
         variant="invisible"
         aria-label={copied ? 'Copied!' : 'Copy link'}
         tooltipDirection="s"
-        onClick={() => {
-          void navigator.clipboard?.writeText(new URL(url, window.location.href).toString()).then(() => setCopied(true), () => undefined)
-        }}
+        onClick={() => void copy(new URL(url, window.location.href).toString())}
       />
     </div>
   )

@@ -6,7 +6,8 @@
  * support (no blame API, raw host not served). The pencil opens the web editor (`edit/{ref}/{path}`)
  * on a branch the viewer can push to; otherwise it is disabled with legacy's `editTooltip`.
  */
-import { CopyIcon, DownloadIcon, PencilIcon } from '@primer/octicons-react';
+import { useCopyToClipboard } from '../components/copy';
+import { CheckIcon, CopyIcon, DownloadIcon, PencilIcon } from '@primer/octicons-react';
 import { Button, ButtonGroup, IconButton, SegmentedControl, Tooltip } from '@primer/react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -51,6 +52,7 @@ export function BlobView({
   text: string | null;
 }) {
   const edit = editState(refType, canPush, text === null);
+  const { copied, copy } = useCopyToClipboard();
   const name = path.split('/').pop() ?? path;
   const dir = path.split('/').slice(0, -1).join('/');
   const renderable = text !== null && isMarkdown(name);
@@ -96,7 +98,7 @@ export function BlobView({
               Raw
             </Button>
             <Tooltip text="Copy raw file">
-              <IconButton size="small" icon={CopyIcon} aria-label="Copy raw content" disabled={text === null} onClick={() => text !== null && void navigator.clipboard?.writeText(text)} />
+              <IconButton size="small" icon={copied ? CheckIcon : CopyIcon} aria-label={copied ? 'Copied!' : 'Copy raw content'} disabled={text === null} onClick={() => text !== null && void copy(text)} />
             </Tooltip>
             <Tooltip text="Download raw file">
               <IconButton size="small" icon={DownloadIcon} aria-label="Download raw content" disabled={text === null} onClick={download} />

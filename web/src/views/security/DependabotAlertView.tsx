@@ -10,6 +10,7 @@
  * Data: `GET /repos/{o}/{r}/dependabot/alerts/{n}`; dismiss and reopen use
  * `PATCH` on the same path (gitvault-api-security, mocked until mounted).
  */
+import { useCopyToClipboard } from '../../components/copy';
 import { CheckIcon, CopyIcon, DependabotIcon, PackageIcon, ShieldCheckIcon, ShieldIcon, ShieldSlashIcon } from '@primer/octicons-react';
 import { IconButton, Link, RelativeTime, Timeline } from '@primer/react';
 import { useState } from 'react';
@@ -29,19 +30,15 @@ import { useStickyAsync } from './useStickyAsync';
 import styles from './Security.module.css';
 
 function CopyButton({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopyToClipboard(value);
   return (
     <IconButton
       icon={copied ? CheckIcon : CopyIcon}
       variant="invisible"
       size="small"
-      aria-label={label}
+      aria-label={copied ? 'Copied!' : label}
       className="ml-2"
-      onClick={() => {
-        void navigator.clipboard?.writeText(value);
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 2000);
-      }}
+      onClick={() => void copy()}
     />
   );
 }

@@ -8,10 +8,11 @@
  * Changed: Markdown rendered in the browser (WikiMarkdown); a missing page offers to create it
  * (writable) instead of Gollum's redirect; the clone box copies with the Clipboard API.
  */
+import { useCopyToClipboard } from '../../components/copy';
 import { BookIcon, CopyIcon, CheckIcon, FileIcon, PencilIcon, PlusIcon } from '@primer/octicons-react';
 import { Button, IconButton, RelativeTime, TextInput } from '@primer/react';
 import { Blankslate } from '@primer/react/experimental';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { useApi } from '../../app/ApiContext';
@@ -240,7 +241,7 @@ function SpecialBox({ kind, special, writable, exists }: { kind: 'sidebar' | 'fo
 }
 
 function CloneBox({ url }: { url: string }) {
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopyToClipboard(url);
   return (
     <>
       <h3 className={styles.CloneHeading}>Clone this wiki locally</h3>
@@ -257,13 +258,8 @@ function CloneBox({ url }: { url: string }) {
         <IconButton
           icon={copied ? CheckIcon : CopyIcon}
           size="small"
-          aria-label="Copy to clipboard"
-          onClick={() => {
-            void navigator.clipboard?.writeText(url).then(() => {
-              setCopied(true);
-              setTimeout(() => setCopied(false), 2000);
-            });
-          }}
+          aria-label={copied ? 'Copied!' : 'Copy to clipboard'}
+          onClick={() => void copy()}
         />
       </div>
     </>

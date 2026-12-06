@@ -9,6 +9,7 @@
  * like MatrixComponent; zoom/pan controls are not ported (the graph scrolls). Annotations come
  * from `GET .../check-runs/{id}/annotations` per job; artifacts from `.../runs/{id}/artifacts`.
  */
+import { copyText } from '../../components/copy';
 import { AlertIcon, CopyIcon, GitCommitIcon, InfoIcon, PackageIcon, TrashIcon, WorkflowIcon, XCircleIcon } from '@primer/octicons-react';
 import { Avatar, BranchName, IconButton, Label, Link, RelativeTime } from '@primer/react';
 import { Blankslate } from '@primer/react/experimental';
@@ -425,7 +426,7 @@ function ArtifactRow({ a, canWrite, onDelete }: { a: Artifact; canWrite: boolean
         {a.digest && (
           <div className="d-flex flex-items-center">
             <code style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>{a.digest}</code>
-            <IconButton icon={CopyIcon} variant="invisible" size="small" aria-label="Copy artifact digest" className="ml-2" onClick={() => void navigator.clipboard?.writeText(a.digest ?? '')} />
+            <IconButton icon={CopyIcon} variant="invisible" size="small" aria-label="Copy artifact digest" className="ml-2" onClick={() => void copyText(a.digest ?? '')} />
           </div>
         )}
       </td>

@@ -5,6 +5,7 @@
  * Dropped (no REST endpoints in the Rust backend yet): hide/unhide, pin/unpin, report,
  * block, "Reference in a new issue".
  */
+import {copyText} from '../../components/copy'
 import {KebabHorizontalIcon, LinkIcon, MarkdownIcon, PencilIcon, QuoteIcon, TrashIcon} from '@primer/octicons-react'
 import {ActionList, ActionMenu, IconButton} from '@primer/react'
 
@@ -23,7 +24,7 @@ export type CommentActionsProps = {
 }
 
 const copyToClipboard = (text: string) => {
-  void navigator.clipboard?.writeText(text).catch(() => undefined)
+  void copyText(text)
 }
 
 export function CommentActions({url, body, viewerCanUpdate, onReplySelect, onEdit, onDelete, isDisabled, label = 'Comment actions'}: CommentActionsProps) {

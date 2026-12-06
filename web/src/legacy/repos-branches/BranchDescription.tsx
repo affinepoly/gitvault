@@ -1,10 +1,10 @@
 // Ported from legacy packages/repos-branches/components/BranchDescription.tsx. Changed: the
 // internal `CopyToClipboardIconButton` is replaced by a Primer `IconButton` that writes the name
-// with `navigator.clipboard` and shows a check icon for a moment (same size and label).
+// with the shared copy helper (src/components/copy.ts) and shows a check icon for a moment (same size and label).
+import {useCopyToClipboard} from '../../components/copy'
 import {IconButton, type TooltipProps} from '@primer/react'
 import {CheckIcon, CopyIcon} from '@primer/octicons-react'
 import {clsx} from 'clsx'
-import {useEffect, useState} from 'react'
 
 import type {Branch} from './types'
 import BranchProtectionShield from './BranchProtectionShield'
@@ -34,12 +34,7 @@ export default function BranchDescription({className, isLarge = false, ...branch
 }
 
 function CopyBranchNameButton({textToCopy, direction}: {textToCopy: string; direction: TooltipProps['direction']}) {
-  const [copied, setCopied] = useState(false)
-  useEffect(() => {
-    if (!copied) return
-    const t = window.setTimeout(() => setCopied(false), 2000)
-    return () => window.clearTimeout(t)
-  }, [copied])
+  const {copied, copy} = useCopyToClipboard(textToCopy)
   return (
     <IconButton
       className="d-flex flex-justify-center"
@@ -49,9 +44,7 @@ function CopyBranchNameButton({textToCopy, direction}: {textToCopy: string; dire
       size="small"
       aria-label={copied ? 'Copied!' : 'Copy branch name to clipboard'}
       tooltipDirection={direction}
-      onClick={() => {
-        void navigator.clipboard?.writeText(textToCopy).then(() => setCopied(true))
-      }}
+      onClick={() => void copy()}
     />
   )
 }
