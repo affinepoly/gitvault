@@ -5,6 +5,7 @@
 //! rewrites `/repos/{owner}/{repo}` to these (`lib/api_routes/ast_endpoint.rb`);
 //! that rewrite is not part of this crate yet.
 
+pub mod auth;
 pub mod encode;
 mod extract_ref;
 pub mod platform;
