@@ -1,0 +1,77 @@
+# GitVault Rust rewrite: workspace guide
+
+Workspace for the Rust rewrite of the legacy backend in `/work/decoded`. Design decisions live in [`fundamentals/`](fundamentals/), parity notes and known gaps in [`parity/`](parity/), the remaining work in [`roadmap/remaining-work.md`](roadmap/remaining-work.md), and database baselines in `schemas/`. Getting started is in the [top-level README](../README.md).
+
+## Run
+
+    cargo test --workspace
+    cargo clippy --workspace --all-targets -- -D warnings
+
+## Layout
+
+Crates are grouped by role under `crates/`. Workspace members are the globs `crates/{core,domain,adapters,api}/*`, so a new crate only needs a directory in the right group.
+
+### `crates/core`
+
+- `gitvault-core`: shared types and the one ref write path.
+  - `ids`, `refs`, `error`, `auth`: identifiers, ref names and oids, the error model, principals and actions (fundamentals 01, 02, 04, 07).
+  - `service`: authorize, protection rules (classic + rulesets), name guards, pre-receive hooks, git compare-and-swap, one transaction (history + outbox).
+  - `protection`, `rulesets`: classic branch protections and repository rulesets. Required status checks come from the `StatusCheckOracle` port (implemented in `gitvault-checks`), pull request merges from `WriteOrigin` on `UpdateRef`; merge queue, signatures and deployments fail closed. See `docs/parity/branch-protection.md`.
+  - `extract`: the ref/sha/path extractor behind the internal extract-ref endpoint.
+  - `ports`, `memory`: port traits and in-memory adapters.
+- `gitvault-jobs`: the background job runtime (fundamental 08). `OutboxWorker` relays the outbox per repository partition with lease rows, capped exponential backoff with jitter, attempt counts, dead letters after N attempts, graceful shutdown and plain-struct metrics. `reconcile` repairs ref history after a failed database commit (fundamental 01, decision 6). In-memory adapters in `memory`.
+
+### `crates/domain`
+
+Domain logic ported from legacy packages, each with ports and in-memory adapters:
+
+| Crate | Scope |
+|---|---|
+| `gitvault-users` | accounts, login and email rules, suspension |
+| `gitvault-orgs` | organizations, teams, enterprises |
+| `gitvault-authz` | repository permission resolution, `AbilityAuthorizer` |
+| `gitvault-auth` | token formats, scopes, request authentication |
+| `gitvault-repos` | repository model, naming, visibility, rename, network layout |
+| `gitvault-apps` | apps, installations, app JWTs, installation tokens |
+| `gitvault-checks` | statuses, check suites/runs, deployments, required-checks evaluator |
+| `gitvault-webhooks` | hooks, payloads, signatures, outbox consumer |
+| `gitvault-issues` | issues, labels, milestones, sub-issues, shared ids |
+| `gitvault-timeline` | comments, reactions, issue events, timeline paging |
+| `gitvault-pulls` | pull requests, mergeability, merging, reviews |
+| `gitvault-notify` | subscriptions, recipients, mentions, notification threads |
+| `gitvault-actions` | workflow runs and jobs, workflows, secrets, variables, runners, retention, policies |
+| `gitvault-billing` | plans, seats, entitlements |
+| `gitvault-search` | search query language, permission filtering, index documents, result paging |
+| `gitvault-security` | code/secret/dependency alert lifecycle, enablement, push-protection bypass |
+
+### `crates/adapters`
+
+- `gitvault-git`: git CLI adapters. `RefStore`/`RefReader` (CAS via `git update-ref <ref> <new> <old>`), `ScriptHooks` (pre-receive hooks), `objects` (commit/tree/blob/tag reads), `compare` (ahead/behind, diffs), `merge` (merge/squash/rebase via `merge-tree`). Tests use real bare repositories.
+- `gitvault-store-mysql`: `Transactional` (ref history + outbox) and `MysqlProtectionStore`.
+- `gitvault-store-mysql-accounts`: `AbilityStore` and `OrgStore` over the legacy accounts and abilities tables.
+- `gitvault-store-mysql-jobs`: `schemas/jobs` (partition leases with `SELECT ... FOR UPDATE SKIP LOCKED`, attempt counts, the durable reconcile queue) and the reconciler's `ref_history` lookup.
+- MySQL integration tests are `#[ignore]`d and need `GITVAULT_TEST_MYSQL_URL` pointing at a disposable MySQL 8 database. They have **not been run yet**.
+
+### `crates/api`
+
+- `gitvault-api`: HTTP API (axum). Ref endpoints (all 8 from `git_refs.rb`), git objects and contents, repositories, branches and compare, releases, auth headers and token revocation, and `platform` middleware (media types, versioning, rate limits, ETags, pagination). `app::app(Arc<AppState>)` mounts every module behind request id, then `auth::middleware` (authenticates once; handlers read the principal through `shared::request::Authed`), then the rest of the platform stack. `AppState` wires the git adapter to in-memory stores. `shared` holds the time formats, node ids, commit bodies, request steps and the splat-route suffix rules. Each module's `routes()` still works on its own (handlers then authenticate from the header, as before). Mutating requests are refused with 503 unless `AppState::allow_ephemeral_writes` is on, because the stores are in memory (see below).
+- `gitvault-app`: the assembled application. `Full` wraps `AppState` and holds every mounted endpoint crate's stores (`src/mount/`: protection, collab, repo, people); each crate's backend trait is implemented for `Full`, and the protection crate's stores are also the core protection and ruleset stores, so ref writes from every crate enforce what the protection API configures. `routes.rs` gives each shared path one owner (dispatchers for `branches/*` and `commits/*`), and `headers.rs` adds legacy's baseline security headers. `avatars/` serves every account's legacy identicon at the URLs `avatar_url` renders (`/avatars/u/{id}`, `/avatars/{login}`, and the `avatars.` host form), outside the API middleware. Issue, pull request, comment, reaction and repository writes record outbox events in the call that writes the row (`mount/collab/{issue_writes,pulls,timeline,repos}.rs`); with no worker in the in-memory application, a middleware relays the outbox in process after each request (`mount/collab/outbox.rs`), feeding the issue search index (`gitvault_search::IssueIndexer`). Not mounted: `gitvault-api-security` and `gitvault-git-http` (see `src/mount/mod.rs` for these and for held-back routes). `tests/route_parity.rs` checks the served routes against legacy in both directions; `tools/legacy-routes/unserved.tsv` lists the legacy routes not served yet and may only shrink.
+- `gitvault-server`: binary serving `gitvault_app::app` with the git CLI under `GITVAULT_GIT_ROOT` and in-memory stores; settings in `src/config.rs` (env only, fail fast, no secrets). MySQL is not wired: `GITVAULT_MYSQL_URL` is refused, and writes stay off unless `GITVAULT_ALLOW_EPHEMERAL_WRITES=true`.
+- `gitvault-worker`: binary running the outbox relay (webhooks consumer) and the reconciler against MySQL and the git CLI; settings in `src/config.rs`; `--once` drains and exits. Webhook delivery is plain HTTP only (no TLS client yet); the notifications consumer is refused until its `Directory`/`Outgoing` ports have production adapters.
+
+## Out of scope
+
+- Copilot and the AI/model features (`copilot*`, `github_models`, `spark*` packages and their endpoints): not ported.
+- Codespaces (`codespaces`, `cloud_environments` packages and their endpoints): not ported.
+- The legacy web frontend: not reused.
+
+## Not yet built
+
+- Persistent wiring in `gitvault-server` (MySQL stores, token store).
+- Persistent stores for rulesets, releases, issues, pulls, timeline, notifications, checks, webhooks, apps and tokens (only in-memory adapters exist), and a MySQL users adapter.
+- Wiring `CredentialAuthorizer` (user abilities intersected with token and installation grants) and an installation-token authenticator into the production backend; only the in-memory pieces and tests use them so far.
+- Giving the API backend a `StatusCheckOracle` (it passes `FailClosedStatusChecks`, so required status checks still fail closed on API writes).
+- Replication (legacy three-phase commit across replicas); `gitvault-git` is single-host.
+- Reconciler wiring in the write path: `gitvault-api` still passes the in-memory `MemReconcile`; production needs `MysqlReconcileQueue` (`gitvault-store-mysql-jobs`).
+- sqlx compile-time query checking needs a database at build time; queries are runtime-checked for now.
+
