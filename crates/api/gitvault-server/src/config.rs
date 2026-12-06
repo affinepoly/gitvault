@@ -8,7 +8,7 @@
 //! | `GITVAULT_API_BASE` | yes | |
 //! | `GITVAULT_DOCS_BASE` | no | `https://docs.gitvault.com` |
 //! | `GITVAULT_WEB_BASE` | no | the API base without a leading `api.` host label |
-//! | `GITVAULT_AVATARS_BASE` | no | the web base with an `avatars.` host label |
+//! | `GITVAULT_AVATARS_BASE` | no | the web base with an `avatars.` host label, or `{web base}/avatars` on an IP or localhost base. This server serves the identicons at `/avatars/u/{id}` and `/avatars/{login}`, and at `/u/{id}` and `/{login}` for requests whose `Host` is a separate avatars host (`gitvault_app::avatars`) |
 //! | `GITVAULT_GIT_ROOT` | yes | (an existing directory of `<repo_id>.git` bare repositories) |
 //! | `GITVAULT_HOOKS_DIR` | no | none: no pre-receive hooks run |
 //! | `GITVAULT_HOOK_TIMEOUT_SECS` | no | `30` |

@@ -30,12 +30,7 @@ async fn main() {
     };
     let locator = FlatLocator::new(&cfg.git_root);
     let git = GitCli::new(locator.clone());
-    let app_cfg = AppConfig {
-        api_base: cfg.api_base.clone(),
-        docs_base: cfg.docs_base.clone(),
-        web_base: cfg.web_base.clone(),
-        avatars_base: cfg.avatars_base.clone(),
-    };
+    let app_cfg = app_config(&cfg);
     let hooks = match &cfg.hooks_dir {
         Some(dir) => AnyHooks::Scripts(ScriptHooks::new(dir, locator.clone(), cfg.hook_timeout)),
         None => AnyHooks::default(),
@@ -47,6 +42,15 @@ async fn main() {
     if let Err(e) = result {
         eprintln!("gitvault-server: {e}");
         std::process::exit(1);
+    }
+}
+
+fn app_config(cfg: &Config) -> AppConfig {
+    AppConfig {
+        api_base: cfg.api_base.clone(),
+        docs_base: cfg.docs_base.clone(),
+        web_base: cfg.web_base.clone(),
+        avatars_base: cfg.avatars_base.clone(),
     }
 }
 
@@ -89,4 +93,59 @@ async fn serve(cfg: &Config, state: Arc<Full>) -> std::io::Result<()> {
             let _ = tokio::signal::ctrl_c().await;
         })
         .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use gitvault_repos::model::Account;
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
+    /// For each API base, the `avatar_url` the API renders with the derived
+    /// avatars base is served by the same application: the path form on IP
+    /// and localhost bases, the `avatars.` host otherwise.
+    #[tokio::test]
+    async fn rendered_avatar_urls_are_served() {
+        let root = tempfile::tempdir().unwrap();
+        let root_s = root.path().to_string_lossy().into_owned();
+        for (api_base, expected) in [
+            ("http://127.0.0.1:8137", "http://127.0.0.1:8137/avatars/u/7?v=4"),
+            ("http://localhost:3000", "http://localhost:3000/avatars/u/7?v=4"),
+            ("http://[::1]:8080", "http://[::1]:8080/avatars/u/7?v=4"),
+            ("https://api.gitvault.example", "https://avatars.gitvault.example/u/7?v=4"),
+        ] {
+            let cfg = Config::from_lookup(|k| match k {
+                "GITVAULT_API_BASE" => Some(api_base.to_owned()),
+                "GITVAULT_GIT_ROOT" => Some(root_s.clone()),
+                _ => None,
+            })
+            .unwrap();
+            let locator = FlatLocator::new(&cfg.git_root);
+            let core = AppState::new(GitCli::new(locator), AnyHooks::default(), app_config(&cfg));
+            core.accounts.insert(Account::user(7, "eve"));
+            let app = gitvault_app::app(Arc::new(Full::new(core)));
+            let get = |uri: String, host: String| {
+                let app = app.clone();
+                async move {
+                    let req = Request::get(uri).header("host", host).body(Body::empty()).unwrap();
+                    let res = app.oneshot(req).await.unwrap();
+                    let (status, ctype) = (res.status(), res.headers().get("content-type").cloned());
+                    (status, ctype, res.into_body().collect().await.unwrap().to_bytes())
+                }
+            };
+            let (status, _, body) = get("/users/eve".into(), "api".into()).await;
+            assert_eq!(status, StatusCode::OK, "{api_base}");
+            let user: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            let url = user["avatar_url"].as_str().unwrap();
+            assert_eq!(url, expected, "{api_base}");
+            let (_, rest) = url.split_once("://").unwrap();
+            let (host, path) = rest.split_at(rest.find('/').unwrap());
+            let (status, ctype, _) = get(path.into(), host.into()).await;
+            assert_eq!(status, StatusCode::OK, "{url}");
+            assert_eq!(ctype.unwrap(), "image/png", "{url}");
+        }
+    }
 }
