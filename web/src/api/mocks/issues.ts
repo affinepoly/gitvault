@@ -13,7 +13,7 @@ const re = (s: string) => new RegExp(`${R}${s}$`);
 export const VIEWER = USERS.affinepoly;
 
 export const issues: Issue[] = ISSUES.map((i) => structuredClone(i));
-const timelines: Record<number, TimelineItem[]> = structuredClone(TIMELINES);
+export const timelines: Record<number, TimelineItem[]> = structuredClone(TIMELINES);
 let nextComment = 900;
 
 export const json = (body: unknown, status = 200, headers: Record<string, string> = {}): MockResponse => ({ status, body, headers });
@@ -36,8 +36,8 @@ export function paginate<T>(items: T[], url: URL, defaultPerPage = 30): MockResp
   return json(items.slice((page - 1) * perPage, page * perPage), 200, rels.length ? { Link: rels.join(', ') } : {});
 }
 
-const body = <T>(init?: RequestInit): T => JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as T;
-const now = () => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+export const body = <T>(init?: RequestInit): T => JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as T;
+export const now = () => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 
 export function filterIssues(all: Issue[], q: URLSearchParams): Issue[] {
   const state = q.get('state') ?? 'open';

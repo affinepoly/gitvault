@@ -7,8 +7,8 @@ import type { Issue, IssueComment, IssueEvent, Label, Milestone, SimpleUser, Tim
 
 export const OWNER = 'affinepoly';
 export const REPO = 'gitvault';
-const API = `http://127.0.0.1:8080/repos/${OWNER}/${REPO}`;
-const WEB = `http://127.0.0.1:8080/${OWNER}/${REPO}`;
+export const API = `http://127.0.0.1:8080/repos/${OWNER}/${REPO}`;
+export const WEB = `http://127.0.0.1:8080/${OWNER}/${REPO}`;
 
 const NOW = Date.now();
 export const ago = (hours: number) => new Date(NOW - hours * 3600_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -67,6 +67,7 @@ export const LABELS: Label[] = [
   label(11, 'area: web', 'fbca04', 'Browser frontend', false),
   label(12, 'performance', 'f9d0c4', null, false),
   label(13, 'security', 'b60205', 'Security hardening', false),
+  label(14, 'dependencies', '0366d6', 'Pull requests that update a dependency file', false),
 ];
 
 const L = (name: string): Label => {
@@ -121,6 +122,8 @@ interface IssueSeed {
   updated?: number;
   body?: string;
   pr?: boolean;
+  merged?: boolean;
+  draft?: boolean;
   locked?: boolean;
 }
 
@@ -150,13 +153,13 @@ export function makeIssue(s: IssueSeed): Issue {
     active_lock_reason: null,
     ...(s.pr
       ? {
-          draft: false,
+          draft: s.draft ?? false,
           pull_request: {
             url: `${API}/pulls/${s.number}`,
             html_url: `${WEB}/pull/${s.number}`,
             diff_url: `${WEB}/pull/${s.number}.diff`,
             patch_url: `${WEB}/pull/${s.number}.patch`,
-            merged_at: null,
+            merged_at: s.merged ? ago((s.updated ?? s.age / 3) + 0.1) : null,
           },
         }
       : { sub_issues_summary: { total: 0, completed: 0, percent_completed: 0 } }),
@@ -261,7 +264,7 @@ export function makeEvent<E extends IssueEvent['event']>(event: E, actor: Simple
   } as IssueEvent;
 }
 
-const comment = (issue: number, id: number, u: SimpleUser, hours: number, body: string, assoc?: string, react?: object): TimelineItem => ({
+export const timelineComment = (issue: number, id: number, u: SimpleUser, hours: number, body: string, assoc?: string, react?: object): TimelineItem => ({
   ...makeComment(issue, id, u, hours, body, assoc, react),
   event: 'commented',
   actor: u,
@@ -274,26 +277,26 @@ export const TIMELINES: Record<number, TimelineItem[]> = {
     makeEvent('labeled', alice, 49.9, { label: { name: 'area: api', color: '1d76db' } }),
     makeEvent('assigned', bart, 48, { assignee: bart, assigner: affinepoly }),
     makeEvent('milestoned', affinepoly, 48, { milestone: { title: 'v0.4: issues and pull requests' } }),
-    comment(42, 501, bart, 30, "I can reproduce this. The serializer reads `merge_commit_sha` from the pull request before the squash commit is written.\n\nI'll take a look.", 'COLLABORATOR', { '+1': 2, eyes: 1 }),
+    timelineComment(42, 501, bart, 30, "I can reproduce this. The serializer reads `merge_commit_sha` from the pull request before the squash commit is written.\n\nI'll take a look.", 'COLLABORATOR', { '+1': 2, eyes: 1 }),
     makeEvent('renamed', alice, 29, { rename: { from: 'Squash merge points at the wrong commit', to: 'Squash merge timeline event points at the head commit' } }),
     makeEvent('referenced', bart, 20, { commit_id: '3f9a1c2d4b5e6f708192a3b4c5d6e7f8091a2b3c', commit_url: `${API}/commits/3f9a1c2d4b5e6f708192a3b4c5d6e7f8091a2b3c` }),
-    comment(42, 502, alice, 12, 'Thanks! The legacy code path is in `commit_id_for`; it prefers the merge commit when the pull request is merged.', 'OWNER'),
+    timelineComment(42, 502, alice, 12, 'Thanks! The legacy code path is in `commit_id_for`; it prefers the merge commit when the pull request is merged.', 'OWNER'),
     makeEvent('assigned', alice, 11, { assignee: alice, assigner: alice }),
-    comment(42, 503, dana, 2, 'Would it make sense to add a regression test with the in-memory store?'),
+    timelineComment(42, 503, dana, 2, 'Would it make sense to add a regression test with the in-memory store?'),
   ],
   41: [
     makeEvent('labeled', dana, 69, { label: { name: 'enhancement', color: 'a2eeef' } }),
-    comment(41, 511, eli, 20, 'The README view already has a renderer we can reuse.'),
+    timelineComment(41, 511, eli, 20, 'The README view already has a renderer we can reuse.'),
   ],
   37: [
-    comment(37, 521, bart, 150, 'Looks like the cursor is reset after the first page.'),
+    timelineComment(37, 521, bart, 150, 'Looks like the cursor is reset after the first page.'),
     makeEvent('closed', alice, 40, { state_reason: 'completed' }),
     makeEvent('reopened', bart, 39, { state_reason: 'reopened' }),
     makeEvent('closed', alice, 38, { state_reason: 'completed', commit_id: '9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c', commit_url: `${API}/commits/9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c` }),
   ],
   36: [makeEvent('closed', affinepoly, 200, { state_reason: 'not_planned' })],
   30: [
-    comment(30, 531, affinepoly, 400, 'Not yet; issue forms are planned for v0.6.', 'OWNER'),
+    timelineComment(30, 531, affinepoly, 400, 'Not yet; issue forms are planned for v0.6.', 'OWNER'),
     makeEvent('locked', affinepoly, 200, { lock_reason: 'resolved' }),
   ],
 };
