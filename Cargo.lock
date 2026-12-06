@@ -778,6 +778,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-commit-comments"
+version = "0.1.0"
+dependencies = [
+ "gitvault-core",
+ "gitvault-timeline",
+ "tokio",
+]
+
+[[package]]
 name = "gitvault-core"
 version = "0.1.0"
 dependencies = [
