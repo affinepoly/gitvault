@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { Client, ApiError, parseRateLimit, errorFromBody, encPath, decodeBlob, lastPage } from './client';
 import type { FetchLike, RateLimit } from './index';
+import { request } from './http';
 
 const R = { owner: 'dev', repo: 'hello' };
 
-type Call = { url: string; init: { headers: Record<string, string> } };
+type Call = { url: string; init: { headers: Record<string, string>; cache?: RequestCache } };
 type FakeFetch = FetchLike & { calls: Call[] };
 
 /** A fake fetch that records calls and returns a canned response. */
@@ -124,4 +125,24 @@ test('failed responses are not cached', async () => {
   await assert.rejects(c.repo(R));
   await assert.rejects(c.repo(R));
   assert.equal(f.calls.length, 2);
+});
+
+test('GETs revalidate with the server instead of using a stale browser cache', async () => {
+  const f = fakeFetch(200, []);
+  await new Client({ fetch: f }).branches(R);
+  assert.equal(f.calls[0]!.init.cache, 'no-cache');
+});
+
+test('request(): GET revalidates, a write drops the in-memory cache', async () => {
+  const f = fakeFetch(200, []);
+  const c = new Client({ fetch: f, cacheTtlMs: 60_000 });
+  await c.branches(R);
+  await c.branches(R);
+  assert.equal(f.calls.length, 1, 'second read served from memory');
+  await request(c, 'GET', '/repos/dev/hello/issues');
+  assert.equal(f.calls[1]!.init.cache, 'no-cache');
+  await request(c, 'PATCH', '/repos/dev/hello', { name: 'x' });
+  assert.equal(f.calls[2]!.init.cache, undefined);
+  await c.branches(R);
+  assert.equal(f.calls.length, 4, 'read after a write goes to the server');
 });

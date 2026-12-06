@@ -66,8 +66,10 @@ export async function request<T>(client: Client, method: string, path: string, b
   const headers: Record<string, string> = { Accept: 'application/json' };
   const t = client.getToken();
   if (t) headers.Authorization = `token ${t}`;
-  const init: { headers: Record<string, string>; method?: string; body?: string } = { headers };
-  if (method !== 'GET') init.method = method;
+  const init: { headers: Record<string, string>; method?: string; body?: string; cache?: RequestCache } = { headers };
+  // GETs revalidate with the server (ETag) instead of trusting the browser cache's max-age.
+  if (method === 'GET') init.cache = 'no-cache';
+  else init.method = method;
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(body);

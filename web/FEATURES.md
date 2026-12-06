@@ -12,7 +12,7 @@ Status: **done**, **next** (backend exists, UI not built), **needs backend**,
 | Platform | Rate-limit footer | done | new | `X-RateLimit-*` |
 | Platform | Legacy error body display, docs link | done | new | `{message, documentation_url, status}` |
 | Platform | Pagination via `Link` header | done | new | commit counts, all branch pages |
-| Platform | Response cache and shared in-flight requests | done | new | SHA objects per session, others 30 s; ETag next |
+| Platform | Response cache and shared in-flight requests; GETs revalidate (`cache: no-cache`, ETag / 304) so a reload never shows stale data | done | new | SHA objects per session, others 30 s in memory, dropped on every write |
 | Repo | App frame: global nav, crumbs, search button, create menu, user menu, repo tab bar with counters | done | legacy-import (global-navigation, global-create-menu) | Settings shows a placeholder until its routes land |
 | Repo | Overview: title row, Watch/Fork/Star (stubs), ref selector, counts, Code clone panel, About and Releases sidebar | done | legacy-import (repos-overview, code-view) | `GET /repos/{owner}/{repo}` |
 | Repo | Public URLs `/{owner}/{repo}/...` (browser paths as legacy, SPA fallback in `dev_server.py`), old `/#/...` bookmarks and `#/repo/{id}` links redirect | done | new | `/repos/{owner}/{repo}` |

@@ -194,7 +194,7 @@ export async function jobLogs(api: Client, owner: string, repo: string, jobId: n
   if (t) headers.Authorization = `token ${t}`;
   let res: Response;
   try {
-    res = await api.fetchImpl(`${api.base}${base(owner, repo)}/jobs/${encodeURIComponent(String(jobId))}/logs`, { headers });
+    res = await api.fetchImpl(`${api.base}${base(owner, repo)}/jobs/${encodeURIComponent(String(jobId))}/logs`, { headers, cache: 'no-cache' });
   } catch (e) {
     throw new ApiError(0, `Network error: ${e instanceof Error ? e.message : String(e)}`, undefined);
   }

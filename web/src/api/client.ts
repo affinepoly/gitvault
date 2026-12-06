@@ -70,7 +70,12 @@ export function decodeBlob(b64: string): string | null {
   return new TextDecoder('utf-8').decode(bytes);
 }
 
-export type FetchLike = (input: string, init: { headers: Record<string, string> }) => Promise<Response>;
+/**
+ * `cache` is `'no-cache'` on every GET: the browser revalidates (conditional request with the
+ * ETag, 304 when unchanged) instead of serving `Cache-Control: max-age` responses stale after a
+ * reload. The client's own short in-memory cache is dropped on every write.
+ */
+export type FetchLike = (input: string, init: { headers: Record<string, string>; cache?: RequestCache }) => Promise<Response>;
 
 export interface ClientOptions {
   /** URL prefix, default `/api` (the dev proxy). */
@@ -151,7 +156,7 @@ export class Client {
     if (t) headers.Authorization = `token ${t}`;
     let res: Response;
     try {
-      res = await this.fetchImpl(this.base + path, { headers });
+      res = await this.fetchImpl(this.base + path, { headers, cache: 'no-cache' });
     } catch (e) {
       throw new ApiError(0, `Network error: ${e instanceof Error ? e.message : String(e)}`, undefined);
     }
