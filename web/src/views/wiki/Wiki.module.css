@@ -1,0 +1,624 @@
+/*
+ * Wiki pages. The legacy wiki is server-rendered (decoded app/views/wiki/*.html.erb, editors/_gollum)
+ * with the global `gh-header`, `Box Box--condensed`, `filter-bar`, `tabnav` and `input-group`
+ * classes plus bundles/wiki/wiki.scss. Those globals are gone from @primer/css 22, so their
+ * values are written here with @primer/primitives tokens; the wiki.scss rules are copied (with
+ * their class names mapped) at the end.
+ */
+
+/* `clearfix container-xl px-3 px-md-4 px-lg-5 mt-4` */
+.Wrapper {
+  max-width: 1280px;
+  padding: 0 var(--base-size-16);
+  margin: var(--base-size-24) auto 0;
+}
+
+@media (min-width: 768px) {
+  .Wrapper {
+    padding: 0 var(--base-size-24);
+  }
+}
+
+@media (min-width: 1012px) {
+  .Wrapper {
+    padding: 0 var(--base-size-32);
+  }
+}
+
+/* `.gh-header` / `.gh-header-title` / `.gh-header-actions` / `.gh-header-meta` */
+.Header {
+  display: flex;
+  flex-direction: column;
+}
+
+@media (min-width: 768px) {
+  .Header {
+    flex-direction: row;
+  }
+}
+
+.Title {
+  flex: auto;
+  min-width: 0;
+  margin: 0 0 var(--base-size-8);
+  font-size: 32px;
+  font-weight: var(--base-text-weight-normal);
+  line-height: 1.125;
+  overflow-wrap: break-word;
+}
+
+@media (min-width: 768px) {
+  .Title {
+    margin: 0 var(--base-size-8) 0 0;
+  }
+}
+
+.Title a {
+  color: var(--fgColor-accent);
+}
+
+.Divider {
+  color: var(--fgColor-muted);
+}
+
+.Actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--base-size-4);
+}
+
+@media (min-width: 1012px) {
+  .Actions {
+    margin-top: var(--base-size-4);
+  }
+}
+
+.JumpLink {
+  margin-right: auto;
+  padding-right: var(--base-size-8);
+}
+
+@media (min-width: 768px) {
+  .JumpLink {
+    display: none;
+  }
+}
+
+.Meta {
+  padding-bottom: var(--base-size-16);
+  margin-top: var(--base-size-8);
+  font-size: var(--text-body-size-medium);
+  color: var(--fgColor-muted);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
+}
+
+@media (min-width: 768px) {
+  .Meta {
+    margin-top: var(--base-size-4);
+  }
+}
+
+.Meta a {
+  color: var(--fgColor-default);
+}
+
+.Author {
+  font-weight: var(--base-text-weight-semibold);
+}
+
+/* `Primer::Alpha::Layout` with the sidebar at the end (sidebar 220px md / 256px lg, gutter 16 / 24). */
+.Layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--base-size-24);
+  margin-top: var(--base-size-24);
+}
+
+@media (min-width: 768px) {
+  .Layout {
+    grid-template-columns: minmax(0, 1fr) 220px;
+    gap: var(--base-size-16);
+  }
+}
+
+@media (min-width: 1012px) {
+  .Layout {
+    grid-template-columns: minmax(0, 1fr) 256px;
+    gap: var(--base-size-24);
+  }
+}
+
+.Main {
+  min-width: 0;
+}
+
+.Rightbar {
+  min-width: 0;
+}
+
+/* `Box Box--condensed` */
+.Box {
+  background-color: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.Shadow {
+  box-shadow: var(--shadow-resting-small);
+}
+
+.BoxHeader {
+  display: flex;
+  align-items: center;
+  padding: var(--base-size-4) var(--base-size-8);
+  margin: -1px -1px 0;
+  background-color: var(--bgColor-muted);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-top-left-radius: var(--borderRadius-medium);
+  border-top-right-radius: var(--borderRadius-medium);
+}
+
+.BoxHeaderPadded {
+  padding: var(--base-size-8) var(--base-size-16);
+}
+
+.BoxTitle {
+  display: flex;
+  flex: auto;
+  align-items: center;
+  gap: var(--base-size-4);
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--text-body-size-medium);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.PagesHeader {
+  cursor: pointer;
+}
+
+.HeaderCollapsed {
+  margin-bottom: -1px;
+  border-bottom-right-radius: var(--borderRadius-medium);
+  border-bottom-left-radius: var(--borderRadius-medium);
+}
+
+.BoxRow {
+  padding: var(--base-size-8) var(--base-size-8);
+  margin: 0;
+  list-style: none;
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.BoxRow:first-child {
+  border-top-color: transparent;
+}
+
+.BoxRowWide {
+  padding: var(--base-size-16);
+}
+
+.BoxRowCondensed {
+  padding: var(--base-size-8) var(--base-size-12);
+}
+
+.BoxBody {
+  padding: var(--base-size-8) var(--base-size-12);
+}
+
+.List {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+/* `.filter-bar` */
+.FilterBar {
+  padding: 10px;
+  background-color: var(--bgColor-muted);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
+}
+
+/* wiki.scss chevrons: rotated -90deg when closed */
+.Chevron {
+  transition: transform 250ms ease-in-out;
+  transform: rotate(-90deg);
+}
+
+.ChevronOpen {
+  transform: rotate(0deg);
+}
+
+.PageEntry {
+  display: flex;
+  align-items: flex-start;
+}
+
+/* `btn btn-octicon` with the invisible scheme */
+.ChevronButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--base-size-8);
+  color: var(--fgColor-muted);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: var(--borderRadius-medium);
+}
+
+.ChevronButton:hover {
+  color: var(--fgColor-accent);
+}
+
+/* `p-2 mt-n1 mb-n1 ml-n1` */
+.TocButton {
+  margin: calc(-1 * var(--base-size-4)) 0 calc(-1 * var(--base-size-4)) calc(-1 * var(--base-size-4));
+}
+
+/* IconButton size small: 28px square */
+.PagesToggle {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+.PagesToggle:hover {
+  color: var(--fgColor-default);
+  background-color: var(--control-transparent-bgColor-hover);
+}
+
+.Hidden {
+  visibility: hidden;
+}
+
+.PageLink {
+  display: inline-flex;
+  flex: 1;
+  min-width: 0;
+  padding: var(--base-size-4) 0;
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.PageLinkText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.Toc {
+  padding: 0 var(--base-size-4);
+  margin: 0 var(--base-size-16);
+  list-style: none;
+}
+
+.TocItem {
+  margin: var(--base-size-8) 0;
+}
+
+.TocItem a {
+  color: var(--fgColor-default);
+}
+
+.TocItem a:hover {
+  color: var(--fgColor-accent);
+}
+
+.MoreLink {
+  display: flex;
+  justify-content: center;
+  padding: var(--base-size-8);
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.MoreButton {
+  padding: 0;
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+
+.MoreButton:hover {
+  color: var(--fgColor-accent);
+}
+
+/* "Add a custom sidebar / footer": `d-block p-3 Link--muted text-center border border-dashed rounded-2` */
+.AddSpecial {
+  display: block;
+  padding: var(--base-size-16);
+  color: var(--fgColor-muted);
+  text-align: center;
+  border: var(--borderWidth-thin) dashed var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.AddSpecial:hover {
+  color: var(--fgColor-accent);
+  text-decoration: none;
+}
+
+.EditSpecial {
+  position: relative;
+  z-index: 10;
+  float: right;
+  margin-left: var(--base-size-16);
+  color: var(--fgColor-muted);
+}
+
+.EditSpecial:hover {
+  color: var(--fgColor-accent);
+}
+
+.CloneHeading {
+  margin: 0 0 var(--base-size-8);
+  font-size: var(--text-body-size-medium);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+/* `.input-group` with the copy button joined on the right */
+.InputGroup {
+  display: flex;
+  width: 100%;
+}
+
+.InputGroup > :first-child {
+  flex: 1;
+  min-width: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.InputGroup > :last-child {
+  border-left: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.CloneInput input {
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+}
+
+.Footer {
+  margin-top: var(--base-size-40);
+}
+
+.FooterBox {
+  background-color: var(--bgColor-muted);
+}
+
+/* bundles/wiki/wiki.scss: `.wiki-rightbar .markdown-body`, `.wiki-footer .markdown-body` */
+.Rightbar :global(.markdown-body) :global(.anchor) {
+  display: none;
+}
+
+.Rightbar :global(.markdown-body) h1 {
+  font-size: 1.6em;
+}
+
+.Rightbar :global(.markdown-body) h2 {
+  font-size: 1.4em;
+}
+
+.Rightbar p:last-child,
+.Rightbar ul:last-child,
+.Rightbar ol:last-child {
+  margin-bottom: 0;
+}
+
+.Footer :global(.markdown-body),
+.Rightbar :global(.markdown-body) {
+  font-size: var(--text-body-size-small);
+}
+
+.Footer :global(.markdown-body) > :last-child,
+.Rightbar :global(.markdown-body) > :last-child {
+  margin-bottom: 0 !important;
+}
+
+.Writable > :nth-child(2) {
+  margin-top: 0 !important;
+}
+
+.Footer :global(.markdown-body) img {
+  background: none;
+}
+
+/* Gollum adds `class="absent"` to links to pages that do not exist. */
+.Absent {
+  color: var(--fgColor-danger) !important;
+}
+
+/* Pages list and history rows */
+.PagesRow {
+  display: flex;
+  gap: var(--base-size-16);
+}
+
+.PagesRowIcon {
+  flex-shrink: 0;
+  color: var(--fgColor-muted);
+}
+
+.PagesRowBody {
+  display: flex;
+  flex: auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+@media (min-width: 768px) {
+  .PagesRowBody {
+    flex-direction: row;
+  }
+}
+
+.PagesRowTitle {
+  flex: auto;
+  min-width: 0;
+}
+
+.PagesRowUpdated {
+  color: var(--fgColor-muted);
+}
+
+@media (min-width: 768px) {
+  .PagesRowTitle {
+    width: 66.66%;
+  }
+
+  .PagesRowUpdated {
+    width: 33.33%;
+    margin-left: var(--base-size-8);
+  }
+}
+
+.RevMessage {
+  margin: 0 0 var(--base-size-4);
+  font-size: var(--text-body-size-medium);
+  font-weight: var(--base-text-weight-semibold);
+  color: var(--fgColor-default);
+}
+
+.RevMeta {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-4);
+  margin-top: var(--base-size-4);
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+}
+
+.RevMeta a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-4);
+  color: var(--fgColor-muted);
+}
+
+.RevSha {
+  flex-shrink: 0;
+  padding-left: var(--base-size-8);
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-small);
+}
+
+.RevSha a {
+  color: var(--fgColor-muted);
+}
+
+.Paginate {
+  display: flex;
+  justify-content: center;
+  margin: var(--base-size-16) 0;
+}
+
+/* Editor (`#gollum-editor`, editors/_gollum.html.erb) */
+.Editor {
+  padding-top: var(--base-size-8);
+  margin: var(--base-size-8) 0 var(--base-size-40);
+}
+
+.Label {
+  display: block;
+  margin-bottom: var(--base-size-8);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.TitleField {
+  margin-bottom: var(--base-size-16);
+}
+
+.TitleInput input {
+  font-weight: var(--base-text-weight-semibold);
+}
+
+/* `.tabnav` / `.tabnav-tab` */
+.Tabnav {
+  display: flex;
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
+}
+
+.Tab {
+  padding: var(--base-size-8) var(--base-size-16);
+  margin-bottom: -1px;
+  font-size: var(--text-body-size-medium);
+  line-height: 23px;
+  color: var(--fgColor-muted);
+  cursor: pointer;
+  background: transparent;
+  border: var(--borderWidth-thin) solid transparent;
+  border-bottom: 0;
+  border-radius: var(--borderRadius-medium) var(--borderRadius-medium) 0 0;
+}
+
+.Tab:hover {
+  color: var(--fgColor-default);
+}
+
+.TabSelected {
+  color: var(--fgColor-default);
+  background-color: var(--bgColor-default);
+  border-color: var(--borderColor-default);
+}
+
+.FunctionBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--base-size-8);
+  padding-bottom: var(--base-size-8);
+  margin: var(--base-size-8) 0;
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
+}
+
+.FormatSelector {
+  display: flex;
+  align-items: center;
+  font-size: var(--text-body-size-small);
+}
+
+.FormatSelector label {
+  padding-right: var(--base-size-8);
+  font-weight: var(--base-text-weight-semibold);
+  color: var(--fgColor-muted);
+}
+
+.BodyLabel {
+  margin-top: var(--base-size-8);
+}
+
+.Body textarea {
+  min-height: 300px;
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-medium);
+}
+
+.Preview {
+  min-height: 300px;
+  padding: var(--base-size-4) 0 var(--base-size-16);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
+}
+
+.Summary {
+  margin: var(--base-size-16) 0;
+}
+
+.FormActions {
+  display: flex;
+  gap: var(--base-size-8);
+}
+
+@media (min-width: 768px) {
+  .FormActions {
+    display: block;
+  }
+}
+
+.Underline {
+  text-decoration: underline;
+}
