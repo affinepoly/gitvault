@@ -75,6 +75,10 @@ struct World {
 
 /// Tokens: `writer` (write on 42, 43), `reader` (read on 42), `admin` (write+admin on 42).
 fn world(protections: MemProtections) -> World {
+    world_at(protections, API)
+}
+
+fn world_at(protections: MemProtections, api: &str) -> World {
     let tmp = tempfile::tempdir().unwrap();
     let locator = FlatLocator::new(tmp.path());
     let dir = locator.path_for(RepoId::new(REPO).unwrap());
@@ -130,7 +134,7 @@ fn world(protections: MemProtections) -> World {
             protections,
             hooks: MemHooks::default(),
             rulesets: MemRulesets::default(),
-            config: ApiConfig { api_base: API.into(), docs_base: DOCS.into() },
+            config: ApiConfig { api_base: api.into(), docs_base: DOCS.into() },
         },
         releases: MemReleases::default(),
         clock: ManualClock::new(NOW),
@@ -176,6 +180,20 @@ fn verr(doc: &str, errors: Value) -> Value {
 }
 
 const DOC_CREATE: &str = "/rest/releases/releases#create-a-release";
+
+/// The live report: with the API served under the web host
+/// (`http://host/api`), `html_url` was `http://host/api/...`. It is built
+/// from the configured web base (`GitVault.url`).
+#[tokio::test]
+async fn html_url_uses_the_configured_web_base() {
+    const DEV_API: &str = "http://dev-host.test:8080/api";
+    gitvault_api::shared::WebBase::register(DEV_API, "http://dev-host.test:8080/");
+    let w = world_at(MemProtections::default(), DEV_API);
+    let r = create(&w, "writer", json!({"tag_name": "v9"})).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    assert_eq!(r.body["html_url"], "http://dev-host.test:8080/octo/hello/releases/tag/v9", "{}", r.body);
+    assert_eq!(r.body["url"].as_str().unwrap(), format!("{DEV_API}/repos/octo/hello/releases/{}", r.body["id"]));
+}
 
 #[tokio::test]
 async fn create_published_release_creates_tag() {

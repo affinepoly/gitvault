@@ -234,6 +234,7 @@ impl<G, H> AppState<G, H> {
         let repos = Arc::new(MemRepoStore::new());
         let abilities = Arc::new(MemAbilityStore::new());
         let api = config.api();
+        crate::shared::WebBase::register(&config.api_base, &config.web_base);
         let platform = Arc::new(Platform::new(
             api.clone(),
             ApiVersions::default(),
