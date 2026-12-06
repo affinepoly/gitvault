@@ -436,6 +436,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-api-notify"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "gitvault-api",
+ "gitvault-core",
+ "gitvault-notify",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "gitvault-api-webhooks"
 version = "0.1.0"
 dependencies = [
