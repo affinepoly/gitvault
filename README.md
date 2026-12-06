@@ -38,6 +38,7 @@ Domain logic ported from legacy packages, each with ports and in-memory adapters
 | `gitvault-timeline` | comments, reactions, issue events, timeline paging |
 | `gitvault-pulls` | pull requests, mergeability, merging, reviews |
 | `gitvault-notify` | subscriptions, recipients, mentions, notification threads |
+| `gitvault-actions` | workflow runs and jobs, workflows, secrets, variables, runners, retention, policies |
 | `gitvault-billing` | plans, seats, entitlements |
 | `gitvault-security` | code/secret/dependency alert lifecycle, enablement, push-protection bypass |
 
@@ -61,4 +62,4 @@ Domain logic ported from legacy packages, each with ports and in-memory adapters
 - Replication (legacy three-phase commit across replicas); `gitvault-git` is single-host.
 - Reconciler: `ReconcileQueue` is only a port.
 - sqlx compile-time query checking needs a database at build time; queries are runtime-checked for now.
-- In progress: Actions and search crates.
+- In progress: search crate.
