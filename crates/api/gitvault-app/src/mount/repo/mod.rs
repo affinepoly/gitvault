@@ -15,9 +15,6 @@
 //! Not mounted:
 //! - `gitvault-api-wikis`: its one route, `POST /internal/wikis/audits`,
 //!   is authenticated only by the timestamp-only `Request-HMAC`.
-//! - `gitvault-lfs`: served on the git host (`/{owner}/{repo}.git/info/lfs`,
-//!   its hrefs point there); `gitvault_api::rewrite` has no rule for that
-//!   form, so the API host cannot reach it.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -48,7 +45,6 @@ pub mod webhooks;
 
 // Crates of this group not mounted yet (remove each line when mounting).
 use gitvault_api_wikis as _;
-use gitvault_lfs as _;
 
 pub struct Stores {
     pub checks: checks::Stores,

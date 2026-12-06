@@ -47,6 +47,8 @@ pub struct Full {
     pub collab: mount::collab::Stores,
     pub repo: mount::repo::Stores,
     pub people: mount::people::Stores,
+    /// Git over HTTP and SSH, and LFS (`mount::git`).
+    pub git: mount::git::Stores,
 }
 
 impl Full {
@@ -58,9 +60,19 @@ impl Full {
             protection: mount::protection::Stores::new(&core),
             collab: mount::collab::Stores::new(&core, &people),
             repo: mount::repo::Stores::new(&core),
+            git: mount::git::Stores::new(&core, mount::git::GitConfig::default()),
             people,
             core,
         }
+    }
+
+    /// `self` with the git host configured by `cfg`.
+    ///
+    /// # Parameters:
+    /// - `cfg`: transport limits and LFS storage.
+    pub fn with_git(mut self, cfg: mount::git::GitConfig) -> Self {
+        self.git = mount::git::Stores::new(&self.core, cfg);
+        self
     }
 
     pub fn api_config(&self) -> &ApiConfig {

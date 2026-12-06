@@ -66,10 +66,13 @@ fn build(full: Arc<Full>, write_exempt: fn(&Method, &str) -> bool) -> Router {
     // Avatars sit outside the API middleware (see `avatars`). The host form
     // rewrites the path, so it wraps the router (a `Router::layer` would
     // run after routing).
-    let inner = app_with(full.core.clone(), routes(full.clone()), opts).merge(avatars::routes(full));
+    let inner = app_with(full.core.clone(), routes(full.clone()), opts).merge(avatars::routes(full.clone()));
     let by_host = axum::middleware::map_request_with_state(avatars_host, avatars::host_to_path).layer(inner);
+    let git = mount::git::GitHost::new(full);
     Router::new()
         .fallback_service(by_host)
+        // Git and LFS clients never reach the API middleware.
+        .layer(axum::middleware::from_fn_with_state(git, mount::git::GitHost::dispatch))
         .layer(axum::middleware::map_response_with_state(tls, headers::add))
 }
 

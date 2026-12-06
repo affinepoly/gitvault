@@ -11,6 +11,9 @@
 //!   need Launch, the runner token signer, the results service or the
 //!   `environments` permission.
 //! - [`people`]: accounts, apps, credentials and site-wide endpoints.
+//! - [`git`]: git over HTTP and SSH and Git LFS on the web host
+//!   (`gitvault-git-http`, `gitvault-git-ssh`, `gitvault-lfs`), dispatched
+//!   in front of the API middleware ([`git::GitHost::dispatch`]).
 //!
 //! Hooks [`crate::routes`] and [`crate::state`] call into the groups, with
 //! fixed signatures: `skip_auth` and `write_exempt` (every group), the
@@ -22,11 +25,11 @@
 //! Not mounted:
 //! - `gitvault-api-security`: its credential mapping is looser than legacy
 //!   (review-findings 1.2); `Full` can implement its backend later.
-//! - `gitvault-git-http`: smart HTTP needs its own host and listener.
 //!
 //! Each group module documents the routes it holds back and why.
 
 pub mod collab;
+pub mod git;
 pub mod people;
 pub mod protection;
 pub mod repo;

@@ -88,6 +88,32 @@ pub trait DeployKeyStore: Send + Sync {
     /// Keys of a repository, in id order (`repo.public_keys`).
     fn list(&self, repo: RepoId) -> impl Future<Output = Result<Vec<DeployKey>, StorageError>> + Send + '_;
     fn get(&self, repo: RepoId, id: u64) -> impl Future<Output = Result<Option<DeployKey>, StorageError>> + Send + '_;
+    /// The deploy key with this fingerprint, for SSH authentication
+    /// (legacy `PublicKey.find_by_fingerprint_sha256`).
+    ///
+    /// # Parameters:
+    /// - `fingerprint_sha256`: base64, without padding or `SHA256:` prefix.
+    ///
+    /// # Returns
+    /// Ok() and the key, or `None`.
+    ///
+    /// # Errors
+    /// `StorageError` when the store cannot answer.
+    fn find_by_fingerprint<'a>(
+        &'a self,
+        fingerprint_sha256: &'a str,
+    ) -> impl Future<Output = Result<Option<DeployKey>, StorageError>> + Send + 'a;
+    /// The deploy key with this id, in any repository.
+    ///
+    /// # Parameters:
+    /// - `id`: `public_keys.id`.
+    ///
+    /// # Returns
+    /// Ok() and the key, or `None`.
+    ///
+    /// # Errors
+    /// `StorageError` when the store cannot answer.
+    fn find(&self, id: u64) -> impl Future<Output = Result<Option<DeployKey>, StorageError>> + Send + '_;
     /// Any public key (user or deploy key) with this fingerprint
     /// (`uniqueness_of_key`, shared_validations.rb:159).
     fn fingerprint_in_use<'a>(&'a self, fingerprint_sha256: &'a str) -> impl Future<Output = Result<bool, StorageError>> + Send + 'a;

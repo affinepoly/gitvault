@@ -67,6 +67,14 @@ impl DeployKeyStore for MemDeployKeys {
         ready(Ok(self.state.lock().unwrap().1.iter().find(|k| k.repository_id == repo && k.id == id).cloned()))
     }
 
+    fn find_by_fingerprint<'a>(&'a self, fp: &'a str) -> impl Future<Output = Result<Option<DeployKey>, StorageError>> + Send + 'a {
+        ready(Ok(self.state.lock().unwrap().1.iter().find(|k| k.fingerprint_sha256 == fp).cloned()))
+    }
+
+    fn find(&self, id: u64) -> impl Future<Output = Result<Option<DeployKey>, StorageError>> + Send + '_ {
+        ready(Ok(self.state.lock().unwrap().1.iter().find(|k| k.id == id).cloned()))
+    }
+
     fn fingerprint_in_use<'a>(&'a self, fp: &'a str) -> impl Future<Output = Result<bool, StorageError>> + Send + 'a {
         let s = self.state.lock().unwrap();
         ready(Ok(s.2.contains(fp) || s.1.iter().any(|k| k.fingerprint_sha256 == fp)))

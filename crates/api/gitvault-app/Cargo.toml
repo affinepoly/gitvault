@@ -89,6 +89,9 @@ gitvault-api-timeline = { path = "../gitvault-api-timeline" }
 gitvault-api-webhooks = { path = "../gitvault-api-webhooks" }
 gitvault-api-wikis = { path = "../gitvault-api-wikis" }
 gitvault-lfs = { path = "../gitvault-lfs" }
+gitvault-git-http = { path = "../gitvault-git-http" }
+gitvault-git-ssh = { path = "../gitvault-git-ssh" }
+gitvault-git-transport = { path = "../../adapters/gitvault-git-transport" }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
