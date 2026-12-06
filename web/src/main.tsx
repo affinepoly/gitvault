@@ -2,14 +2,15 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
 
-// Design system, as in the legacy frontend: @primer/primitives tokens (sizes, typography and the
-// light/dark themes selected by <html data-color-mode>), @primer/css global classes, then
-// @primer/react component styles (imported by the components), then our global rules.
+// Design system, as in the legacy frontend: the cascade layer order with @primer/css in the lowest
+// layer (styles/layers.css, first so the order is declared before any layered rule),
+// @primer/primitives tokens (sizes, typography and the light/dark themes selected by
+// <html data-color-mode>), @primer/react component styles (imported by the components, unlayered),
+// then our global rules.
+import './styles/layers.css';
 import '@primer/primitives/dist/css/primitives.css';
 import '@primer/primitives/dist/css/functional/themes/light.css';
 import '@primer/primitives/dist/css/functional/themes/dark.css';
-import '@primer/css/dist/core.css';
-import '@primer/css/dist/product.css';
 import './styles/global.css';
 
 import { App } from './app/App';

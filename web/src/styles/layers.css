@@ -1,0 +1,11 @@
+/*
+ * Cascade layer order, as in the legacy frontend
+ * (app/assets/stylesheets/bundles/primer-primitives/layers.css). Declared before any other CSS so
+ * that @primer/css (global element and utility rules) sits in the lowest layer: the ported legacy
+ * recipes (`@layer recipes`, e.g. list-view) beat it, and unlayered rules (Primer React component
+ * styles, CSS modules, src/styles/global.css) beat both.
+ */
+@layer primer-css-base, primer-react, primer-brand-legacy, primer-brand, recipes;
+
+@import '@primer/css/dist/core.css' layer(primer-css-base);
+@import '@primer/css/dist/product.css' layer(primer-css-base);
