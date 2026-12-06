@@ -125,3 +125,6 @@ pub fn routes<B: SecurityBackend>() -> Router<Arc<B>> {
             get(settings::check_pvr::<B>).put(settings::enable_pvr::<B>).delete(settings::disable_pvr::<B>),
         )
 }
+
+#[cfg(test)]
+mod tests;
