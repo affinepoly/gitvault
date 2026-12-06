@@ -690,6 +690,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-api-meta"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64",
+ "gitvault-api",
+ "gitvault-api-archives",
+ "gitvault-core",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "gitvault-api-moderation"
 version = "0.1.0"
 dependencies = [
