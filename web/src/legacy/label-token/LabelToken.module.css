@@ -1,0 +1,40 @@
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.IssueLabelToken {
+  padding-left: var(--base-size-8);
+  padding-right: var(--base-size-8);
+}
+
+/*
+ * The archive icon stays inline content inside Primer's token text container.
+ * Wrapping it and the label name in a flex box gives the token a different
+ * baseline than a plain-text one, so archived and unarchived tokens sitting on
+ * the same row (an issue list title, for example) no longer line up. Inline
+ * content also keeps the container's ellipsis truncation working unchanged.
+ *
+ * Octicons default to `vertical-align: text-bottom`, which seats the glyph on the
+ * font's descender and leaves it reading ~1.5px low inside the pill. The optical
+ * target is the cap band — the strip between the baseline and the top of a capital
+ * letter — so the icon box needs to sit `(capHeight - iconHeight) / 2` above the
+ * baseline. Cap height is ~0.75em across the system font stack; keeping it in `em`
+ * holds the icon centered if a consumer renders the token at a larger font size.
+ *
+ * The offset is applied to this wrapper rather than the icon because Octicon sets
+ * its own inline `vertical-align`, which a class cannot override. Making the svg a
+ * block leaves the wrapper with no in-flow line box, so the wrapper takes its
+ * baseline from its bottom edge and aligns exactly like the bare glyph would.
+ */
+.archivedIcon {
+  display: inline-block;
+  margin-right: var(--base-size-4);
+  vertical-align: calc((0.75em - 12px) / 2);
+}
+
+.archivedIconGlyph {
+  display: block;
+}

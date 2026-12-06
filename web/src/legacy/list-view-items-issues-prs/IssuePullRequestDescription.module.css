@@ -1,0 +1,21 @@
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.repositoryNameTruncate {
+  color: var(--fgColor-muted);
+  font-weight: var(--base-text-weight-normal);
+  font-size: var(--text-body-size-small);
+  max-width: 300px;
+}
+
+.RelativeTime {
+  vertical-align: bottom;
+}
+
+.descriptionItem {
+  word-break: break-all;
+}

@@ -1,0 +1,29 @@
+/* Page frame of the issue and pull request views (legacy `.container-xl`
+ * with `px-3 px-md-4 px-lg-5` and Primer's body text defaults). */
+.gv-primer-root {
+  color: var(--fgColor-default);
+  background-color: var(--bgColor-default);
+  font-family: var(--fontStack-sansSerif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif);
+  font-size: var(--text-body-size-medium, 14px);
+  line-height: 1.5;
+}
+
+.gv-page {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: var(--base-size-24) var(--base-size-16);
+}
+
+@media (min-width: 768px) {
+  .gv-page {
+    padding-left: var(--base-size-24);
+    padding-right: var(--base-size-24);
+  }
+}
+
+@media (min-width: 1012px) {
+  .gv-page {
+    padding-left: var(--base-size-32);
+    padding-right: var(--base-size-32);
+  }
+}

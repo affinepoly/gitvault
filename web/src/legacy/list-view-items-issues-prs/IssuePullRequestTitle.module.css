@@ -1,0 +1,30 @@
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.ListItemTitle_0 {
+  display: inline;
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.ListItemTitle_1 {
+  color: var(--fgColor-default);
+
+  &:hover {
+    color: var(--fgColor-accent);
+    /* stylelint-disable-next-line declaration-property-value-no-unknown */
+    text-decoration: 'none';
+  }
+
+  /* stylelint-disable-next-line selector-max-type */
+  code {
+    font-size: var(--text-codeInline-size);
+    line-height: var(--text-title-lineHeight-small);
+    padding: var(--base-size-2) var(--base-size-4);
+    background-color: var(--bgColor-neutral-muted);
+    border-radius: var(--borderRadius-medium);
+  }
+}
