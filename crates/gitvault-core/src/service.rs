@@ -155,7 +155,7 @@ where
                 Principal::Actor { id } => Some(*id),
                 Principal::Anonymous => None,
             },
-            is_admin: self.authz.decide(principal, Action::AdminRepo, cmd.repo) == Decision::Allow,
+            is_admin: self.authz.decide(principal, Action::BypassBranchProtection, cmd.repo) == Decision::Allow,
         };
         match protection::evaluate(rule, Facts { kind, fast_forward, contains_merge_commit }, ref_exists, actor) {
             Outcome::Allowed => Ok(()),
