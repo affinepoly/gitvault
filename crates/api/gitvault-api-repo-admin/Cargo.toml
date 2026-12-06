@@ -1,0 +1,21 @@
+[package]
+name = "gitvault-api-repo-admin"
+description = "REST endpoints for repository administration (deploy keys, autolinks, topics, invitations, stars, forks, transfers), ported from app/api/repository_keys.rb, repository_autolinks.rb, topics.rb, repository_invitations.rb, repository_collaborators.rb, repository_activity_stars.rb and repositories.rb."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-api = { path = "../gitvault-api" }
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-repos = { path = "../../domain/gitvault-repos" }
+gitvault-repo-admin = { path = "../../domain/gitvault-repo-admin" }
+axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
