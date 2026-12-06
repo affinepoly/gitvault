@@ -22,7 +22,8 @@ map to this app. Paths below are relative to `/work/frontend`.
   `verifiedFetch` (`packages/verified-fetch`), a same-origin `fetch` that adds
   `GitVault-Verified-Fetch: true` and base headers. Some views use GraphQL
   (`packages/fetch-graphql`). None of this matches our REST backend, so none of
-  the legacy data code can be reused. `src/api.js` stays our only API layer.
+  the legacy data code can be reused. `src/api/` stays our only API layer; imported
+  components get their data from it through the views.
 - **CSS.** Per-component CSS modules (`*.module.css`) written against Primer's
   functional design tokens (`--fgColor-default`, `--bgColor-muted`,
   `--borderColor-default`, `--base-size-8`, `--borderRadius-medium`,
@@ -92,16 +93,16 @@ flattened):
 - `packages/diff-file-header/DiffFileHeader.module.css` (file header bar,
   `file-path-section`, `hide-on-mobile`)
 
-Recoverable but not ported yet: `packages/repos-branches/components/AheadBehindCount.module.css`
-(ahead/behind bars) and `packages/repos-file-tree-view/components/ReposFileTreePane.module.css`
-(tree pane), for the next round.
+Since the React migration, components are imported as source into
+`src/legacy/` (list and procedure in `README.md`). `AheadBehindCount.module.css`
+is now imported unchanged, and the tree pane CSS is adapted in
+`src/legacy/repos-file-tree-view/ReposFileTreePane.module.css`.
 
 ## Icons
 
-The legacy icons are Octicons from a third-party package, so they are not
-copied. `src/icons/*.svg` are new 16x16 single-colour drawings with the same
-names as the legacy icons the pages use (`repo`, `lock`, `code`, `git-branch`,
-`tag`, `git-compare`, `git-commit`, `file`, `file-directory`,
-`file-submodule`, `shield`, `chevron-right`, `history`). They are static
-files shown through CSS masks (`.icon-<name>`), so they take the text colour
-and are never built from API data.
+The legacy icons are Octicons. We now use the same set through
+`@primer/octicons-react` (MIT), wrapped by `src/components/Icon.tsx`, which maps
+the names the pages use (`repo`, `lock`, `code`, `git-branch`, `tag`,
+`git-compare`, `git-commit`, `file`, `file-directory`, `file-submodule`,
+`shield`, `chevron-right`, `history`, `sun`, `moon`). Icons are inline SVG with
+`fill: currentColor` and are never built from API data.

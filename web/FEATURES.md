@@ -17,18 +17,18 @@ Status: **done**, **next** (backend exists, UI not built), **needs backend**,
 | Repo | Open by `owner/name` | needs backend | - | `/repos/{owner}/{repo}` rewrite missing |
 | Repo | List a user's / org's repositories | next | - | `/users/{user}/repos`, `/orgs/{org}/repos` |
 | Repo | Create repository, edit settings | next | - | `POST /user/repos`, `PATCH /repositories/{id}` (writes not safe to expose yet) |
-| Code | Branch picker, tree browsing, breadcrumbs | done | legacy-import (ReposHeaderRefSelector, repos-breadcrumb, code-view directory look) | `git/trees/{sha}` |
+| Code | Branch picker, tree browsing, breadcrumbs | done | legacy-import (ReposHeaderRefSelector look; `repos-breadcrumb/Breadcrumb.tsx` imported as source) | `git/trees/{sha}` |
 | Code | Blob view (text, binary detection) | done | legacy-import (BlobViewContent look: file header, line count, size) | `git/blobs/{sha}` |
 | Code | Browse by tag or commit SHA | next | - | `git/trees`, `git/tags/{id}` |
 | Code | Contents API (README rendering, file view by path) | next | - | `/contents/{path}` |
 | Code | Syntax highlighting, Markdown rendering | next | - | client-only |
 | Code | Raw / download links | needs backend | - | raw host not served |
-| Branches | Branch table with default/protected labels and compare buttons | done | legacy-import (repos-branches Layout + BranchesTable CSS) | `/branches` |
+| Branches | Branch table with default/protected labels and compare buttons | done | legacy-import (repos-branches `Layout.module.css`, `BranchesTable.module.css` imported) | `/branches` |
 | Branches | Branch detail and protection summary | next | - | `/branches/{name}` |
 | Branches | Create / delete branch | next | - | ref writes (unsafe to expose yet) |
 | Refs | Ref list | done | legacy-import (table look) | `git/matching-refs/` |
 | Refs | Filter refs by prefix | next | - | `git/matching-refs/{prefix}` |
-| Compare | Branch compare: status, ahead/behind, commits, files, patch | done | legacy-import (diff-file-header CSS, diff line colours) | `/compare/{base}...{head}` |
+| Compare | Branch compare: status, ahead/behind, commits, files, patch | done | legacy-import (`DiffFileHeader` reduced port, `LinesChangedCounterLabel` and `DiffFileHeader.module.css` imported) | `/compare/{base}...{head}` |
 | Commits | Commit history | next | - | `/commits` |
 | Commits | Commit detail with files and stats | next | - | `/commits/{ref}` |
 | Releases | Release list (latest/draft/pre-release labels, body as text) | done | legacy-import (SidebarReleases entry, expanded to cards) | `/releases` |
@@ -38,8 +38,10 @@ Status: **done**, **next** (backend exists, UI not built), **needs backend**,
 | Collaboration | Notifications, webhooks, checks UI | needs backend | - | in-memory stores only |
 | Search | Code / repository search | needs backend | - |  |
 | Platform | Design tokens (legacy names, own values), light/dark | done | legacy-import (token names from legacy CSS modules) | `src/tokens.css`; dimmed / high-contrast / colorblind themes next |
-| Platform | Icon set | done | new (drawn for GitVault; legacy used a third-party set) | `src/icons/*.svg`, static |
-| Platform | Theme switcher (`data-color-mode`) | next | legacy-import (appearance-settings) | CSS hook exists, no UI yet |
-| Code | File tree side pane | next | legacy-import (repos-file-tree-view) | needs recursive tree walk |
-| Branches | Ahead/behind bars, Yours/Active/Stale tabs | next / needs backend | legacy-import (AheadBehindCount CSS to port) | bars: one compare per branch; tabs need author and date data |
+| Platform | React + TypeScript + Vite app, hash routes unchanged | done | new | see README |
+| Platform | Icon set | done | legacy-import (Octicons via `@primer/octicons-react`, MIT, as in the legacy code) | `src/components/Icon.tsx` |
+| Platform | Theme switcher (`data-color-mode`) | done | new | Auto / Light / Dark button in the top bar, kept in `localStorage` |
+| Code | File tree side pane | done | legacy-import (repos-file-tree-view pane, re-written without Primer TreeView) | lazy `git/trees/{sha}` per directory; no search or resize |
+| Branches | Ahead/behind bars | done | legacy-import (`AheadBehindCount.tsx` + CSS imported unchanged) | one compare per branch, first 20 branches only |
+| Branches | Yours/Active/Stale tabs | needs backend | - | need author and date data |
 | Other | AI assistants, cloud dev environments | out of scope | - |  |

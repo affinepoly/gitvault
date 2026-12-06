@@ -8,7 +8,8 @@
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
-    "serve": "python3 dev_server.py"
+    "serve": "python3 dev_server.py",
+    "lint": "tsc -p tsconfig.json --noUnusedLocals --noUnusedParameters"
   },
   "dependencies": {
     "@primer/octicons-react": "^19.43.0",
