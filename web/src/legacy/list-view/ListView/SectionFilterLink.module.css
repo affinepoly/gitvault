@@ -1,0 +1,75 @@
+/* Legacy source: packages/list-view/src/ListView/SectionFilterLink.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+@layer recipes {
+  .container {
+    display: flex;
+    padding: 0 var(--base-size-8);
+    font-size: var(--text-body-size-medium);
+    /* stylelint-disable-next-line primer/typography */
+    font-weight: normal;
+    /* stylelint-disable-next-line primer/typography */
+    line-height: 30px;
+    color: var(--fgColor-muted);
+    text-align: center;
+    text-decoration: none;
+    white-space: nowrap;
+    border-radius: var(--borderRadius-medium);
+    transition: background 0.12s ease-out;
+    align-items: center;
+    justify-content: flex-start;
+
+    &:hover:not([disabled]) {
+      text-decoration: none;
+      background: var(--control-transparent-bgColor-hover);
+    }
+
+    &:active:not([disabled]) {
+      background: var(--control-transparent-bgColor-active);
+      border-color: var(--button-default-borderColor-active);
+    }
+
+    &:where(.selected) {
+      font-weight: var(--base-text-weight-semibold);
+      color: var(--fgColor-default);
+    }
+  }
+
+  .count {
+    display: inline-block;
+    min-width: 32px;
+    padding: 0 var(--base-size-6);
+    margin-left: var(--base-size-8);
+    font-size: var(--text-body-size-small);
+    /* stylelint-disable-next-line primer/typography, declaration-property-value-no-unknown */
+    font-weight: semibold;
+    /* stylelint-disable-next-line primer/typography */
+    line-height: 18px;
+    text-align: center;
+    background: var(--bgColor-neutral-muted);
+
+    @media screen and (max-width: 544px) {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: max(36px, 12vw)
+    }
+
+    &:where(.loading) {
+      color: transparent;
+    }
+  }
+
+  .counterLabelSkeleton {
+    margin-left: var(--base-size-8);
+  }
+
+  .title {
+    display: block;
+  }
+}

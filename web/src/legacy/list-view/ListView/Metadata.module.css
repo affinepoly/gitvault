@@ -1,0 +1,32 @@
+/* Legacy source: packages/list-view/src/ListView/Metadata.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+@layer recipes {
+  .container {
+    display: flex;
+    height: 48px;
+    padding: var(--base-size-8);
+    background-color: var(--bgColor-muted);
+    border-bottom: var(--borderWidth-thin) solid;
+    border-bottom-color: var(--borderColor-muted);
+    border-top-left-radius: inherit;
+    border-top-right-radius: inherit;
+    justify-content: flex-start;
+    align-items: center;
+  }
+
+  .heading {
+    display: flex;
+    padding-right: var(--base-size-8);
+    padding-left: var(--base-size-8);
+    overflow: hidden;
+    font-size: var(--text-body-size-medium);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

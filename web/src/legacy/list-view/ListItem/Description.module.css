@@ -1,0 +1,28 @@
+/* Legacy source: packages/list-view/src/ListItem/Description.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+@layer recipes {
+  .container {
+    display: flex;
+    width: 100%;
+    font-size: var(--text-body-size-small);
+    /* stylelint-disable-next-line primer/typography */
+    font-weight: normal;
+    color: var(--fgColor-muted);
+    flex-wrap: wrap;
+    gap: var(--base-size-4);
+    align-items: center;
+
+    &:where(.compact) {
+      display: inline;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+}

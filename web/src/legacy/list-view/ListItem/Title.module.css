@@ -1,0 +1,96 @@
+/* Legacy source: packages/list-view/src/ListItem/Title.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+@layer recipes {
+  .anchor {
+    overflow: hidden;
+    color: var(--fgColor-default);
+    text-overflow: ellipsis;
+
+    &:hover {
+      cursor: pointer;
+    }
+
+    &:not(.markdown):hover {
+      color: var(--fgColor-accent);
+      text-decoration: underline;
+    }
+
+    /* stylelint-disable-next-line selector-max-type */
+    &:where(.markdown) > a:hover {
+      color: var(--fgColor-accent);
+      text-decoration: underline;
+    }
+  }
+
+  .heading {
+    display: inline;
+    max-width: none;
+    overflow: hidden;
+    font-size: var(--text-body-size-large);
+    /* stylelint-disable-next-line primer/typography */
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: normal;
+    flex-shrink: 1;
+    justify-content: space-between;
+
+    &:where(.compact) {
+      font-size: var(--text-body-size-medium);
+      /* stylelint-disable-next-line primer/typography */
+      font-weight: normal;
+      white-space: wrap;
+      flex: 1 0 auto;
+
+      @media screen and (min-width: 544px) {
+        white-space: nowrap;
+      }
+    }
+  }
+
+  .container {
+    display: block;
+    padding-top: var(--base-size-8);
+    grid-area: primary;
+    flex-grow: 2;
+
+    &:where(.compact) {
+      display: inline;
+      padding-bottom: var(--base-size-8);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* If there is no MainContent sibling, center align the title vertically */
+    &:where(.centerAligned) {
+      padding-top: 0;
+      padding-bottom: 0;
+      align-self: center;
+    }
+  }
+
+  .trailingBadgesSpacer {
+    padding-right: var(--base-size-4);
+  }
+
+  .trailingBadgesContainer {
+    position: relative;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: top;
+    /* stylelint-disable-next-line primer/spacing */
+    top: 1px;
+  }
+
+  .inline {
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+}

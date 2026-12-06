@@ -1,0 +1,63 @@
+/* Legacy source: packages/list-view/src/ListItem/MainContent.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+@layer recipes {
+  .container {
+    display: flex;
+    padding-right: var(--base-size-8);
+    overflow: hidden;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--stack-gap-normal);
+    flex-grow: 1;
+    grid-area: main-content;
+  }
+
+  .inner {
+    display: flex;
+    min-width: 40%;
+    height: 100%;
+    /* stylelint-disable-next-line primer/spacing */
+    padding-bottom: 10px;
+    overflow: hidden;
+    flex-direction: column;
+    flex-grow: 1;
+    flex-shrink: 1;
+    gap: 0;
+    align-items: flex-start;
+
+    /* If there is no content inside of the <MainContent>, we want to adjust the padding */
+    &:empty {
+      padding-bottom: var(--base-size-4);
+    }
+
+    &:where(.compact) {
+      /* stylelint-disable-next-line primer/spacing */
+      padding-bottom: unset;
+      flex-direction: column;
+      gap: 0;
+      justify-content: center;
+      align-items: flex-start;
+
+      @media screen and (min-width: 544px) {
+        flex-direction: row;
+        gap: 0;
+        justify-content: flex-start;
+        align-items: center;
+      }
+
+      @media screen and (min-width: 768px) {
+        gap: var(--base-size-4);
+      }
+    }
+
+    &:where(.centerAligned) {
+      padding-bottom: 0;
+    }
+  }
+}

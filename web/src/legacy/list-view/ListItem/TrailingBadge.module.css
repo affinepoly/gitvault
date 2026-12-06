@@ -1,0 +1,27 @@
+/* Legacy source: packages/list-view/src/ListItem/TrailingBadge.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+@layer recipes {
+  .container {
+    display: inline-block;
+    max-width: 100%;
+    margin-right: var(--base-size-4);
+  }
+
+  .label {
+    display: inline flex;
+    overflow: hidden;
+  }
+
+  .title {
+    overflow: hidden;
+    /* stylelint-disable-next-line primer/typography */
+    line-height: normal;
+    text-overflow: ellipsis;
+  }
+}

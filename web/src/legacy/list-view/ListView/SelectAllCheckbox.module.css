@@ -1,0 +1,42 @@
+/* Legacy source: packages/list-view/src/ListView/SelectAllCheckbox.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+@layer recipes {
+  .container {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .formControlContainer {
+    display: flex;
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    min-height: 32px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .count {
+    display: flex;
+    gap: var(--base-size-8);
+    min-width: min-content;
+    margin-right: var(--base-size-8);
+    margin-bottom: 0;
+    margin-left: var(--base-size-8);
+    overflow: hidden;
+    /* stylelint-disable-next-line primer/typography */
+    font-weight: bold;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    align-items: center;
+    flex: 1;
+  }
+}

@@ -1,0 +1,22 @@
+/* Legacy source: packages/list-view/src/ListItem/UnreadIndicator.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+@layer recipes {
+  .container {
+    width: 12px;
+    height: 12px;
+    margin-left: var(--base-size-4);
+    /* stylelint-disable-next-line primer/colors */
+    background-color: var(--fgColor-accent);
+    border: var(--borderWidth-thick) solid;
+    /* stylelint-disable-next-line primer/colors */
+    border-color: var(--bgColor-default);
+    border-radius: var(--borderRadius-full);
+    transform: translate(-2px, 2px);
+  }
+}

@@ -1,0 +1,120 @@
+/* Legacy source: packages/skeleton/LoadingSkeleton.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+@keyframes wave {
+  0% {
+    transform: translateX(-100%);
+  }
+
+  50% {
+    /* +0.5s of delay between each loop */
+    transform: translateX(100%);
+  }
+
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes pulse {
+  0% {
+    opacity: 0.3;
+  }
+
+  10% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0.3;
+  }
+}
+
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  /* stylelint-disable-next-line color-named -- mask-image requires color keywords */
+  mask-image: radial-gradient(white, black);
+  background-color: var(--bgColor-neutral-muted, var(--color-neutral-subtle));
+  display: block;
+  height: 1.2em;
+}
+
+.skeleton::after {
+  background: linear-gradient(90deg, transparent, var(--bgColor-neutral-muted, var(--color-neutral-subtle)), transparent);
+  content: '';
+  position: absolute;
+  transform: translateX(-100%); /* Avoid flash during server-side hydration */
+  inset: 0;
+  animation: wave 1.5s infinite linear;
+}
+
+/* Animation styles */
+.pulse {
+  animation: pulse 2s infinite linear;
+}
+
+.pulse::after {
+  animation: none;
+}
+
+/* Variant styles */
+.rounded {
+  border-radius: var(--borderRadius-small, var(--borderRadius-small));
+}
+
+.pill {
+  /* stylelint-disable-next-line primer/borders -- pill requires large radius for full rounding */
+  border-radius: 100px;
+}
+
+.elliptical {
+  border-radius: 50%;
+}
+
+.rectangular {
+  border-radius: 0;
+}
+
+.text {
+  border-radius: 0;
+}
+
+/* Width sizes */
+.widthXl {
+  width: 32px;
+}
+
+.widthLg {
+  width: 24px;
+}
+
+.widthMd {
+  width: 20px;
+}
+
+.widthSm {
+  width: 16px;
+}
+
+/* Height sizes */
+.heightXl {
+  height: 32px;
+}
+
+.heightLg {
+  height: 24px;
+}
+
+.heightMd {
+  height: 20px;
+}
+
+.heightSm {
+  height: 16px;
+}
