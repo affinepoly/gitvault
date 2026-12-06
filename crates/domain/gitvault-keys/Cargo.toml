@@ -1,0 +1,18 @@
+[package]
+name = "gitvault-keys"
+description = "User keys: SSH authentication keys, SSH signing keys, GPG keys, and commit/tag signature verification."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+base64 = "0.22"
+sha2 = "0.11"
+num-bigint = "0.4"
+num-traits = "0.2"
+ring = "0.17"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
