@@ -1,0 +1,64 @@
+/* Re-written: the legacy rules of LatestCommit.module.css were stripped from the dump.
+ * Values follow the legacy look (a 2.5rem-tall bar: avatar, author, muted message, SHA · time, History). */
+.SingleLine {
+  background-color: var(--bgColor-default);
+}
+
+.Box {
+  display: flex;
+  flex-direction: row;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--base-size-8);
+  min-width: 273px;
+  min-height: 2.5rem;
+  padding: var(--base-size-8);
+}
+
+.Box_1 {
+  display: flex;
+  flex-direction: row;
+  flex: 1;
+  align-items: center;
+  gap: var(--base-size-8);
+  min-width: 0;
+  margin-left: var(--base-size-4);
+}
+
+.Author {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--base-size-8);
+}
+
+.AuthorName {
+  font-size: var(--text-body-size-medium);
+  font-weight: var(--base-text-weight-semibold);
+  color: var(--fgColor-default);
+  white-space: nowrap;
+}
+
+.Box_2 {
+  align-items: center;
+  gap: var(--base-size-4);
+  min-width: 0;
+  flex: 1;
+}
+
+.IconButton {
+  min-width: var(--control-xsmall-size, 1.5rem);
+  height: var(--base-size-20);
+}
+
+.linkButton {
+  color: var(--fgColor-default);
+}
+
+.Body {
+  margin: 0;
+  font-family: inherit;
+  font-size: var(--text-body-size-small);
+  white-space: pre-wrap;
+}

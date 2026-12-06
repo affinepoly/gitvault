@@ -1,0 +1,202 @@
+/* Re-written after the legacy overview look (OverviewContent.module.css rules were stripped from the dump). */
+.Page {
+  padding: 0 var(--base-size-16);
+}
+
+@media (min-width: 768px) {
+  .Page {
+    padding: 0 var(--base-size-24);
+  }
+}
+
+@media (min-width: 1012px) {
+  .Page {
+    padding: 0 var(--base-size-32);
+  }
+}
+
+.TitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--base-size-16);
+  padding: var(--base-size-16) 0;
+  margin-bottom: var(--base-size-16);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.Title {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  min-width: 0;
+}
+
+.Name {
+  margin: 0;
+  font-size: var(--text-title-size-medium);
+  font-weight: var(--base-text-weight-semibold);
+  line-height: var(--text-title-lineHeight-medium, 1.6);
+  overflow-wrap: anywhere;
+}
+
+.Visibility {
+  margin-left: var(--base-size-4);
+}
+
+.Actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--base-size-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.Layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--base-size-24);
+}
+
+@media (min-width: 1012px) {
+  .Layout {
+    grid-template-columns: minmax(0, 1fr) 296px;
+  }
+}
+
+.Main {
+  min-width: 0;
+}
+
+.Controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--base-size-8);
+  margin-bottom: var(--base-size-16);
+}
+
+.ControlsLeft,
+.ControlsRight {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  min-width: 0;
+}
+
+.Counts {
+  display: flex;
+  align-items: center;
+}
+
+.CountButton {
+  color: var(--fgColor-muted);
+  padding-inline: var(--base-size-8);
+}
+
+.CountButton [data-component='leadingVisual'] {
+  color: var(--fgColor-muted);
+}
+
+.GoToFile {
+  width: 240px;
+}
+
+.GoToFileButton {
+  display: none;
+}
+
+.More {
+  display: none;
+}
+
+.Kbd {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  font-size: var(--text-body-size-small);
+  line-height: 1;
+  color: var(--fgColor-muted);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-small);
+}
+
+@media (max-width: 1279.98px) {
+  .GoToFile {
+    display: none;
+  }
+
+  .GoToFileButton {
+    display: inline-flex;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .Counts,
+  .GoToFileButton {
+    display: none;
+  }
+
+  .More {
+    display: block;
+  }
+}
+
+.Sidebar {
+  min-width: 0;
+}
+
+.SidebarSection {
+  padding: var(--base-size-16) 0;
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.SidebarSection:first-child {
+  padding-top: 0;
+}
+
+.SidebarSection:last-child {
+  border-bottom: 0;
+}
+
+.SidebarHeading {
+  display: flex;
+  align-items: center;
+  margin: 0 0 var(--base-size-16);
+  font-size: var(--text-body-size-large);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.Description {
+  margin: 0 0 var(--base-size-16);
+  font-size: var(--text-body-size-large);
+  line-height: 1.5;
+}
+
+.Facts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-body-size-medium);
+}
+
+.Facts li {
+  margin-top: var(--base-size-8);
+}
+
+.Facts svg {
+  color: var(--fgColor-muted);
+  vertical-align: text-bottom;
+}
+
+.ReleaseEntry {
+  display: flex;
+  align-items: flex-start;
+}
+
+.ReleaseEntry:hover {
+  text-decoration: none;
+}

@@ -1,4 +1,5 @@
 import { useEffect, useState, type DependencyList, type ReactNode } from 'react';
+import { Spinner } from '@primer/react';
 import { ApiError, type Commit } from '../api';
 import { Icon } from './Icon';
 
@@ -6,7 +7,7 @@ import { Icon } from './Icon';
 export function ErrorBox({ error }: { error: unknown }) {
   const err = error instanceof ApiError ? error : null;
   return (
-    <div className="error" role="alert">
+    <div className="flash-error-box" role="alert">
       <strong>{err?.status ? `Error ${err.status}: ` : 'Error: '}</strong>
       {error instanceof Error ? error.message : String(error)}
       {err?.documentationUrl ? (
@@ -41,7 +42,13 @@ export function useAsync<T>(load: () => Promise<T>, deps: DependencyList): Async
 
 /** Render loading / error / data for an AsyncState. */
 export function Async<T>({ state, label = 'Loading…', children }: { state: AsyncState<T>; label?: string; children: (data: T) => ReactNode }) {
-  if (state.status === 'loading') return <p aria-busy="true">{label}</p>;
+  if (state.status === 'loading')
+    return (
+      <div className="d-flex flex-items-center flex-justify-center gap-2 py-6 fgColor-muted" aria-busy="true">
+        <Spinner size="small" srText={null} />
+        <span>{label}</span>
+      </div>
+    );
   if (state.status === 'error') return <ErrorBox error={state.error} />;
   return <>{children(state.data)}</>;
 }

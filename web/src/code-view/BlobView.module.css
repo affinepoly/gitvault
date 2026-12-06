@@ -1,0 +1,87 @@
+/* Re-written after the legacy blob view look (BlobViewContent.module.css rules stripped from the dump). */
+.Box {
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.Header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--base-size-8);
+  min-height: 48px;
+  padding: var(--base-size-8);
+  background-color: var(--bgColor-muted);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-top-left-radius: var(--borderRadius-medium);
+  border-top-right-radius: var(--borderRadius-medium);
+}
+
+.HeaderLeft,
+.HeaderRight {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  min-width: 0;
+}
+
+.Meta {
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+  white-space: nowrap;
+}
+
+.Code {
+  overflow: auto;
+  padding: var(--base-size-8) 0;
+}
+
+.Lines {
+  border-collapse: collapse;
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-codeBlock-size, 12px);
+  line-height: 20px;
+  tab-size: 8;
+}
+
+.Num {
+  position: sticky;
+  left: 0;
+  width: 1%;
+  min-width: 50px;
+  padding: 0 var(--base-size-16) 0 var(--base-size-16);
+  color: var(--fgColor-muted);
+  text-align: right;
+  white-space: nowrap;
+  vertical-align: top;
+  background-color: var(--bgColor-default);
+  user-select: none;
+}
+
+.Num::before {
+  content: attr(data-line-number);
+}
+
+.Line {
+  padding: 0 var(--base-size-16) 0 var(--base-size-8);
+  color: var(--fgColor-default);
+  white-space: pre;
+}
+
+tr:target .Line,
+tr:target .Num {
+  background-color: var(--bgColor-attention-muted);
+}
+
+.Preview {
+  padding: var(--base-size-32);
+}
+
+.Binary {
+  padding: var(--base-size-32);
+  text-align: center;
+  color: var(--fgColor-muted);
+}

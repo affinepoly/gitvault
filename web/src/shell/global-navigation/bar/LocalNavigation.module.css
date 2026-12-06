@@ -1,0 +1,34 @@
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.LocalNavigation {
+  /* The only nested `<ul>` inside `UnderlineNav` is the More menu's ActionList,
+     so `ul ul` matches the same element as the original `li:has(button) ul`
+     without paying for a `:has()` invalidation on every UnderlineNav `<li>`. */
+  /* stylelint-disable-next-line selector-max-type */
+  ul ul {
+    z-index: 100 !important;
+  }
+}
+
+.PopoverTab {
+  position: relative;
+  anchor-scope: --globalnav-popover-anchor;
+  cursor: default;
+
+  .PopoverLink {
+    color: inherit;
+    text-decoration: none;
+    anchor-name: --globalnav-popover-anchor;
+  }
+
+  /* Prevent hover styling from bubbling up through the popover */
+  /* stylelint-disable-next-line selector-pseudo-class-disallowed-list */
+  &:has([popover]:hover) {
+    background: unset;
+  }
+}

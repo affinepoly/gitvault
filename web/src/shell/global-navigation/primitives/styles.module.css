@@ -1,0 +1,61 @@
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.appHeader {
+  color: var(--fgColor-default);
+  background: var(--bgColor-inset);
+  /* stylelint-disable-next-line primer/box-shadow */
+  box-shadow: inset 0 calc(var(--borderWidth-thin, 1px) * -1) var(--borderColor-default);
+}
+
+.left {
+  padding-right: var(--base-size-8);
+}
+
+.right {
+  padding-left: var(--base-size-8);
+}
+
+.withLocalNavigation {
+  padding-bottom: var(--base-size-4);
+}
+
+.appHeaderButton {
+  border: solid var(--borderWidth-thin) var(--control-borderColor-rest);
+}
+
+.itemDivider {
+  width: var(--borderWidth-thin);
+  /* stylelint-disable-next-line primer/colors */
+  background: var(--control-borderColor-rest);
+  height: var(--base-size-20);
+  margin-inline: var(--base-size-4);
+}
+
+.center {
+  flex: 1;
+  padding-inline: 0;
+  min-width: 0;
+}
+
+.hideTopNav {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  .center {
+    justify-content: flex-end;
+  }
+}
+
+/* Matches Primer's `hide-sm` boundary ($width-sm - 1px = 543px) so the padding
+   is only dropped when the create button is actually hidden. */
+@media screen and (max-width: 543px) {
+  .rightWithResponsiveCreateButton {
+    padding-inline-start: 0;
+  }
+}

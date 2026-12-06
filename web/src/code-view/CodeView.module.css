@@ -1,0 +1,63 @@
+/* Split layout after legacy CodeViewFileTreeLayout (rules stripped from the dump; re-written). */
+.Layout {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  min-height: calc(100vh - 120px);
+}
+
+.Pane {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  max-height: 100vh;
+  overflow: auto;
+  padding: var(--base-size-16);
+  border-right: var(--borderWidth-thin) solid var(--borderColor-default);
+}
+
+.PaneHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--base-size-8);
+}
+
+.PaneTitle {
+  margin: 0;
+  font-size: var(--text-body-size-large);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.PaneRef {
+  margin-bottom: var(--base-size-16);
+}
+
+.RefButton {
+  width: 100%;
+}
+
+.Content {
+  min-width: 0;
+  padding: var(--base-size-16) var(--base-size-24);
+}
+
+.Header {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-medium-size);
+  margin-bottom: var(--base-size-16);
+}
+
+@media (max-width: 767.98px) {
+  .Layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .Pane {
+    display: none;
+  }
+
+  .Content {
+    padding: var(--base-size-16);
+  }
+}

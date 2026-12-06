@@ -1,12 +1,17 @@
-import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Client, type RateLimit } from '../api';
+import { ApiError, Client, type RateLimit, type User } from '../api';
 import { session } from '../session';
 
 interface ApiState {
   api: Client;
   rateLimit: RateLimit | null;
   token: string | null;
+  /**
+   * The signed-in user from `GET /user`. `null` while signed out, while loading, or when the
+   * backend does not serve `/user` yet (404); the frame then shows a neutral identity.
+   */
+  user: User | null;
   signIn: (token: string) => void;
   signOut: () => void;
   /** Message of the last 401, shown once on the sign-in screen. */
@@ -37,11 +42,29 @@ export function ApiProvider({ children }: { children: ReactNode }) {
       }),
   );
 
+  const [user, setUser] = useState<User | null>(null);
+  useEffect(() => {
+    setUser(null);
+    if (!token) return;
+    let live = true;
+    api.user().then(
+      (u) => live && setUser(u),
+      (e: unknown) => {
+        // 404: `/user` is not mounted yet. Other errors are shown by the views that need data.
+        if (!(e instanceof ApiError)) console.warn('GET /user failed', e);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, token]);
+
   const value = useMemo<ApiState>(() => {
     return {
       api,
       rateLimit,
       token,
+      user,
       signIn(t) {
         session.set(t);
         setToken(t);
@@ -56,7 +79,7 @@ export function ApiProvider({ children }: { children: ReactNode }) {
         return m;
       },
     };
-  }, [api, rateLimit, token]);
+  }, [api, rateLimit, token, user]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

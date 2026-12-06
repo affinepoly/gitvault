@@ -2,13 +2,15 @@ import { useApi } from '../app/ApiContext';
 import { Async, day, useAsync } from '../components/common';
 import { Icon } from '../components/Icon';
 import type { Release } from '../api';
-import type { ViewProps } from './RepoPage';
+import { useCurrentRepo } from '../repos/RepoContext';
 
 /** Release list: the legacy SidebarReleases entry (tag icon, name, Latest label, date) expanded to cards. */
-export function ReleasesView({ id }: ViewProps) {
+export function ReleasesView() {
+  const { loc: id } = useCurrentRepo();
   const { api } = useApi();
   const state = useAsync(() => api.releases(id), [api, id]);
   return (
+    <div className="container-xl px-3 px-md-4 px-lg-5 py-4">
     <Async state={state}>
       {(rels) => {
         if (!rels.length) {
@@ -34,6 +36,7 @@ export function ReleasesView({ id }: ViewProps) {
         );
       }}
     </Async>
+    </div>
   );
 }
 

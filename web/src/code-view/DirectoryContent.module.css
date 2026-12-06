@@ -1,0 +1,176 @@
+/* Re-written: the legacy rules of DirectoryContent/Table/DirectoryRow.module.css and of the global
+ * `react-directory-*` classes were stripped from the dump. Values follow the legacy look. */
+
+.OverviewCommit {
+  position: relative;
+}
+
+.Table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  font-size: var(--text-body-size-medium);
+}
+
+.OverviewTable {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.Head {
+  color: var(--fgColor-muted);
+  font-size: var(--text-body-size-small);
+}
+
+.HeadRow th {
+  height: 40px;
+  padding: 0 var(--base-size-16);
+  text-align: left;
+  font-weight: var(--base-text-weight-semibold);
+  background-color: var(--bgColor-muted);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
+}
+
+.HeadRow th:first-child,
+.HeadRow th:nth-child(2) {
+  border-top-left-radius: var(--borderRadius-medium);
+}
+
+.HeadRow th:last-child {
+  border-top-right-radius: var(--borderRadius-medium);
+}
+
+/* The overview shows the latest commit bar instead of the column headings. */
+.OverviewHeaderRow {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
+.OverviewTable .Row:first-child td {
+  border-top: 0;
+}
+
+.NameSmall {
+  display: none;
+}
+
+.NameLarge {
+  width: 30%;
+}
+
+.DateHead {
+  width: 140px;
+  text-align: right !important;
+}
+
+.Row td {
+  height: 40px;
+  padding: 0 var(--base-size-16);
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+  vertical-align: middle;
+}
+
+.HeadRow + .Row td,
+tbody .Row:first-child td {
+  border-top: 0;
+}
+
+.Row:hover td {
+  background-color: var(--bgColor-muted);
+}
+
+.Row:last-child td:first-child {
+  border-bottom-left-radius: var(--borderRadius-medium);
+}
+
+.Row:last-child td:last-child {
+  border-bottom-right-radius: var(--borderRadius-medium);
+}
+
+.UpLink {
+  display: block;
+}
+
+.UpBox {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  height: 40px;
+}
+
+.UpIcon {
+  color: var(--fgColor-muted);
+}
+
+.ViewAllRow td {
+  height: 40px;
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.ViewAllCell {
+  text-align: center;
+  cursor: pointer;
+}
+
+.ViewAllCell:hover {
+  background-color: var(--bgColor-muted);
+}
+
+:global(.react-directory-row-name-cell-small-screen) {
+  display: none;
+}
+
+:global(.react-directory-filename-column) {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  min-width: 0;
+}
+
+:global(.react-directory-filename-column) :global(.icon-directory) {
+  flex: none;
+  color: var(--fgColor-accent);
+}
+
+:global(.react-directory-filename-column) svg {
+  flex: none;
+}
+
+:global(.react-directory-truncate) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:global(.react-directory-commit-message) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:global(.react-directory-commit-age) {
+  color: var(--fgColor-muted);
+  text-align: right;
+  white-space: nowrap;
+}
+
+@media (max-width: 543.98px) {
+  .NameLarge,
+  .HeadRow th:nth-child(3),
+  :global(.react-directory-row-name-cell-large-screen),
+  :global(.react-directory-row-commit-cell) {
+    display: none;
+  }
+
+  .NameSmall,
+  :global(.react-directory-row-name-cell-small-screen) {
+    display: table-cell;
+  }
+}

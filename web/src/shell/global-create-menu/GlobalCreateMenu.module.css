@@ -1,0 +1,23 @@
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.actionMenuButton {
+  border: solid var(--borderWidth-thin) var(--control-borderColor-rest);
+  /* stylelint-disable-next-line primer/spacing */
+  padding: var(--control-medium-paddingInline-condensed);
+  gap: var(--base-size-4, 0.125rem);
+}
+
+@media screen and (max-width: 544px) {
+  .actionMenuButton:not(.responsiveCreateMenu) [data-component='trailingAction'] {
+    display: none;
+  }
+}
+
+.hideTrailingAction [data-component='trailingAction'] {
+  display: none;
+}

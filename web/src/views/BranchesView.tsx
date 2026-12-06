@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApi } from '../app/ApiContext';
-import { repoPath } from '../app/paths';
+import { comparePath, treePath, type RepoLoc } from '../app/paths';
+import { useCurrentRepo } from '../repos/RepoContext';
 import { Async, Sha, plural, useAsync } from '../components/common';
 import { Icon } from '../components/Icon';
 import AheadBehindCount, { AheadBehindCountWidth } from '../legacy/repos-branches/AheadBehindCount';
 import layout from '../legacy/repos-branches/Layout.module.css';
 import table from '../legacy/repos-branches/BranchesTable.module.css';
 import type { ShortBranch } from '../api';
-import type { ViewProps } from './RepoPage';
 
 /** Ahead/behind needs one compare request per branch, so only the first few are measured. */
 const AHEAD_BEHIND_LIMIT = 20;
@@ -16,17 +16,20 @@ const AHEAD_BEHIND_LIMIT = 20;
 type Counts = Record<string, { ahead: number; behind: number } | 'error'>;
 
 /** Branch list after the legacy repos-branches Overview + BranchesTable (table layout, labels, compare button, ahead/behind bars). */
-export function BranchesView({ id, repo }: ViewProps) {
+export function BranchesView() {
+  const { loc: id, repo } = useCurrentRepo();
   const { api } = useApi();
   const state = useAsync(() => api.branches(id), [api, id]);
   return (
+    <div className="container-xl px-3 px-md-4 px-lg-5 py-4">
     <Async state={state}>
       {(branches) => <BranchesTable id={id} defaultBranch={repo.default_branch} branches={branches} />}
     </Async>
+    </div>
   );
 }
 
-function BranchesTable({ id, defaultBranch, branches }: { id: string; defaultBranch: string; branches: ShortBranch[] }) {
+function BranchesTable({ id, defaultBranch, branches }: { id: RepoLoc; defaultBranch: string; branches: ShortBranch[] }) {
   const { api } = useApi();
   const sorted = [...branches].sort((a, b) => (a.name === defaultBranch ? -1 : b.name === defaultBranch ? 1 : a.name.localeCompare(b.name)));
   const [counts, setCounts] = useState<Counts>({});
@@ -70,7 +73,7 @@ function BranchesTable({ id, defaultBranch, branches }: { id: string; defaultBra
                 <tr key={b.name}>
                   <td>
                     <span className="branch-name">
-                      <Link to={repoPath(id, 'code', { ref: b.name })}>{b.name}</Link>
+                      <Link to={treePath(id, b.name)}>{b.name}</Link>
                       {b.name === defaultBranch ? <span className="Label Label--accent">Default</span> : null}
                       {b.protected ? (
                         <span className="Label" title="Protected branch">
@@ -95,7 +98,7 @@ function BranchesTable({ id, defaultBranch, branches }: { id: string; defaultBra
                   </td>
                   <td className="actions">
                     {b.name !== defaultBranch ? (
-                      <Link className="btn" to={repoPath(id, 'compare', { base: defaultBranch, head: b.name })}>
+                      <Link className="btn" to={comparePath(id, defaultBranch, b.name)}>
                         <Icon name="git-compare" />
                         Compare
                       </Link>

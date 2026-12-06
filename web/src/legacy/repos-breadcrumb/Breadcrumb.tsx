@@ -17,8 +17,8 @@ const separatorCharacter = '/';
 type BreadcrumbSize = 'lg' | 'md';
 
 interface BreadcrumbRepo {
-  id: string;
-  name: string;
+  owner: string;
+  repo: string;
 }
 
 interface BreadcrumbProps {
@@ -65,8 +65,8 @@ export function Breadcrumb({ id = 'breadcrumb', fileNameId, path, repo, commitis
 
 function RepoLink({ repo, commitish }: { repo: BreadcrumbRepo; commitish: string }) {
   return (
-    <Link className={styles.repoLink} to={repositoryTreePath({ repoId: repo.id, commitish })} data-testid="breadcrumbs-repo-link">
-      {repo.name}
+    <Link className={styles.repoLink} to={repositoryTreePath({ repo, commitish })} data-testid="breadcrumbs-repo-link">
+      {repo.repo}
     </Link>
   );
 }
@@ -80,7 +80,7 @@ interface DirectoryLinkProps {
 
 function DirectoryLink({ directoryName, path, repo, commitish }: DirectoryLinkProps) {
   return (
-    <Link to={repositoryTreePath({ repoId: repo.id, commitish, path })} className={styles.directoryLink}>
+    <Link to={repositoryTreePath({ repo, commitish, path })} className={styles.directoryLink}>
       {directoryName}
     </Link>
   );

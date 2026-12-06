@@ -9,24 +9,23 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApi } from '../../app/ApiContext';
-import { repositoryTreePath } from '../../app/paths';
+import { repositoryTreePath, type RepoLoc } from '../../app/paths';
 import { Icon } from '../../components/Icon';
 import type { TreeEntry } from '../../api';
 import styles from './ReposFileTreePane.module.css';
 
 interface PaneProps {
-  repoId: string;
+  loc: RepoLoc;
   commitish: string;
   rootSha: string;
   /** Path currently shown in the main view ('' for the root). */
   currentPath: string;
 }
 
-export function ReposFileTreePane({ repoId, commitish, rootSha, currentPath }: PaneProps) {
+export function ReposFileTreePane({ loc, commitish, rootSha, currentPath }: PaneProps) {
   return (
     <nav className={styles.Pane} aria-label="File tree">
-      <h2 className={styles.Title}>Files</h2>
-      <TreeLevel repoId={repoId} commitish={commitish} sha={rootSha} prefix="" currentPath={currentPath} />
+      <TreeLevel loc={loc} commitish={commitish} sha={rootSha} prefix="" currentPath={currentPath} />
     </nav>
   );
 }
@@ -34,33 +33,33 @@ export function ReposFileTreePane({ repoId, commitish, rootSha, currentPath }: P
 const sortEntries = (entries: TreeEntry[]) =>
   [...entries].sort((a, b) => (a.type === b.type ? a.path.localeCompare(b.path) : a.type === 'tree' ? -1 : 1));
 
-function TreeLevel({ repoId, commitish, sha, prefix, currentPath }: { repoId: string; commitish: string; sha: string; prefix: string; currentPath: string }) {
+function TreeLevel({ loc, commitish, sha, prefix, currentPath }: { loc: RepoLoc; commitish: string; sha: string; prefix: string; currentPath: string }) {
   const { api } = useApi();
   const [entries, setEntries] = useState<TreeEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    api.tree(repoId, sha).then(
+    api.tree(loc, sha).then(
       (t) => live && setEntries(sortEntries(t.tree)),
       (e: unknown) => live && setError(e instanceof Error ? e.message : String(e)),
     );
     return () => {
       live = false;
     };
-  }, [api, repoId, sha]);
+  }, [api, loc, sha]);
 
   if (error) return <p className={styles.Error}>{error}</p>;
   if (!entries) return <p className={styles.Loading} aria-busy="true">Loading…</p>;
   return (
     <ul className={styles.List} role="list">
       {entries.map((e) => (
-        <TreeNode key={e.path} entry={e} repoId={repoId} commitish={commitish} prefix={prefix} currentPath={currentPath} />
+        <TreeNode key={e.path} entry={e} loc={loc} commitish={commitish} prefix={prefix} currentPath={currentPath} />
       ))}
     </ul>
   );
 }
 
-function TreeNode({ entry, repoId, commitish, prefix, currentPath }: { entry: TreeEntry; repoId: string; commitish: string; prefix: string; currentPath: string }) {
+function TreeNode({ entry, loc, commitish, prefix, currentPath }: { entry: TreeEntry; loc: RepoLoc; commitish: string; prefix: string; currentPath: string }) {
   const path = prefix ? `${prefix}/${entry.path}` : entry.path;
   const onPath = currentPath === path || currentPath.startsWith(`${path}/`);
   const [open, setOpen] = useState(onPath);
@@ -79,7 +78,7 @@ function TreeNode({ entry, repoId, commitish, prefix, currentPath }: { entry: Tr
     );
   }
   const link = (
-    <Link to={repositoryTreePath({ repoId, commitish, path })} className={styles.Link} aria-current={current ? 'page' : undefined}>
+    <Link to={repositoryTreePath({ repo: loc, commitish, path, action: entry.type === 'tree' ? 'tree' : 'blob' })} className={styles.Link} aria-current={current ? 'page' : undefined}>
       {entry.path}
     </Link>
   );
@@ -105,7 +104,7 @@ function TreeNode({ entry, repoId, commitish, prefix, currentPath }: { entry: Tr
         <Icon name="file-directory" />
         {link}
       </span>
-      {open ? <TreeLevel repoId={repoId} commitish={commitish} sha={entry.sha} prefix={path} currentPath={currentPath} /> : null}
+      {open ? <TreeLevel loc={loc} commitish={commitish} sha={entry.sha} prefix={path} currentPath={currentPath} /> : null}
     </li>
   );
 }

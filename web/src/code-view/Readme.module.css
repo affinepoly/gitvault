@@ -1,0 +1,77 @@
+.Box {
+  margin-top: var(--base-size-16);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.Header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: var(--base-size-8);
+  background-color: var(--bgColor-default);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-top-left-radius: var(--borderRadius-medium);
+  border-top-right-radius: var(--borderRadius-medium);
+}
+
+.Tabs {
+  display: flex;
+  align-self: stretch;
+  padding-left: var(--base-size-8);
+}
+
+/* Legacy UnderlineNav item look (single tab). */
+.Tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  padding: 0 var(--base-size-8);
+  min-height: 48px;
+  font-size: var(--text-body-size-medium);
+  font-weight: var(--base-text-weight-semibold);
+  color: var(--fgColor-default);
+}
+
+.Tab svg {
+  color: var(--fgColor-muted);
+}
+
+.Tab:hover {
+  text-decoration: none;
+}
+
+.Tab[aria-current='page']::after {
+  position: absolute;
+  right: 50%;
+  bottom: -1px;
+  width: 100%;
+  height: 2px;
+  content: '';
+  background: var(--underlineNav-borderColor-active, var(--fgColor-severe));
+  border-radius: var(--borderRadius-medium);
+  transform: translate(50%, -50%);
+}
+
+.Actions {
+  display: flex;
+  gap: var(--base-size-4);
+}
+
+.Body {
+  padding: var(--base-size-32);
+}
+
+@media (max-width: 543.98px) {
+  .Body {
+    padding: var(--base-size-16);
+  }
+}
+
+.Plain {
+  white-space: pre-wrap;
+}

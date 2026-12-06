@@ -1,0 +1,96 @@
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.searchButtonGroup {
+  display: flex;
+}
+
+.smallSearchButton {
+  display: none;
+}
+
+.searchButton {
+  &:hover {
+    background-color: var(--bgColor-transparent);
+  }
+}
+
+.searchPage.searchButtonGroup {
+  width: 100%;
+  min-width: 0;
+
+  /* `<ButtonGroup>` wraps each child in a div; apply to first child only. */
+  /* stylelint-disable-next-line selector-max-type */
+  > div:first-child {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .searchButton {
+    width: 100%;
+  }
+
+  .searchButton [data-component='buttonContent'] {
+    justify-content: flex-start;
+  }
+}
+
+.kbd {
+  display: inline-grid;
+  width: var(--base-size-16, 16px);
+  height: var(--base-size-16, 16px);
+  padding: 0;
+  font-size: var(--text-caption-size, 12px);
+  /* stylelint-disable-next-line primer/typography */
+  line-height: 1;
+  color: inherit;
+  vertical-align: text-bottom;
+  background: var(--bgColor-transparent);
+  /* stylelint-disable-next-line primer/colors */
+  border: var(--borderWidth-thin) solid var(--fgColor-muted);
+  border-radius: var(--borderRadius-small);
+  box-shadow: none;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 1024px) {
+  .searchButtonGroup {
+    display: none;
+  }
+
+  .smallSearchButton {
+    display: flex;
+  }
+
+  :global(.search-suggestions) {
+    top: 0;
+    left: 0;
+    width: 100vw !important;
+    position: fixed !important;
+  }
+}
+
+.placeholder {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  line-height: var(--text-body-lineHeight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  padding-right: var(--base-size-32);
+}
+
+.text {
+  font-weight: var(--text-caption-weight);
+}
+
+.value {
+  color: var(--fgColor-muted);
+}

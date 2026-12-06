@@ -1,26 +1,29 @@
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useApi } from '../app/ApiContext';
-import { repoPath } from '../app/paths';
+import { comparePath, parseCompareSpec } from '../app/paths';
+import { useCurrentRepo } from '../repos/RepoContext';
 import { Async, CommitRow, useAsync } from '../components/common';
 import { BranchSelect } from '../components/BranchSelect';
 import { Icon } from '../components/Icon';
 import { DiffFileHeader } from '../legacy/diff-file-header/DiffFileHeader';
 import type { Comparison, ShortBranch } from '../api';
-import type { ViewProps } from './RepoPage';
 
 const diffClass = (line: string) => (line.startsWith('@@') ? 'hunk' : line.startsWith('+') ? 'a' : line.startsWith('-') ? 'd' : undefined);
 
-export function CompareView({ id, repo, params }: ViewProps) {
+export function CompareView() {
+  const { loc: id, repo } = useCurrentRepo();
   const { api } = useApi();
   const navigate = useNavigate();
-  const base = params.get('base') || repo.default_branch;
-  const head = params.get('head') || '';
+  const spec = parseCompareSpec(useParams()['*']);
+  const base = spec.base || repo.default_branch;
+  const head = spec.head || '';
   const state = useAsync<{ branches: ShortBranch[]; cmp: Comparison | null }>(async () => {
     const branches = await api.branches(id);
     return { branches, cmp: head ? await api.compare(id, base, head) : null };
   }, [api, id, base, head]);
 
   return (
+    <div className="container-xl px-3 px-md-4 px-lg-5 py-4">
     <Async state={state}>
       {({ branches, cmp }) => (
         <>
@@ -32,7 +35,7 @@ export function CompareView({ id, repo, params }: ViewProps) {
             onSubmit={(ev) => {
               ev.preventDefault();
               const f = new FormData(ev.currentTarget);
-              void navigate(repoPath(id, 'compare', { base: String(f.get('base')), head: String(f.get('head')) }));
+              void navigate(comparePath(id, String(f.get('base')), String(f.get('head'))));
             }}
           >
             <label htmlFor="cmp-base" className="muted">base:</label>
@@ -46,6 +49,7 @@ export function CompareView({ id, repo, params }: ViewProps) {
         </>
       )}
     </Async>
+    </div>
   );
 }
 

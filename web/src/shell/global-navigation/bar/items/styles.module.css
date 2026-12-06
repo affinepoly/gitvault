@@ -1,0 +1,151 @@
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.appHeaderHome {
+  color: var(--fgColor-default);
+  margin-left: var(--base-size-4);
+  border-radius: 50%;
+  outline-offset: var(--base-size-2);
+}
+
+.contextRegion {
+  height: var(--base-size-32);
+
+  /* stylelint-disable selector-max-type */
+  /* stylelint-disable-next-line selector-pseudo-class-disallowed-list */
+  li:has(> .repoPickerDropdownButton):hover,
+  /* stylelint-disable-next-line selector-pseudo-class-disallowed-list */
+  li:has(> [data-component="IconButton"][aria-expanded="true"]) {
+    border-radius: var(--borderRadius-medium);
+    background: var(--control-transparent-bgColor-hover);
+  }
+  /* stylelint-enable selector-max-type */
+}
+
+/* GitVault: `.contextRegion` prefix added so the rule outranks Primer's `[data-variant] .Item` colour. */
+.contextRegion .contextCrumb {
+  color: var(--fgColor-default);
+  min-width: 3ch;
+  /* stylelint-disable-next-line primer/typography */
+  line-height: var(--base-size-24);
+  border-radius: var(--borderRadius-medium);
+  padding-inline: var(--base-size-6);
+  padding-block: var(--base-size-4);
+  align-items: center;
+  display: inline-flex;
+  height: 100%;
+  outline-offset: 0;
+
+  &:hover {
+    background: var(--control-transparent-bgColor-hover);
+    text-decoration: none;
+  }
+
+  &:active {
+    background: var(--control-transparent-bgColor-active);
+    text-decoration: none;
+  }
+}
+
+.contextCrumb[data-component='ActionList.Item'] {
+  display: flex;
+  padding: 0;
+}
+
+.repoPickerCrumb {
+  color: var(--fgColor-default);
+  min-width: 3ch;
+  border-radius: var(--borderRadius-medium);
+  padding: var(--base-size-4);
+  align-items: center;
+  font-size: var(--text-body-size-medium);
+  font-weight: var(--base-text-weight-semibold);
+  height: 100%;
+  display: inline-block;
+  border-width: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+
+  & [data-component="text"] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* stylelint-disable-next-line selector-max-type */
+  svg {
+    height: 12px;
+  }
+}
+
+.crumbIcon {
+  margin-right: var(--base-size-4);
+  margin-bottom: var(--base-size-2);
+}
+
+.repoPickerDropdownButton {
+  vertical-align: top;
+  width: var(--base-size-20);
+  min-width: var(--base-size-20);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+
+  @media (pointer: coarse) {
+    /* WCAG guidelines specify a minimum touch target size of 24px */
+    min-width: var(--base-size-24);
+    width: var(--base-size-24);
+  }
+
+  &:hover {
+    background: var(--control-transparent-bgColor-hover);
+  }
+
+  &:active {
+    background: var(--control-transparent-bgColor-active);
+  }
+}
+
+.contextCrumbStatic {
+  cursor: default;
+
+  &:hover {
+    background: transparent;
+    text-decoration: none;
+  }
+}
+
+.contextCrumbLast {
+  display: inline-block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.trailingIcon {
+  margin-left: var(--base-size-4);
+  vertical-align: text-bottom;
+}
+
+.notificationIndicator {
+  position: relative;
+
+  &::before {
+    position: absolute;
+    top: calc(var(--base-size-4) / -2);
+    right: calc(var(--base-size-4) / -2);
+    display: block;
+    width: var(--base-size-8, 8px);
+    height: var(--base-size-8, 8px);
+    content: '';
+    /* stylelint-disable-next-line primer/colors */
+    background: var(--fgColor-accent);
+    border-radius: 50%;
+    /* stylelint-disable-next-line primer/box-shadow */
+    box-shadow: 0 0 0 calc(var(--base-size-4, 4px) / 2) var(--bgColor-inset);
+  }
+}

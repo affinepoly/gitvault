@@ -1,58 +1,49 @@
 import { useEffect, useRef } from 'react';
-import { Link, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useRoutes } from 'react-router-dom';
+import { BaseStyles } from '@primer/react';
 import { ApiProvider, useApi } from './ApiContext';
-import { ThemeToggle } from './theme';
-import { SignIn } from '../views/SignIn';
-import { Home } from '../views/Home';
-import { RepoPage } from '../views/RepoPage';
+import { AppThemeProvider } from './theme';
+import { appRoutes } from './routes';
+import { ShellProvider } from '../shell/ShellContext';
+import { GlobalNavBar } from '../shell/global-navigation/bar/GlobalNavBar';
 
+/** App frame: legacy global navigation bar, routed page, rate-limit footer. */
 export function App() {
   return (
-    <ApiProvider>
-      <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>
-        Skip to content
-      </a>
-      <header className="top">
-        <Link className="brand" to="/">GitVault</Link>
-        <TopNav />
-      </header>
-      <Main />
-      <RateLimitFooter />
-    </ApiProvider>
+    <AppThemeProvider>
+      <BaseStyles className="app-root">
+        <ApiProvider>
+          <ShellProvider>
+            <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>
+              Skip to content
+            </a>
+            <Header />
+            <Main />
+            <RateLimitFooter />
+          </ShellProvider>
+        </ApiProvider>
+      </BaseStyles>
+    </AppThemeProvider>
   );
 }
 
-function TopNav() {
-  const { token, signOut } = useApi();
-  const navigate = useNavigate();
-  return (
-    <nav id="topnav" aria-label="Session">
-      <ThemeToggle />
-      {token ? (
-        <button type="button" className="quiet" onClick={() => { signOut(); void navigate('/signin'); }}>
-          Sign out
-        </button>
-      ) : (
-        <Link to="/signin">Sign in</Link>
-      )}
-    </nav>
-  );
+function Header() {
+  const { token, user, signOut } = useApi();
+  const owner = token ? { login: user?.login, name: user?.name ?? null, avatarUrl: user?.avatar_url } : null;
+  return <GlobalNavBar owner={owner} onSignOut={signOut} />;
 }
 
 function Main() {
   const ref = useRef<HTMLElement>(null);
   const location = useLocation();
+  const element = useRoutes(appRoutes);
   // Move focus to the main region on navigation, as the old router did.
   useEffect(() => {
     ref.current?.focus({ preventScroll: true });
   }, [location.pathname]);
   return (
-    <main id="main" tabIndex={-1} ref={ref}>
-      <Routes>
-        <Route path="/signin" element={<SignIn />} />
-        <Route path="/repo/:id/:tab?" element={<RepoPage />} />
-        <Route path="*" element={<Home />} />
-      </Routes>
+    <main id="main" tabIndex={-1} ref={ref} className="app-main">
+      {element}
     </main>
   );
 }
@@ -65,8 +56,10 @@ function RateLimitFooter() {
     text = `Rate limit${r.resource ? ` (${r.resource})` : ''}: ${r.remaining ?? '?'} of ${r.limit ?? '?'} remaining, ${r.used ?? '?'} used, resets ${reset}`;
   }
   return (
-    <footer className="foot" aria-live="polite">
-      <span id="ratelimit">{text}</span>
+    <footer className="app-footer" aria-live="polite">
+      <div className="container-xl px-3 px-md-4 px-lg-5">
+        <span id="ratelimit">{text}</span>
+      </div>
     </footer>
   );
 }

@@ -1,7 +1,11 @@
+import { Button, Flash, FormControl, TextInput } from '@primer/react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApi } from '../app/ApiContext';
+import { GitVaultMark } from '../shell/GitVaultMark';
+import styles from './SignIn.module.css';
 
+/** Token sign-in, in the layout of the legacy session page (logo, heading, form box). */
 export function SignIn() {
   const { signIn, takeAuthMessage } = useApi();
   const navigate = useNavigate();
@@ -13,26 +17,33 @@ export function SignIn() {
     input.current?.focus();
   }, []);
   return (
-    <>
-      <h1>Sign in with a token</h1>
-      {msg ? <div className="error" role="alert">The server rejected the token: {msg}</div> : null}
+    <div className={styles.Page}>
+      <div className={styles.Logo}>
+        <GitVaultMark size={48} />
+      </div>
+      <h1 className={styles.Heading}>Sign in to GitVault</h1>
+      {msg ? (
+        <Flash variant="danger" className="mb-3" role="alert">
+          The server rejected the token: {msg}
+        </Flash>
+      ) : null}
       <form
-        className="stack"
+        className={styles.Box}
         onSubmit={(ev) => {
           ev.preventDefault();
           signIn(token.trim());
           void navigate('/');
         }}
       >
-        <label htmlFor="token">Personal access token</label>
-        <input id="token" ref={input} type="password" autoComplete="off" required aria-describedby="token-help" value={token} onChange={(e) => setToken(e.target.value)} />
-        <p id="token-help" className="muted">
-          Kept in this tab only (sessionStorage) and sent as an Authorization header. Closing the tab forgets it.
-        </p>
-        <div>
-          <button type="submit" className="btn-primary">Sign in</button>
-        </div>
+        <FormControl required>
+          <FormControl.Label>Personal access token</FormControl.Label>
+          <TextInput ref={input} type="password" autoComplete="off" block value={token} onChange={(e) => setToken(e.target.value)} />
+          <FormControl.Caption>Kept in this tab only (sessionStorage) and sent as an Authorization header. Closing the tab forgets it.</FormControl.Caption>
+        </FormControl>
+        <Button type="submit" variant="primary" block className="mt-3">
+          Sign in
+        </Button>
       </form>
-    </>
+    </div>
   );
 }

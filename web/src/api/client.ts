@@ -5,6 +5,7 @@
 import type {
   Blob,
   Branch,
+  Commit,
   Comparison,
   LegacyErrorBody,
   RateLimit,
@@ -13,6 +14,7 @@ import type {
   Repo,
   ShortBranch,
   Tree,
+  User,
 } from './types';
 
 /** Error carrying the HTTP status and the legacy `{message, documentation_url, status}` body. */
@@ -79,8 +81,6 @@ export interface ClientOptions {
   onUnauthorized?: (e: ApiError) => void;
 }
 
-export type Id = number | string;
-
 export class Client {
   base: string;
   getToken: () => string | null;
@@ -98,6 +98,11 @@ export class Client {
 
   /** GET a JSON resource. Throws ApiError on network, HTTP or parse failure. */
   async get<T>(path: string): Promise<T> {
+    return (await this.getWithHeaders<T>(path)).data;
+  }
+
+  /** GET a JSON resource and keep the response headers (for `Link` pagination). */
+  async getWithHeaders<T>(path: string): Promise<{ data: T; headers: Headers }> {
     const headers: Record<string, string> = { Accept: 'application/json' };
     const t = this.getToken();
     if (t) headers.Authorization = `token ${t}`;
@@ -116,35 +121,77 @@ export class Client {
       throw err;
     }
     try {
-      return JSON.parse(text) as T;
+      return { data: JSON.parse(text) as T, headers: res.headers };
     } catch {
       throw new ApiError(res.status, 'Invalid JSON in response', undefined);
     }
   }
 
-  repo(id: Id): Promise<Repo> {
-    return this.get(`/repositories/${id}`);
+  /** The signed-in user. 404 until the backend mounts `/user`. */
+  user(): Promise<User> {
+    return this.get('/user');
   }
-  branches(id: Id, page = 1): Promise<ShortBranch[]> {
-    return this.get(`/repositories/${id}/branches?per_page=100&page=${page}`);
+  /** Look a repository up by numeric id (used to redirect old `#/repo/{id}` links). */
+  repoById(id: number | string): Promise<Repo> {
+    return this.get(`/repositories/${encodeURIComponent(String(id))}`);
   }
-  branch(id: Id, name: string): Promise<Branch> {
-    return this.get(`/repositories/${id}/branches/${encPath(name)}`);
+  repo(r: RepoRef): Promise<Repo> {
+    return this.get(repoBase(r));
+  }
+  branches(r: RepoRef, page = 1): Promise<ShortBranch[]> {
+    return this.get(`${repoBase(r)}/branches?per_page=100&page=${page}`);
+  }
+  branch(r: RepoRef, name: string): Promise<Branch> {
+    return this.get(`${repoBase(r)}/branches/${encPath(name)}`);
   }
   /** @param prefix e.g. `tags` or `heads` */
-  refs(id: Id, prefix = ''): Promise<Ref[]> {
-    return this.get(`/repositories/${id}/git/matching-refs/${encPath(prefix)}`);
+  refs(r: RepoRef, prefix = ''): Promise<Ref[]> {
+    return this.get(`${repoBase(r)}/git/matching-refs/${encPath(prefix)}`);
   }
-  tree(id: Id, sha: string): Promise<Tree> {
-    return this.get(`/repositories/${id}/git/trees/${encodeURIComponent(sha)}`);
+  tree(r: RepoRef, sha: string, recursive = false): Promise<Tree> {
+    return this.get(`${repoBase(r)}/git/trees/${encodeURIComponent(sha)}${recursive ? '?recursive=1' : ''}`);
   }
-  blob(id: Id, sha: string): Promise<Blob> {
-    return this.get(`/repositories/${id}/git/blobs/${encodeURIComponent(sha)}`);
+  blob(r: RepoRef, sha: string): Promise<Blob> {
+    return this.get(`${repoBase(r)}/git/blobs/${encodeURIComponent(sha)}`);
   }
-  compare(id: Id, base: string, head: string): Promise<Comparison> {
-    return this.get(`/repositories/${id}/compare/${encPath(base)}...${encPath(head)}`);
+  /** Commits on `sha` (a ref or commit), optionally touching `path`. `total` comes from the `Link` header. */
+  async commits(r: RepoRef, opts: { sha?: string; path?: string; perPage?: number } = {}): Promise<{ commits: Commit[]; total: number | null }> {
+    const q = new URLSearchParams();
+    if (opts.sha) q.set('sha', opts.sha);
+    if (opts.path) q.set('path', opts.path);
+    q.set('per_page', String(opts.perPage ?? 1));
+    const { data, headers } = await this.getWithHeaders<Commit[]>(`${repoBase(r)}/commits?${q}`);
+    return { commits: data, total: lastPage(headers.get('Link'), data.length, opts.perPage ?? 1) };
   }
-  releases(id: Id, page = 1): Promise<Release[]> {
-    return this.get(`/repositories/${id}/releases?per_page=30&page=${page}`);
+  /** One commit by ref name or SHA. */
+  commit(r: RepoRef, ref: string): Promise<Commit> {
+    return this.get(`${repoBase(r)}/commits/${encPath(ref)}`);
   }
+  compare(r: RepoRef, base: string, head: string): Promise<Comparison> {
+    return this.get(`${repoBase(r)}/compare/${encPath(base)}...${encPath(head)}`);
+  }
+  releases(r: RepoRef, page = 1): Promise<Release[]> {
+    return this.get(`${repoBase(r)}/releases?per_page=30&page=${page}`);
+  }
+}
+
+/** Owner and name of a repository, as in the public `/repos/{owner}/{repo}` URLs. */
+export interface RepoRef {
+  owner: string;
+  repo: string;
+}
+
+export const repoBase = (r: RepoRef): string => `/repos/${encodeURIComponent(r.owner)}/${encodeURIComponent(r.repo)}`;
+
+/**
+ * Item count from a `Link` header when one item is requested per page: the `last` page number.
+ * Without a `last` link everything fit on the first page.
+ */
+export function lastPage(link: string | null, got: number, perPage: number): number | null {
+  if (perPage !== 1) return null;
+  const m = link?.match(/<([^>]*)>;\s*rel="last"/);
+  if (!m?.[1]) return got;
+  const page = new URL(m[1], 'http://x').searchParams.get('page');
+  const n = page ? Number(page) : NaN;
+  return Number.isFinite(n) ? n : null;
 }
