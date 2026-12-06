@@ -13,7 +13,7 @@ use gitvault_api::platform::pagination::{LinkCollection, Paginator};
 use gitvault_api::response::json_response;
 use gitvault_api::shared::node_id::repo_scoped_node_id;
 use gitvault_api::shared::request;
-use gitvault_authz::RepoRole;
+use gitvault_api::shared::time::xmlschema;
 use gitvault_core::auth::{Action, Principal};
 use gitvault_core::ids::RepoId;
 use gitvault_core::ports::{RepoDirectory, RepoInfo};
@@ -273,13 +273,12 @@ impl Renderer {
                     diff_url: format!("{pr_url}.diff"),
                     patch_url: format!("{pr_url}.patch"),
                     html_url: pr_url,
-                    merged_at: None,
+                    merged_at: b.merged_at(issue).map(xmlschema),
                 })
             }
             IssueKind::Issue => None,
         };
 
-        let author_role = b.repo_role(&Principal::actor(issue.author.0), repo.id);
         Ok(IssueBody {
             url: issue_path.clone(),
             repository_url: format!("{api}/repos/{path}"),
@@ -298,15 +297,12 @@ impl Renderer {
             locked: issue.locked,
             assignees: issue.assignees.iter().map(|u| b.user_json(*u)).collect(),
             milestone: issue.milestone.and_then(|m| self.milestones.get(&m)).map(|m| milestone_body(b, repo, m)),
-            comments: 0,
-            created_at: None,
-            updated_at: None,
-            closed_at: None,
+            comments: issue.comments,
+            created_at: Some(xmlschema(issue.created_at)),
+            updated_at: Some(xmlschema(issue.updated_at)),
+            closed_at: issue.closed_at.map(xmlschema),
             assignee: issue.assignees.first().map_or(Value::Null, |u| b.user_json(*u)),
-            author_association: match author_role {
-                Some(r) if r >= RepoRole::Write => "COLLABORATOR",
-                _ => "NONE",
-            },
+            author_association: b.author_association(repo, issue, &self.principal),
             // `active_lock_reason.downcase.dasherize`: "too heated" stays as is.
             active_lock_reason: issue.lock_reason.map(|r| r.as_str()),
             draft: if is_pr { Some(false) } else { None },

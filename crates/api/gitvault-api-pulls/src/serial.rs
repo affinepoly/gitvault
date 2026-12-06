@@ -11,7 +11,7 @@ use gitvault_core::ports::RepoInfo;
 use gitvault_pulls::model::PullRequest;
 use gitvault_pulls::reviews::Review;
 
-use crate::{People, Person, PersonKind, PullMeta, PullsBackend};
+use crate::{AssociationSubject, People, Person, PersonKind, PullCounts, PullMeta, PullsBackend};
 
 pub(crate) fn time(secs: u64) -> String {
     xmlschema(secs as i64)
@@ -84,11 +84,11 @@ pub(crate) fn user_by_login<B: PullsBackend>(b: &B, login: Option<&str>) -> Opti
     login.and_then(|l| b.people().by_login(l)).map(|p| user(b, &p))
 }
 
-/// `author_association`: OWNER for the repository owner, COLLABORATOR for
-/// push access, otherwise NONE. MEMBER, CONTRIBUTOR and FIRST_TIME* need
-/// organization membership and contribution history, which are not
-/// available here.
-pub(crate) fn association<B: PullsBackend>(b: &B, repo: &RepoInfo, user: u64) -> &'static str {
+/// The default `author_association`: OWNER for the repository owner,
+/// COLLABORATOR for push access, otherwise NONE. MEMBER, CONTRIBUTOR and
+/// FIRST_TIME* need organization membership and contribution history, which
+/// only a backend knows ([`PullsBackend::author_association`]).
+pub fn default_association<B: PullsBackend + ?Sized>(b: &B, repo: &RepoInfo, user: u64) -> &'static str {
     let owner = b.people().get(user).is_some_and(|p| p.login.eq_ignore_ascii_case(&repo.owner_login));
     if owner {
         "OWNER"
@@ -193,11 +193,20 @@ pub struct PullBody {
     full: Option<Full>,
 }
 
+/// The body's `updated_at`: the later of the pull request's and its
+/// issue's (pulls_dependency.rb:55-59).
+pub(crate) fn updated_at(meta: &PullMeta, counts: &PullCounts) -> u64 {
+    counts.issue_updated_at.map_or(meta.updated_at, |i| i.max(meta.updated_at))
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn pull<B: PullsBackend>(
     b: &B,
+    viewer: &Principal,
     repo: &RepoInfo,
     p: &PullRequest,
     meta: &PullMeta,
+    counts: &PullCounts,
     requested: Vec<UserBody>,
     full: Option<Full>,
 ) -> PullBody {
@@ -230,7 +239,7 @@ pub(crate) fn pull<B: PullsBackend>(
         user: user_by_id(b, p.author.0),
         body: p.body.clone(),
         created_at: time(meta.created_at),
-        updated_at: time(meta.updated_at),
+        updated_at: time(updated_at(meta, counts)),
         closed_at: meta.closed_at.map(time),
         merged_at: meta.merged_at.map(time),
         merge_commit_sha: p
@@ -261,7 +270,7 @@ pub(crate) fn pull<B: PullsBackend>(
             commits: href(&format!("{pull_url}/commits")),
             statuses: href(&status_url),
         },
-        author_association: association(b, repo, p.author.0),
+        author_association: b.author_association(repo, p.author.0, AssociationSubject::PullRequest, viewer),
         auto_merge: None,
         assignee: None,
         active_lock_reason: None,
@@ -295,6 +304,7 @@ pub struct ReviewLinks {
 
 pub(crate) fn review<B: PullsBackend>(
     b: &B,
+    viewer: &Principal,
     repo: &RepoInfo,
     p: &PullRequest,
     r: &Review,
@@ -312,7 +322,7 @@ pub(crate) fn review<B: PullsBackend>(
         state: r.state.api_name(),
         html_url: html.clone(),
         pull_request_url: pull_url.clone(),
-        author_association: association(b, repo, r.user.0),
+        author_association: b.author_association(repo, r.user.0, AssociationSubject::Review, viewer),
         _links: ReviewLinks { html: href(&html), pull_request: href(&pull_url) },
         submitted_at: submitted_at.map(time),
         commit_id: r.head_sha.as_str().to_owned(),

@@ -13,7 +13,7 @@ use gitvault_api::Backend;
 use gitvault_core::ids::RepoId;
 use gitvault_core::ports::RepoInfo;
 use gitvault_issues::Issue;
-use gitvault_timeline::association::{author_association, Associable, AssociationFacts};
+use gitvault_timeline::association::{author_association, Associable};
 use gitvault_timeline::comment::IssueComment;
 use gitvault_timeline::event::{EventPayload, EventType, IssueEvent, Reviewer};
 use gitvault_timeline::ids::{Timestamp, UserId};
@@ -350,22 +350,7 @@ pub struct CommentFacts {
 
 /// `author_association_symbol(viewer)` from what the backend knows.
 fn association<B: TimelineBackend>(b: &B, repo: &RepoInfo, c: &IssueComment, viewer: Option<UserId>) -> &'static str {
-    let settings = b.repo_settings(repo.id);
-    let author = c.user_id.and_then(|u| b.user(u));
-    let role = c.user_id.and_then(|u| b.role(u, repo.id));
-    let viewer_role = viewer.and_then(|v| b.role(v, repo.id));
-    let facts = AssociationFacts {
-        author_present: author.is_some(),
-        author_is_bot: author.as_ref().is_some_and(|u| u.kind == UserKind::Bot),
-        author_is_repo_owner: c.user_id.is_some_and(|u| u.0 == settings.owner_id),
-        author_is_repo_admin: role == Some(gitvault_authz::RepoRole::Admin),
-        author_is_repo_member: role.is_some(),
-        viewer_present: viewer.is_some(),
-        viewer_is_repo_owner: viewer.is_some_and(|v| v.0 == settings.owner_id),
-        viewer_is_repo_member: viewer_role.is_some(),
-        ..AssociationFacts::default()
-    };
-    author_association(Associable::Comment, &facts).as_str()
+    author_association(Associable::Comment, &b.association_facts(repo, c.user_id, viewer)).as_str()
 }
 
 /// `minimized`: `null`, or `{reason}` with the classifier normalised

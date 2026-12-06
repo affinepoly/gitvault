@@ -651,3 +651,44 @@ async fn sub_issues() {
     let r = call(&app, "DELETE", "/repositories/42/issues/1/sub_issue", Some("carol"), Some(json!({"sub_issue_id": child_id}))).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn timestamps_comment_count_and_sorting() {
+    use gitvault_issues::ids::{IssueNumber, IssueId};
+    use gitvault_issues::IssueStore;
+    let (app, deps) = app();
+    let repo = rid(PUB);
+    // 2026-01-01T00:00:00Z, then later.
+    deps.issues.set_now(Some(1_767_225_600));
+    let a = new_issue(&app, "carol", "a").await;
+    assert_eq!(a["created_at"], "2026-01-01T00:00:00Z");
+    assert_eq!(a["updated_at"], "2026-01-01T00:00:00Z");
+    assert_eq!(a["closed_at"], Value::Null);
+    assert_eq!(a["comments"], 0);
+    deps.issues.set_now(Some(1_767_225_700));
+    new_issue(&app, "carol", "b").await;
+
+    // Closing sets closed_at and updated_at on the rendered (stored) row.
+    deps.issues.set_now(Some(1_767_225_800));
+    let r = call(&app, "PATCH", "/repositories/42/issues/1", Some("carol"), Some(json!({"state": "closed"}))).await;
+    assert_eq!(r.body["created_at"], "2026-01-01T00:00:00Z");
+    assert_eq!(r.body["updated_at"], "2026-01-01T00:03:20Z");
+    assert_eq!(r.body["closed_at"], "2026-01-01T00:03:20Z");
+
+    // The counter is the store's.
+    let first = deps.issues.issue(repo, IssueNumber(1)).await.unwrap().unwrap().id;
+    deps.issues.set_now(Some(1_767_225_900));
+    deps.issues.update_comment_count(first, 3).await.unwrap();
+    let r = call(&app, "GET", "/repositories/42/issues/1", None, None).await;
+    assert_eq!(r.body["comments"], 3);
+    assert_eq!(r.body["updated_at"], "2026-01-01T00:05:00Z");
+    assert_ne!(first, IssueId(0));
+
+    let numbers = |r: &Res| r.body.as_array().unwrap().iter().map(|i| i["number"].as_u64().unwrap()).collect::<Vec<_>>();
+    let r = call(&app, "GET", "/repositories/42/issues?state=all&sort=updated", None, None).await;
+    assert_eq!(numbers(&r), vec![1, 2]);
+    let r = call(&app, "GET", "/repositories/42/issues?state=all&sort=comments&direction=asc", None, None).await;
+    assert_eq!(numbers(&r), vec![2, 1]);
+    let r = call(&app, "GET", "/repositories/42/issues?state=all", None, None).await;
+    assert_eq!(numbers(&r), vec![2, 1]);
+}

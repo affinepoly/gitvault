@@ -421,3 +421,96 @@ async fn the_review_policy_comes_from_the_protection_stores() {
     }
     assert_eq!(review_policy(&w.full, repo, "feature"), ReviewPolicyLookup::NotRequired);
 }
+
+/// Issue, comment and pull request bodies carry real comment counts,
+/// timestamps and author associations (`CommentAuthorAssociation`).
+#[tokio::test]
+async fn bodies_carry_counts_timestamps_and_associations() {
+    use gitvault_authz::OrgRole;
+    use gitvault_repos::model::{NetworkId, Repository, Visibility};
+    const ACME: u64 = 10;
+    let (w, hubot) = {
+        let mut hubot_token = String::new();
+        let w = world_with(|full| {
+            full.core.accounts.insert(Account::user(HUBOT, "hubot"));
+            full.core.abilities.grant_user(HUBOT, RepoId::new(REPO).unwrap(), RoleRef::Preset(RepoRole::Write));
+            hubot_token = token_for(full, 2, HUBOT, &["repo"]);
+            let acme = Account::org(ACME, "acme");
+            full.core.accounts.insert(acme.clone());
+            full.core.abilities.set_org_role(OCTO, ACME, OrgRole::Member);
+            full.core.repos.put(Repository {
+                id: RepoId::new(2).unwrap(),
+                owner_id: ACME,
+                owner_login: "acme".into(),
+                owner_kind: acme.kind,
+                name: "tools".into(),
+                description: None,
+                homepage: None,
+                visibility: Visibility::Public,
+                archived: false,
+                locked: false,
+                default_branch: "main".into(),
+                parent_id: None,
+                network_id: NetworkId(2),
+                active: true,
+                is_template: false,
+                has_issues: true,
+                has_projects: true,
+                has_wiki: true,
+                created_at: 1_600_000_000,
+                updated_at: 1_600_000_000,
+                pushed_at: None,
+            });
+        });
+        (w, hubot_token)
+    };
+    let is_time = |v: &serde_json::Value| v.as_str().is_some_and(|s| s.len() == 20 && s.ends_with('Z'));
+
+    // The owner of a user-owned repository is OWNER.
+    let r = w.send("POST", "/repos/octo/hello/issues", Some(json!({"title": "Bug"}))).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    assert_eq!(r.body["author_association"], "OWNER");
+    assert_eq!(r.body["comments"], 0);
+    assert!(is_time(&r.body["created_at"]) && is_time(&r.body["updated_at"]), "{}", r.raw);
+    assert_eq!(r.body["closed_at"], serde_json::Value::Null);
+
+    // A collaborator's comment: COLLABORATOR, with timestamps; the issue counts it.
+    let r = w.send_as("POST", "/repos/octo/hello/issues/1/comments", Some(&hubot), Some(json!({"body": "Me too"}))).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    assert_eq!(r.body["author_association"], "COLLABORATOR");
+    assert!(is_time(&r.body["created_at"]) && is_time(&r.body["updated_at"]), "{}", r.raw);
+    let r = w.send("GET", "/repos/octo/hello/issues/1", None).await;
+    assert_eq!(r.body["comments"], 1, "{}", r.raw);
+    let r = w.send("GET", "/repos/octo/hello/issues/1/comments", None).await;
+    assert_eq!(r.body[0]["author_association"], "COLLABORATOR", "{}", r.raw);
+
+    // Closing stamps closed_at.
+    let r = w.send("PATCH", "/repos/octo/hello/issues/1", Some(json!({"state": "closed"}))).await;
+    assert!(is_time(&r.body["closed_at"]), "{}", r.raw);
+
+    // A pull request by the collaborator, with an issue comment from the owner.
+    let r = w
+        .send_as("POST", "/repos/octo/hello/pulls", Some(&hubot), Some(json!({"title": "Feature", "head": "feature", "base": "main"})))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    assert_eq!(r.body["author_association"], "COLLABORATOR");
+    assert_eq!(r.body["comments"], 0);
+    let r = w.send("POST", "/repos/octo/hello/issues/2/comments", Some(json!({"body": "LGTM"}))).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    assert_eq!(r.body["author_association"], "OWNER");
+    let r = w.send("GET", "/repos/octo/hello/pulls/2", None).await;
+    assert_eq!(r.body["comments"], 1, "{}", r.raw);
+    assert_eq!(r.body["review_comments"], 0, "{}", r.raw);
+    assert!(is_time(&r.body["created_at"]) && is_time(&r.body["updated_at"]), "{}", r.raw);
+    let r = w.send("GET", "/repos/octo/hello/issues/2", None).await;
+    assert_eq!(r.body["comments"], 1, "{}", r.raw);
+    assert_eq!(r.body["author_association"], "COLLABORATOR", "{}", r.raw);
+
+    // Organization repositories: never OWNER; a member is MEMBER to other
+    // members, and (memberships being private) NONE to anonymous callers.
+    let r = w.send("POST", "/repos/acme/tools/issues", Some(json!({"title": "Org bug"}))).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    assert_eq!(r.body["author_association"], "MEMBER");
+    let r = w.send_as("GET", "/repos/acme/tools/issues/1", None, None).await;
+    assert_eq!(r.body["author_association"], "NONE", "{}", r.raw);
+}

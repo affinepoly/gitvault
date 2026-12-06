@@ -193,8 +193,10 @@ async fn pull_response<B: PullsBackend>(
 ) -> Result<Response> {
     let full = if with_full { Some(full(b, p, &mut pull).await?) } else { None };
     let meta = b.pulls().meta(pull.id).await.map_err(storage)?;
+    let counts = b.pull_counts(&pull, p);
+    let full = full.map(|f| serial::Full { comments: counts.comments, review_comments: counts.review_comments, ..f });
     let requested = requested_users(b, &pull).await?;
-    Ok(json_response(status, &serial::pull(b, repo, &pull, &meta, requested, full)))
+    Ok(json_response(status, &serial::pull(b, p, repo, &pull, &meta, &counts, requested, full)))
 }
 
 pub(crate) async fn simple_pull_response<B: PullsBackend>(
@@ -264,8 +266,10 @@ pub async fn list<B: PullsBackend>(
             pulls.retain(|pr| pr.base.ref_short() == base && repo_of(&pr.base, pr) == pr.repo);
         }
         let mut metas = HashMap::new();
+        let mut counts = HashMap::new();
         for pr in &pulls {
             metas.insert(pr.id, b.pulls().meta(pr.id).await.map_err(storage)?);
+            counts.insert(pr.id, b.pull_counts(pr, &p));
         }
         let sort = q.get("sort").map(String::as_str).filter(|s| !s.is_empty());
         let direction = match (sort, q.get("direction")) {
@@ -275,11 +279,13 @@ pub async fn list<B: PullsBackend>(
         };
         let key = |pr: &PullRequest| -> (i64, u64) {
             let m = &metas[&pr.id];
+            let c = &counts[&pr.id];
+            let updated = serial::updated_at(m, c) as i64;
             let k = match sort.unwrap_or("created") {
-                "updated" => m.updated_at as i64,
-                // Issue comments are not counted here; popularity ties fall back to id.
-                "popularity" => 0,
-                "long-running" | "longevity" => m.updated_at as i64 - m.created_at as i64,
+                "updated" => updated,
+                // `popularity` is the issue comment count.
+                "popularity" => c.comments as i64,
+                "long-running" | "longevity" => updated - m.created_at as i64,
                 _ => m.created_at as i64,
             };
             (k, pr.id.0)
@@ -293,7 +299,7 @@ pub async fn list<B: PullsBackend>(
         let mut body = Vec::new();
         for pr in pulls.into_iter().skip(pg.offset() as usize).take(pg.per_page as usize) {
             let requested = requested_users(&*b, &pr).await?;
-            body.push(serial::pull(&*b, &repo, &pr, &metas[&pr.id], requested, None));
+            body.push(serial::pull(&*b, &p, &repo, &pr, &metas[&pr.id], &counts[&pr.id], requested, None));
         }
         let mut res = json_response(StatusCode::OK, &body);
         add_links(&mut res, format!("{}/repositories/{id}/pulls", cfg.api_base), raw.as_deref(), &pg);

@@ -30,6 +30,7 @@
 
 pub mod access;
 mod activity;
+pub mod association;
 mod commit_comments;
 mod discussions;
 mod issues;
@@ -309,4 +310,9 @@ fn repo_row(full: &Full, repo: RepoId) -> Option<Repository> {
 fn user_role(full: &Full, user: u64, repo: RepoId) -> Option<RepoRole> {
     let store = RepoAbilities { repos: full.core.repos.clone(), abilities: full.core.abilities.clone() };
     gitvault_authz::effective_permission(&store, user, repo).ok().and_then(|e| e.role)
+}
+
+/// `user.spammy?` (the users domain's flag).
+fn is_spammy(full: &Full, user: u64) -> bool {
+    full.people.accounts.users.store.user_now(user).is_some_and(|u| u.spammy)
 }

@@ -26,7 +26,13 @@ use gitvault_pulls::ports::{
 use gitvault_pulls::review_requests::{ReviewRequest, ReviewRequestId};
 use gitvault_pulls::reviews::{Review, ReviewDismissed, ReviewId, ReviewPolicy};
 use gitvault_api_pulls::memory::{GitMergeCommits, MemPulls};
-use gitvault_api_pulls::{People, Person, PersonKind, PullMeta, PullQueries, PullsBackend, ReviewPolicyLookup};
+use gitvault_api_pulls::{
+    AssociationSubject, People, Person, PersonKind, PullCounts, PullMeta, PullQueries, PullsBackend, ReviewPolicyLookup,
+};
+use gitvault_core::auth::Principal;
+use gitvault_core::ports::RepoInfo;
+use gitvault_timeline::association::Associable;
+use gitvault_timeline::ports::CommentStore as _;
 use gitvault_core::error::{GitError, StorageError};
 use gitvault_core::ids::RepoId;
 use gitvault_core::protection::select;
@@ -38,7 +44,7 @@ use gitvault_repos::store::AccountLookup;
 use serde_json::value::RawValue;
 use serde_json::Value;
 
-use super::repo_row;
+use super::{association, is_spammy, now_or_never, repo_row};
 use crate::state::{Core, Full};
 
 fn storage<E: std::fmt::Debug>(e: E) -> StorageError {
@@ -258,6 +264,35 @@ impl PullsBackend for Full {
     }
     fn review_policy(&self, repo: RepoId, base_ref: &str) -> ReviewPolicyLookup {
         review_policy(self, repo, base_ref)
+    }
+
+    /// Issue comments (spammy authors' hidden except from themselves,
+    /// `filter_spam_for(current_user)`), review comments (`pull.review_comments`,
+    /// pending ones included) and the backing issue's `updated_at`.
+    fn pull_counts(&self, pull: &PullRequest, viewer: &Principal) -> PullCounts {
+        let issue = now_or_never(self.collab.issues.issue_by_id(pull.issue_id)).and_then(Result::ok).flatten();
+        let viewer = viewer.actor_id();
+        let comments = now_or_never(self.collab.timeline.comments.list_for_issue(pull.issue_id))
+            .and_then(Result::ok)
+            .unwrap_or_default()
+            .iter()
+            .filter(|c| !c.user_id.is_some_and(|u| is_spammy(self, u.0) && viewer != Some(u.0)))
+            .count() as u64;
+        let review_comments = now_or_never(gitvault_review_comments::ports::CommentStore::pull_comments(
+            &self.collab.review_comments,
+            pull.id,
+        ))
+        .and_then(Result::ok)
+        .map_or(0, |v| v.len() as u64);
+        PullCounts { comments, review_comments, issue_updated_at: issue.map(|i| i.updated_at.max(0) as u64) }
+    }
+
+    fn author_association(&self, repo: &RepoInfo, author: u64, on: AssociationSubject, viewer: &Principal) -> &'static str {
+        let on = match on {
+            AssociationSubject::PullRequest => Associable::PullRequest,
+            AssociationSubject::Review => Associable::Comment,
+        };
+        association::badge(self, on, repo.id, Some(author), viewer.actor_id())
     }
 }
 

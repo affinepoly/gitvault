@@ -22,7 +22,9 @@ use gitvault_core::ports::RepoInfo;
 use gitvault_repos::model::AccountKind;
 use gitvault_repos::store::AccountLookup;
 
-use super::{repo_row, user_role};
+use gitvault_timeline::association::AssociationFacts;
+
+use super::{association, is_spammy, repo_row, user_role};
 use crate::state::Full;
 
 /// The timeline stores (the issues are the shared issue store).
@@ -85,6 +87,14 @@ impl TimelineBackend for Full {
 
     fn role(&self, user: UserId, repo: RepoId) -> Option<RepoRole> {
         user_role(self, user.0, repo)
+    }
+
+    fn is_spammy(&self, user: UserId) -> bool {
+        is_spammy(self, user.0)
+    }
+
+    fn association_facts(&self, repo: &RepoInfo, author: Option<UserId>, viewer: Option<UserId>) -> AssociationFacts {
+        association::facts(self, repo.id, author.map(|u| u.0), viewer.map(|u| u.0))
     }
 
     fn avatars_base(&self) -> String {

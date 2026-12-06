@@ -34,7 +34,7 @@ use gitvault_core::auth::{Action, Authorizer, Decision, Principal};
 use gitvault_core::ids::RepoId;
 use gitvault_core::ports::RepoInfo;
 use gitvault_issues::ids::UserId;
-use gitvault_issues::{IssueStore, ASSIGNEE_LIMIT};
+use gitvault_issues::{Issue, IssueStore, ASSIGNEE_LIMIT};
 
 /// What the issue endpoints need beyond the shared `Backend`.
 pub trait IssuesBackend: Backend {
@@ -64,6 +64,24 @@ pub trait IssuesBackend: Backend {
         } else {
             None
         }
+    }
+
+    /// `issue.author_association_symbol(current_user)` (issues_dependency.rb:991,
+    /// `CommentAuthorAssociation`). The default only knows roles: COLLABORATOR
+    /// for an author with write access, otherwise NONE. A backend that knows
+    /// owners, organization members and contributions should override it.
+    fn author_association(&self, repo: &RepoInfo, issue: &Issue, _viewer: &Principal) -> &'static str {
+        match self.repo_role(&Principal::actor(issue.author.0), repo.id) {
+            Some(r) if r >= RepoRole::Write => "COLLABORATOR",
+            _ => "NONE",
+        }
+    }
+
+    /// `pull_request.merged_at` (unix seconds) for a pull request's backing
+    /// issue (`pull_request.merged_at` in `issue_hash`); `None` when unmerged
+    /// or unknown.
+    fn merged_at(&self, _issue: &Issue) -> Option<i64> {
+        None
     }
 
     /// `simple_user_hash(user)` (`app/api/serializer/user_dependency.rb:17`);

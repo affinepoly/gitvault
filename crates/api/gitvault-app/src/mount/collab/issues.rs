@@ -13,7 +13,9 @@
 use gitvault_api::repos::body::{repository_hash, HashOptions};
 use gitvault_api::repos::ReposBackend;
 use gitvault_issues::ids::UserId;
-use gitvault_issues::MemIssueStore;
+use gitvault_issues::{Issue, IssueKind, MemIssueStore};
+use gitvault_api_pulls::PullQueries;
+use gitvault_timeline::association::Associable;
 use gitvault_api_issues::IssuesBackend;
 use gitvault_authz::RepoRole;
 use gitvault_core::auth::{CredentialKind, Principal};
@@ -23,7 +25,7 @@ use gitvault_repos::model::AccountKind;
 use gitvault_repos::store::AccountLookup;
 use serde_json::Value;
 
-use super::{repo_row, user_role};
+use super::{association, now_or_never, repo_row, user_role};
 use crate::mount::people::simple_user_json;
 use crate::state::Full;
 
@@ -51,6 +53,20 @@ impl IssuesBackend for Full {
                 user_role(self, *id, repo)
             }
         }
+    }
+
+    /// `CommentAuthorAssociation` over the application's stores
+    /// ([`association`] documents what is approximated).
+    fn author_association(&self, repo: &RepoInfo, issue: &Issue, viewer: &Principal) -> &'static str {
+        let on = Associable::Issue { has_pull_request: issue.is_pull_request() };
+        association::badge(self, on, repo.id, Some(issue.author.0), viewer.actor_id())
+    }
+
+    /// The pull request's `merged_at`.
+    fn merged_at(&self, issue: &Issue) -> Option<i64> {
+        let IssueKind::PullRequest(id) = issue.kind else { return None };
+        let meta = now_or_never(self.collab.pulls.inner.meta(id)).and_then(Result::ok)?;
+        meta.merged_at.map(|t| t as i64)
     }
 
     fn user_json(&self, user: UserId) -> Value {

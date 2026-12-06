@@ -37,7 +37,9 @@ use serde_json::value::RawValue;
 use gitvault_api::branches::BranchesBackend;
 use gitvault_api::platform::clock::Clock;
 use gitvault_core::error::StorageError;
+use gitvault_core::auth::Principal;
 use gitvault_core::ids::RepoId;
+use gitvault_core::ports::RepoInfo;
 use gitvault_issues::ids::PullRequestId;
 use gitvault_pulls::merge_method::RepoMergeSettings;
 use gitvault_pulls::model::PullRequest;
@@ -75,6 +77,27 @@ pub trait PullQueries: Send + Sync {
     fn set_review_submitted_at(&self, review: ReviewId, at: u64) -> impl Future<Output = Result<(), StorageError>> + Send + '_;
     fn next_review_id(&self) -> impl Future<Output = Result<ReviewId, StorageError>> + Send + '_;
     fn next_review_request_id(&self) -> impl Future<Output = Result<ReviewRequestId, StorageError>> + Send + '_;
+}
+
+/// What `pull_request_hash` reads from the backing issue and the comment
+/// stores (pulls_dependency.rb:55-59, :165-166, :357-365).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PullCounts {
+    /// `comments_count`: the issue's comments, spam filtered for the viewer.
+    pub comments: u64,
+    /// `pull.review_comments.count`.
+    pub review_comments: u64,
+    /// The backing issue's `updated_at` (unix seconds); the body shows the
+    /// later of it and the pull request's.
+    pub issue_updated_at: Option<u64>,
+}
+
+/// What an author association is computed for (`CommentAuthorAssociation`
+/// branches on the resource class).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssociationSubject {
+    PullRequest,
+    Review,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -171,6 +194,21 @@ pub trait PullsBackend: BranchesBackend {
     fn can_review(&self, repo: RepoId, user: u64) -> bool {
         use gitvault_core::auth::{Authorizer, Decision, Principal, Action};
         self.authz().decide(&Principal::actor(user), Action::WriteRef, repo) == Decision::Allow
+    }
+
+    /// Comment counts and the backing issue's `updated_at` for the body.
+    /// The default knows none of them (zeros, the pull request's own
+    /// `updated_at`).
+    fn pull_counts(&self, _pull: &PullRequest, _viewer: &Principal) -> PullCounts {
+        PullCounts::default()
+    }
+
+    /// `author_association_symbol(current_user)` (pulls_dependency.rb:125,
+    /// pull_request_reviews_dependency.rb). The default knows the owner by
+    /// login and write access: OWNER, COLLABORATOR or NONE. A backend that
+    /// knows organization members and contributions should override it.
+    fn author_association(&self, repo: &RepoInfo, author: u64, _on: AssociationSubject, _viewer: &Principal) -> &'static str {
+        serial::default_association(self, repo, author)
     }
 
     /// Legacy web committer for merge and squash commits.

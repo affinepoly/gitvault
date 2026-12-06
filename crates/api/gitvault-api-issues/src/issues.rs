@@ -32,9 +32,12 @@ fn full() -> IssueOpts {
     IssueOpts { full: true, repositories: false }
 }
 
+/// Renders the stored row, so what the store owns (timestamps, the comment
+/// counter) is current after a save.
 pub(crate) async fn render_one<B: IssuesBackend>(b: &B, ctx: &Ctx, issue: &Issue, opts: IssueOpts, status: StatusCode) -> Result<Response> {
     let r = Renderer::load(b, &ctx.repo, &ctx.principal).await?;
-    Ok(ok(status, &r.issue(b, &ctx.repo, issue, opts).await?))
+    let stored = b.issues().issue_by_id(issue.id).await.map_err(internal)?;
+    Ok(ok(status, &r.issue(b, &ctx.repo, stored.as_ref().unwrap_or(issue), opts).await?))
 }
 
 // ------------------------------------------------------------- list
@@ -102,10 +105,14 @@ pub async fn list<B: IssuesBackend>(
             let u = b.user_by_login(c);
             rows.retain(|i| u == Some(i.author));
         }
-        // Sort: created (default), updated, comments; desc by default. Without
-        // stored timestamps, creation order is the number.
+        // Sort (issues.rb:920-925): created (default), updated, comments;
+        // desc by default. Ties break on the number (creation order).
         let asc = q.get("direction").map(String::as_str) == Some("asc");
-        rows.sort_by_key(|i| i.number.0);
+        match q.get("sort").map(String::as_str) {
+            Some("updated") => rows.sort_by_key(|i| (i.updated_at, i.number.0)),
+            Some("comments") => rows.sort_by_key(|i| (i.comments, i.number.0)),
+            _ => rows.sort_by_key(|i| (i.created_at, i.number.0)),
+        }
         if !asc {
             rows.reverse();
         }

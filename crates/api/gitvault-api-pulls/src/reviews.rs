@@ -56,9 +56,9 @@ async fn find_review<B: PullsBackend>(b: &B, p: &Principal, pull: &PullRequest, 
         .ok_or_else(ApiError::not_found)
 }
 
-async fn review_response<B: PullsBackend>(b: &B, repo: &RepoInfo, pull: &PullRequest, r: &Review) -> Result<Response> {
+async fn review_response<B: PullsBackend>(b: &B, p: &Principal, repo: &RepoInfo, pull: &PullRequest, r: &Review) -> Result<Response> {
     let at = b.pulls().review_submitted_at(r.id).await.map_err(storage)?;
-    Ok(json_response(StatusCode::OK, &serial::review(b, repo, pull, r, at)))
+    Ok(json_response(StatusCode::OK, &serial::review(b, p, repo, pull, r, at)))
 }
 
 fn graphql_error(cfg: &gitvault_api::ApiConfig, messages: Vec<String>) -> Response {
@@ -137,7 +137,7 @@ pub async fn list<B: PullsBackend>(
         let mut body = Vec::new();
         for r in all.iter().skip(pg.offset() as usize).take(pg.per_page as usize) {
             let at = b.pulls().review_submitted_at(r.id).await.map_err(storage)?;
-            body.push(serial::review(&*b, &repo, &pull, r, at));
+            body.push(serial::review(&*b, &p, &repo, &pull, r, at));
         }
         let mut res = json_response(StatusCode::OK, &body);
         let mut links =
@@ -163,7 +163,7 @@ pub async fn get_one<B: PullsBackend>(
         let p = authenticate(&*b, &auth, &headers)?;
         let (repo, pull) = find_pull(&*b, &p, &id, &number, Need::Read).await?;
         let r = find_review(&*b, &p, &pull, &review_id).await?;
-        review_response(&*b, &repo, &pull, &r).await
+        review_response(&*b, &p, &repo, &pull, &r).await
     })
     .await
 }
@@ -228,7 +228,7 @@ pub async fn create<B: PullsBackend>(
             b.pulls().set_review_submitted_at(review.id, b.clock().now_unix()).await.map_err(storage)?;
             fulfil_requests(&*b, &pull, &review).await?;
         }
-        review_response(&*b, &repo, &pull, &review).await
+        review_response(&*b, &p, &repo, &pull, &review).await
     })
     .await
 }
@@ -256,7 +256,7 @@ pub async fn update<B: PullsBackend>(
         };
         r.body = Some(text);
         b.pulls().save_review(&r).await.map_err(storage)?;
-        review_response(&*b, &repo, &pull, &r).await
+        review_response(&*b, &p, &repo, &pull, &r).await
     })
     .await
 }
@@ -281,7 +281,7 @@ pub async fn delete<B: PullsBackend>(
         if r.state != ReviewState::Pending {
             return Err(ApiError::validation("Can not delete a non-pending pull request review"));
         }
-        let res = review_response(&*b, &repo, &pull, &r).await?;
+        let res = review_response(&*b, &p, &repo, &pull, &r).await?;
         if !b.pulls().delete_review(r.id).await.map_err(storage)? {
             return Err(ApiError::validation("Could not destroy pull request review."));
         }
@@ -321,7 +321,7 @@ pub async fn submit<B: PullsBackend>(
         b.pulls().save_review(&r).await.map_err(storage)?;
         b.pulls().set_review_submitted_at(r.id, b.clock().now_unix()).await.map_err(storage)?;
         fulfil_requests(&*b, &pull, &r).await?;
-        review_response(&*b, &repo, &pull, &r).await
+        review_response(&*b, &p, &repo, &pull, &r).await
     })
     .await
 }
@@ -348,7 +348,7 @@ pub async fn dismiss<B: PullsBackend>(
             Ok(event) => {
                 b.pulls().save_review(&r).await.map_err(storage)?;
                 b.pulls().record_dismissal(&event).await.map_err(storage)?;
-                review_response(&*b, &repo, &pull, &r).await
+                review_response(&*b, &p, &repo, &pull, &r).await
             }
             Err(DismissError::NotPermitted(_)) => Err(ApiError::not_found()),
             Err(DismissError::Validation(m)) => Ok(mutation_error(&cfg, vec![m])),

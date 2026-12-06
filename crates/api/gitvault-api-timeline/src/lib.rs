@@ -31,6 +31,7 @@ use gitvault_core::ids::RepoId;
 use gitvault_core::ports::RepoInfo;
 use gitvault_issues::ids::TeamId;
 use gitvault_issues::{Issue, IssueStore};
+use gitvault_timeline::association::AssociationFacts;
 use gitvault_timeline::error::TimelineError;
 use gitvault_timeline::ids::{CommentId, Timestamp, UserId};
 use gitvault_timeline::ports::{CommentStore, EventStore, ReactionStore};
@@ -121,6 +122,28 @@ pub trait TimelineBackend: Send + Sync + 'static {
     /// The caller's explicit role on the repository.
     fn role(&self, _user: UserId, _repo: RepoId) -> Option<RepoRole> {
         None
+    }
+
+    /// The facts `author_association` is computed from for a comment by
+    /// `author` (None: deleted) seen by `viewer`. The default knows the
+    /// owner id, roles (admin, any role as a member) and bots; a backend
+    /// with organization membership and contributions should override it.
+    fn association_facts(&self, repo: &RepoInfo, author: Option<UserId>, viewer: Option<UserId>) -> AssociationFacts {
+        let settings = self.repo_settings(repo.id);
+        let user = author.and_then(|u| self.user(u));
+        let role = author.and_then(|u| self.role(u, repo.id));
+        let viewer_role = viewer.and_then(|v| self.role(v, repo.id));
+        AssociationFacts {
+            author_present: user.is_some(),
+            author_is_bot: user.as_ref().is_some_and(|u| u.kind == UserKind::Bot),
+            author_is_repo_owner: author.is_some_and(|u| u.0 == settings.owner_id),
+            author_is_repo_admin: role == Some(RepoRole::Admin),
+            author_is_repo_member: role.is_some(),
+            viewer_present: viewer.is_some(),
+            viewer_is_repo_owner: viewer.is_some_and(|v| v.0 == settings.owner_id),
+            viewer_is_repo_member: viewer_role.is_some(),
+            ..AssociationFacts::default()
+        }
     }
 
     /// `hide_from_user?`: content by spammy users is hidden from everyone
