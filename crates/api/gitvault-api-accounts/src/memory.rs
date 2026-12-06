@@ -50,6 +50,9 @@ impl AbilityStore for SharedAbilities {
     fn orgs_of(&self, user: u64) -> Result<Vec<u64>, StoreError> {
         self.0.orgs_of(user)
     }
+    fn repo_grant_users(&self, repo: RepoId) -> Result<Vec<u64>, StoreError> {
+        self.0.repo_grant_users(repo)
+    }
 }
 
 pub type MemAuthz = CredentialAuthorizer<AbilityAuthorizer<SharedAbilities>, AbilityAuthorizer<SharedAbilities>>;

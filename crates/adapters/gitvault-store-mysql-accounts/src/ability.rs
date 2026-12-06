@@ -8,6 +8,7 @@
 //! | `user_grant`, `team_grant` | the direct `abilities` row actor -> `Repository`, overridden by a `user_roles` row on the same target when the role is custom or ranks higher (`direct_roles_for`, packages/repositories/app/models/repository/ability_dependency.rb:798-841) |
 //! | `teams_of` | direct `abilities` User -> `Team` (`Team.user_ids_for`, packages/orgs/app/models/team.rb:326-346) |
 //! | `parent_team` | `teams.tree_path` (packages/orgs/app/models/team/nested.rb:163-191, lib/arvore/node.rb:113-119) |
+//! | `repo_grant_users` | direct `abilities` User -> `Repository` (`member_ids`) |
 //! | `org_role` | highest `abilities` action User -> `Organization`, any priority: `admin` is owner (`can_sql_query` owner branch, packages/app_security/app/models/ability.rb:305-315), `read`/`write` member |
 //! | `org_base_permission` | `configuration_entries` `default_repository_permission`, cascading global < Business < org with `final` (packages/substrate/app/models/configuration.rb:81-90, :461-477), default `read` (lib/configurable/default_repository_permission.rb:100-102, :269-271) |
 //! | `custom_role` | `roles` with `owner_type = 'Organization'` and a preset `base_role_id` (`RepositoryRole#custom?`, packages/app_security/app/models/repository_role.rb:143-145), permissions from `role_permissions.action` |
@@ -332,6 +333,19 @@ impl MysqlAbilityStore {
         .map_err(|e| map_error(&e, "abilities"))
     }
 
+    /// Users with a direct ability on the repository (its collaborators).
+    pub async fn repo_grant_users_async(&self, repo: RepoId) -> Result<Vec<u64>, StorageError> {
+        sqlx::query_scalar(
+            "SELECT DISTINCT CAST(actor_id AS UNSIGNED) FROM abilities WHERE actor_type = 'User' \
+             AND subject_type = 'Repository' AND subject_id = ? AND priority = ? ORDER BY 1",
+        )
+        .bind(repo.get())
+        .bind(priority::DIRECT)
+        .fetch_all(&self.pools.abilities)
+        .await
+        .map_err(|e| map_error(&e, "abilities"))
+    }
+
     pub async fn parent_team_async(&self, team: u64) -> Result<Option<u64>, StorageError> {
         let path: Option<Option<Vec<u8>>> = sqlx::query_scalar("SELECT tree_path FROM teams WHERE id = ?")
             .bind(team)
@@ -444,6 +458,9 @@ impl AbilityStore for MysqlAbilityStore {
     }
     fn orgs_of(&self, user: u64) -> Result<Vec<u64>, StoreError> {
         block_on(self.orgs_of_async(user))?.map_err(st)
+    }
+    fn repo_grant_users(&self, repo: RepoId) -> Result<Vec<u64>, StoreError> {
+        block_on(self.repo_grant_users_async(repo))?.map_err(st)
     }
 }
 

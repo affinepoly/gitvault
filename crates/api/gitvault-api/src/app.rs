@@ -144,6 +144,9 @@ impl<S: RepoStore> AbilityStore for RepoAbilities<S> {
     fn orgs_of(&self, user: u64) -> Result<Vec<u64>, StoreError> {
         self.abilities.orgs_of(user)
     }
+    fn repo_grant_users(&self, repo: RepoId) -> Result<Vec<u64>, StoreError> {
+        self.abilities.repo_grant_users(repo)
+    }
 }
 
 /// The application's authorizer: `gitvault_core::auth::CredentialAuthorizer`

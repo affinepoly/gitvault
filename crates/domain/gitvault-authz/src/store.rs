@@ -66,6 +66,9 @@ pub trait AbilityStore: Send + Sync {
     fn user_grant_repos(&self, user: u64) -> Result<Vec<RepoId>, StoreError>;
     /// Organizations the user is a member or owner of, ascending.
     fn orgs_of(&self, user: u64) -> Result<Vec<u64>, StoreError>;
+    /// Users holding a direct collaborator grant on the repository (the
+    /// repository's `member_ids`), ascending.
+    fn repo_grant_users(&self, repo: RepoId) -> Result<Vec<u64>, StoreError>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -167,6 +170,12 @@ impl AbilityStore for MemAbilityStore {
     }
     fn orgs_of(&self, user: u64) -> Result<Vec<u64>, StoreError> {
         let mut v: Vec<u64> = self.read()?.org_roles.keys().filter(|(u, _)| *u == user).map(|(_, o)| *o).collect();
+        v.sort_unstable();
+        Ok(v)
+    }
+    fn repo_grant_users(&self, repo: RepoId) -> Result<Vec<u64>, StoreError> {
+        let mut v: Vec<u64> =
+            self.read()?.user_grants.keys().filter(|(_, r)| *r == repo).map(|(u, _)| *u).collect();
         v.sort_unstable();
         Ok(v)
     }

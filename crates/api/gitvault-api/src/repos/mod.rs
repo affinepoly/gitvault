@@ -274,6 +274,9 @@ impl<S: AbilityStore + ?Sized> AbilityStore for Overlay<'_, S> {
     fn orgs_of(&self, user: u64) -> std::result::Result<Vec<u64>, StoreError> {
         self.inner.orgs_of(user)
     }
+    fn repo_grant_users(&self, repo: RepoId) -> std::result::Result<Vec<u64>, StoreError> {
+        self.inner.repo_grant_users(repo)
+    }
 }
 
 /// The caller's access to one repository.

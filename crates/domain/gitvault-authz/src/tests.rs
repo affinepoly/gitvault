@@ -221,6 +221,7 @@ impl AbilityStore for Broken {
     fn custom_role(&self, _: u64) -> Result<Option<CustomRole>, StoreError> { unreachable!() }
     fn user_grant_repos(&self, _: u64) -> Result<Vec<RepoId>, StoreError> { unreachable!() }
     fn orgs_of(&self, _: u64) -> Result<Vec<u64>, StoreError> { unreachable!() }
+    fn repo_grant_users(&self, _: RepoId) -> Result<Vec<u64>, StoreError> { unreachable!() }
 }
 
 #[test]
@@ -234,6 +235,9 @@ fn listing_grants_and_memberships() {
     assert_eq!(s.user_grant_repos(ALICE).unwrap(), vec![r(1), r(3)]);
     assert_eq!(s.orgs_of(ALICE).unwrap(), vec![4, 9]);
     assert!(s.orgs_of(ALICE + 1).unwrap().is_empty());
+    s.grant_user(ALICE + 2, r(3), RoleRef::Preset(RepoRole::Admin));
+    assert_eq!(s.repo_grant_users(r(3)).unwrap(), vec![ALICE, ALICE + 2]);
+    assert!(s.repo_grant_users(r(9)).unwrap().is_empty());
 }
 
 #[test]
