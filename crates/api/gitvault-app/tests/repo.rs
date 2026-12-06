@@ -107,6 +107,20 @@ async fn repo_admin_topics_stars_and_admin_routes() {
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
 }
 
+/// Dependency graph: SBOM export and review over the repository's git.
+#[tokio::test]
+async fn dependency_graph_sbom_and_compare() {
+    let w = world();
+    let r = w.send("GET", "/repos/octo/hello/dependency-graph/sbom", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert!(r.body["sbom"].is_object(), "{}", r.raw);
+    let r = w.send("GET", "/repos/octo/hello/dependency-graph/compare/main...feature", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body, json!([]));
+    let r = w.send("GET", "/repos/octo/hello/dependency-graph/compare/main...nope", None).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.raw);
+}
+
 /// Uploaded assets show in the release JSON; deleting the release deletes
 /// them (rows and blobs).
 #[tokio::test]

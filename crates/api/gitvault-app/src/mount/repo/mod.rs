@@ -21,6 +21,7 @@ use crate::state::{Core, Full};
 
 pub mod archives;
 pub mod checks;
+pub mod dependency_graph;
 pub mod release_assets;
 pub mod repo_admin;
 
@@ -28,7 +29,6 @@ pub mod repo_admin;
 use gitvault_api_contents as _;
 use gitvault_api_wikis as _;
 use gitvault_api_pages as _;
-use gitvault_api_dependency_graph as _;
 use gitvault_api_packages as _;
 use gitvault_api_actions as _;
 use gitvault_api_webhooks as _;
@@ -40,6 +40,7 @@ pub struct Stores {
     pub archives: archives::Stores,
     pub release_assets: release_assets::Stores,
     pub repo_admin: repo_admin::Stores,
+    pub dependency_graph: dependency_graph::Stores,
 }
 
 impl Stores {
@@ -49,6 +50,7 @@ impl Stores {
             archives: archives::Stores::new(core),
             release_assets: release_assets::Stores::default(),
             repo_admin: repo_admin::Stores::new(core),
+            dependency_graph: dependency_graph::Stores::new(core),
         }
     }
 }
@@ -59,6 +61,7 @@ pub fn routes() -> Router<Arc<Full>> {
         .merge(gitvault_api_archives::routes::<Full>())
         .merge(gitvault_api_release_assets::routes::<Full>())
         .merge(repo_admin::routes())
+        .merge(gitvault_api_dependency_graph::routes::<Full>())
 }
 
 /// Polls a future once. The in-memory stores answer without waiting; a
@@ -72,14 +75,23 @@ fn ready_now<F: std::future::Future>(f: F) -> Option<F::Output> {
     }
 }
 
+/// The active repository row, when the store answers at once.
+pub(crate) fn repo_row(full: &Full, id: gitvault_core::ids::RepoId) -> Option<gitvault_repos::model::Repository> {
+    use gitvault_repos::store::RepoStore;
+    match ready_now(full.core.repos.get(id)) {
+        Some(Ok(Some(r))) if r.active => Some(r),
+        _ => None,
+    }
+}
+
 /// `repo.public?` for an active repository; anything unreadable is private.
 pub(crate) fn repo_is_public(full: &Full, id: gitvault_core::ids::RepoId) -> bool {
-    use gitvault_repos::model::Visibility;
-    use gitvault_repos::store::RepoStore;
-    matches!(
-        ready_now(full.core.repos.get(id)),
-        Some(Ok(Some(r))) if r.active && r.visibility == Visibility::Public
-    )
+    repo_row(full, id).is_some_and(|r| r.visibility == gitvault_repos::model::Visibility::Public)
+}
+
+/// Unix seconds.
+pub(crate) fn unix_now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
 /// Paths whose handlers authenticate on their own (the auth middleware

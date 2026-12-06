@@ -13,6 +13,9 @@
 mod handlers;
 pub mod memory;
 
+/// The domain crate, for embedders that name its service types.
+pub use gitvault_dependency_graph;
+
 use std::future::Future;
 use std::sync::Arc;
 
