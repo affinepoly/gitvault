@@ -340,9 +340,43 @@ async fn jobs_and_artifacts() {
     assert_eq!(call(&app, "GET", "/actions/runs/1/artifacts?name=other", Some("reader"), None).await.json()["total_count"], 0);
     assert_eq!(call(&app, "GET", "/actions/artifacts/70", Some("reader"), None).await.json()["expired"], false);
     assert_eq!(call(&app, "DELETE", "/actions/artifacts/70", Some("reader"), None).await.status, 404);
+    // Public repository: delete-artifact's own forbid message (artifacts.rb:230).
+    b.make_public(repo_id());
+    let r = call(&app, "DELETE", "/actions/artifacts/70", Some("reader"), None).await;
+    assert_eq!(r.status, 403);
+    assert_eq!(r.json()["message"], "You must have push access to this repository.");
     assert_eq!(call(&app, "DELETE", "/actions/artifacts/70", Some("writer"), None).await.status, 204);
     assert_eq!(call(&app, "GET", "/actions/artifacts/70", Some("reader"), None).await.status, 404);
-    let _ = b;
+}
+
+/// `store_routes` leaves out what needs Launch, the token signer, the
+/// results service or the `environments` permission.
+#[tokio::test]
+async fn store_routes_hold_back_external_services() {
+    let (_, b) = world();
+    let app = gitvault_api_actions::store_routes::<MemActionsBackend>().with_state(Arc::clone(&b));
+    for (method, path) in [
+        ("POST", "/actions/workflows/50/dispatches"),
+        ("POST", "/actions/runs/1/rerun"),
+        ("POST", "/actions/runs/1/approve"),
+        ("POST", "/actions/runs/2/cancel"),
+        ("POST", "/actions/runs/2/force-cancel"),
+        ("POST", "/actions/runs/1/retry"),
+        ("POST", "/actions/runs/1/rerun-failed-jobs"),
+        ("GET", "/actions/runs/1/logs"),
+        ("GET", "/actions/runs/1/attempts/1/logs"),
+        ("POST", "/actions/runners/registration-token"),
+        ("POST", "/actions/runners/remove-token"),
+        ("GET", "/environments/prod/secrets"),
+        ("GET", "/environments/prod/variables"),
+    ] {
+        let r = call(&app, method, path, Some("admin"), None).await;
+        assert!(r.status == 404 || r.status == 405, "{method} {path}: {}", r.status);
+        assert!(r.text.is_empty(), "{method} {path}: {}", r.text);
+    }
+    assert_eq!(call(&app, "GET", "/actions/workflows", Some("reader"), None).await.status, 200);
+    assert_eq!(call(&app, "GET", "/actions/runners", Some("admin"), None).await.status, 200);
+    assert_eq!(call(&app, "DELETE", "/actions/runs/1/logs", Some("writer"), None).await.status, 204);
 }
 
 #[tokio::test]

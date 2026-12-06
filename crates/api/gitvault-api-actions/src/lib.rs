@@ -13,7 +13,9 @@
 //! does not model ([`ActionsStore`]) and the external dispatch call
 //! ([`WorkflowDispatcher`]), and the legacy JSON.
 //!
-//! Mount with `.merge(gitvault_api_actions::routes::<B>().with_state(backend))`.
+//! Mount with `.merge(gitvault_api_actions::routes::<B>().with_state(backend))`,
+//! or [`store_routes`] where Launch, the runner token signer or the results
+//! service are not wired (see there).
 
 mod access;
 mod body;
@@ -93,28 +95,40 @@ pub trait ActionsBackend: Send + Sync + 'static {
     }
 }
 
-/// The routes, without state. Legacy operation ids in comments.
+/// Every route, without state. Legacy operation ids in comments.
 pub fn routes<B: ActionsBackend>() -> Router<Arc<B>> {
+    build::<B>(true)
+}
+
+/// The routes answered from the stores and the secret keys alone; the
+/// others need a service a deployment may not have yet:
+///
+/// - workflow dispatch, and approve / rerun / retry / rerun-failed-jobs /
+///   cancel / force-cancel: Launch ([`WorkflowDispatcher`], `RunService`);
+/// - runner registration and removal tokens: the token signer
+///   (`TokenSigner`);
+/// - run log downloads: the results service, and `:read_actions_downloads`
+///   (never public, `actions_access.rb:17-22`), which the core does not
+///   model;
+/// - environment secrets and variables: `:read/write_environment_secrets`
+///   and `_variables` need the granular `environments` permission
+///   (`roles.rb:3958-3984`, `4246-4272`), which the core does not model.
+pub fn store_routes<B: ActionsBackend>() -> Router<Arc<B>> {
+    build::<B>(false)
+}
+
+fn build<B: ActionsBackend>(all: bool) -> Router<Arc<B>> {
     let r = "/repositories/{id}";
-    Router::new()
+    let mut router = Router::new()
         // workflows.rb
         .route(&format!("{r}/actions/workflows"), get(workflows::list::<B>))
         .route(&format!("{r}/actions/workflows/{{workflow_id}}"), get(workflows::get_one::<B>))
         .route(&format!("{r}/actions/workflows/{{workflow_id}}/enable"), put(workflows::enable::<B>))
         .route(&format!("{r}/actions/workflows/{{workflow_id}}/disable"), put(workflows::disable::<B>))
-        .route(&format!("{r}/actions/workflows/{{workflow_id}}/dispatches"), post(workflows::dispatch::<B>))
         // workflow_runs.rb
         .route(&format!("{r}/actions/workflows/{{workflow_id}}/runs"), get(runs::list_for_workflow::<B>))
         .route(&format!("{r}/actions/runs"), get(runs::list::<B>))
         .route(&format!("{r}/actions/runs/{{run_id}}"), get(runs::get_one::<B>).delete(runs::delete::<B>))
-        .route(&format!("{r}/actions/runs/{{run_id}}/logs"), get(runs::logs::<B>).delete(runs::delete_logs::<B>))
-        .route(&format!("{r}/actions/runs/{{run_id}}/attempts/{{attempt}}/logs"), get(runs::attempt_logs::<B>))
-        .route(&format!("{r}/actions/runs/{{run_id}}/approve"), post(runs::approve::<B>))
-        .route(&format!("{r}/actions/runs/{{run_id}}/rerun"), post(runs::rerun::<B>))
-        .route(&format!("{r}/actions/runs/{{run_id}}/retry"), post(runs::retry::<B>))
-        .route(&format!("{r}/actions/runs/{{run_id}}/rerun-failed-jobs"), post(runs::rerun_failed::<B>))
-        .route(&format!("{r}/actions/runs/{{run_id}}/cancel"), post(runs::cancel::<B>))
-        .route(&format!("{r}/actions/runs/{{run_id}}/force-cancel"), post(runs::force_cancel::<B>))
         // jobs.rb
         .route(&format!("{r}/actions/runs/{{run_id}}/jobs"), get(runs::list_jobs::<B>))
         .route(&format!("{r}/actions/jobs/{{job_id}}"), get(runs::get_job::<B>))
@@ -125,20 +139,14 @@ pub fn routes<B: ActionsBackend>() -> Router<Arc<B>> {
             &format!("{r}/actions/artifacts/{{artifact_id}}"),
             get(runs::get_artifact::<B>).delete(runs::delete_artifact::<B>),
         )
-        // actions_secrets.rb, environment_secrets.rb
+        // actions_secrets.rb
         .route(&format!("{r}/actions/secrets/public-key"), get(secrets::public_key::<B>))
         .route(&format!("{r}/actions/secrets"), get(secrets::list_secrets::<B>))
         .route(
             &format!("{r}/actions/secrets/{{name}}"),
             get(secrets::get_secret::<B>).put(secrets::put_secret::<B>).delete(secrets::delete_secret::<B>),
         )
-        .route(&format!("{r}/environments/{{environment}}/secrets/public-key"), get(secrets::public_key::<B>))
-        .route(&format!("{r}/environments/{{environment}}/secrets"), get(secrets::list_secrets::<B>))
-        .route(
-            &format!("{r}/environments/{{environment}}/secrets/{{name}}"),
-            get(secrets::get_secret::<B>).put(secrets::put_secret::<B>).delete(secrets::delete_secret::<B>),
-        )
-        // actions_variables.rb, environment_actions_variables.rb
+        // actions_variables.rb
         .route(
             &format!("{r}/actions/variables"),
             get(secrets::list_variables::<B>).post(secrets::create_variable::<B>),
@@ -147,18 +155,8 @@ pub fn routes<B: ActionsBackend>() -> Router<Arc<B>> {
             &format!("{r}/actions/variables/{{name}}"),
             get(secrets::get_variable::<B>).patch(secrets::update_variable::<B>).delete(secrets::delete_variable::<B>),
         )
-        .route(
-            &format!("{r}/environments/{{environment}}/variables"),
-            get(secrets::list_variables::<B>).post(secrets::create_variable::<B>),
-        )
-        .route(
-            &format!("{r}/environments/{{environment}}/variables/{{name}}"),
-            get(secrets::get_variable::<B>).patch(secrets::update_variable::<B>).delete(secrets::delete_variable::<B>),
-        )
         // repository_runners.rb
         .route(&format!("{r}/actions/runners"), get(runners::list::<B>))
-        .route(&format!("{r}/actions/runners/registration-token"), post(runners::registration_token::<B>))
-        .route(&format!("{r}/actions/runners/remove-token"), post(runners::remove_token::<B>))
         .route(
             &format!("{r}/actions/runners/{{runner_id}}"),
             get(runners::get_one::<B>).delete(runners::delete::<B>),
@@ -177,5 +175,38 @@ pub fn routes<B: ActionsBackend>() -> Router<Arc<B>> {
             &format!("{r}/actions/permissions/artifact-and-log-retention"),
             get(settings::get_retention::<B>).put(settings::put_retention::<B>),
         )
-        .route(&format!("{r}/actions/cache/usage"), get(settings::cache_usage::<B>))
+        .route(&format!("{r}/actions/cache/usage"), get(settings::cache_usage::<B>));
+    let logs = format!("{r}/actions/runs/{{run_id}}/logs");
+    if !all {
+        return router.route(&logs, axum::routing::delete(runs::delete_logs::<B>));
+    }
+    router = router
+        .route(&format!("{r}/actions/workflows/{{workflow_id}}/dispatches"), post(workflows::dispatch::<B>))
+        .route(&logs, get(runs::logs::<B>).delete(runs::delete_logs::<B>))
+        .route(&format!("{r}/actions/runs/{{run_id}}/attempts/{{attempt}}/logs"), get(runs::attempt_logs::<B>))
+        .route(&format!("{r}/actions/runs/{{run_id}}/approve"), post(runs::approve::<B>))
+        .route(&format!("{r}/actions/runs/{{run_id}}/rerun"), post(runs::rerun::<B>))
+        .route(&format!("{r}/actions/runs/{{run_id}}/retry"), post(runs::retry::<B>))
+        .route(&format!("{r}/actions/runs/{{run_id}}/rerun-failed-jobs"), post(runs::rerun_failed::<B>))
+        .route(&format!("{r}/actions/runs/{{run_id}}/cancel"), post(runs::cancel::<B>))
+        .route(&format!("{r}/actions/runs/{{run_id}}/force-cancel"), post(runs::force_cancel::<B>))
+        // environment_secrets.rb
+        .route(&format!("{r}/environments/{{environment}}/secrets/public-key"), get(secrets::public_key::<B>))
+        .route(&format!("{r}/environments/{{environment}}/secrets"), get(secrets::list_secrets::<B>))
+        .route(
+            &format!("{r}/environments/{{environment}}/secrets/{{name}}"),
+            get(secrets::get_secret::<B>).put(secrets::put_secret::<B>).delete(secrets::delete_secret::<B>),
+        )
+        // environment_actions_variables.rb
+        .route(
+            &format!("{r}/environments/{{environment}}/variables"),
+            get(secrets::list_variables::<B>).post(secrets::create_variable::<B>),
+        )
+        .route(
+            &format!("{r}/environments/{{environment}}/variables/{{name}}"),
+            get(secrets::get_variable::<B>).patch(secrets::update_variable::<B>).delete(secrets::delete_variable::<B>),
+        )
+        .route(&format!("{r}/actions/runners/registration-token"), post(runners::registration_token::<B>))
+        .route(&format!("{r}/actions/runners/remove-token"), post(runners::remove_token::<B>));
+    router
 }
