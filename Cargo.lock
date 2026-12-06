@@ -510,6 +510,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-api-archives"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "gitvault-api",
+ "gitvault-core",
+ "gitvault-git",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "gitvault-api-billing"
 version = "0.1.0"
 dependencies = [
@@ -533,6 +549,23 @@ dependencies = [
  "gitvault-checks",
  "gitvault-core",
  "gitvault-git",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "gitvault-api-commit-comments"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64",
+ "gitvault-api",
+ "gitvault-commit-comments",
+ "gitvault-core",
+ "gitvault-timeline",
  "http-body-util",
  "serde",
  "serde_json",
@@ -651,6 +684,27 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "gitvault-api-review-comments"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64",
+ "gitvault-api",
+ "gitvault-api-notify",
+ "gitvault-core",
+ "gitvault-git",
+ "gitvault-issues",
+ "gitvault-pulls",
+ "gitvault-review-comments",
+ "gitvault-timeline",
+ "http-body-util",
+ "serde",
+ "serde_json",
  "tokio",
  "tower",
 ]
@@ -917,6 +971,17 @@ version = "0.1.0"
 dependencies = [
  "gitvault-authz",
  "gitvault-core",
+ "tokio",
+]
+
+[[package]]
+name = "gitvault-review-comments"
+version = "0.1.0"
+dependencies = [
+ "gitvault-core",
+ "gitvault-issues",
+ "gitvault-pulls",
+ "gitvault-timeline",
  "tokio",
 ]
 
