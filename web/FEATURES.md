@@ -36,7 +36,7 @@ Status: **done**, **next** (backend exists, UI not built), **needs backend**,
 | Code | Raw / download links | needs backend | - | raw host not served |
 | Branches | Overview / Yours / Active / Stale / All, search, pagination, table, action menu | done | legacy-import (repos-branches) | `/branches` + one `commits` per branch; Yours needs `/user` |
 | Branches | Branch detail and protection summary | next | - | `/branches/{name}` |
-| Branches | Create / delete branch | next | - | ref writes (unsafe to expose yet) |
+| Branches | Create branch ("New branch" dialog, branch picker) | done | legacy port (create-branch-button-ui, ref-selector CreateRefAction) | `POST git/refs`; delete is next |
 | Refs | Ref list with Releases/Tags subnav | done | new (legacy look) | `git/matching-refs/` |
 | Refs | Filter refs by prefix | next | - | `git/matching-refs/{prefix}` |
 | Compare | Range editor, merge status, summary, commits by day, diff file tree, file headers, unified diffs | done | legacy-import (diffs, diff-lines, diff-file-header, diff-file-tree) | `/compare/{base}...{head}`; split view, context expansion next |

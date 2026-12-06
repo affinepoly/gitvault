@@ -10,11 +10,14 @@ import type {Author, PullRequestConfig} from './types'
 interface BranchesAppState {
   currentUser?: Author
   currentUserCanPush: boolean
+  /** Reload the branch list (after "New branch"). */
+  reload: () => void
   pullRequestConfig: PullRequestConfig
 }
 
 const AppCtx = createContext<BranchesAppState>({
   currentUserCanPush: false,
+  reload: () => {},
   pullRequestConfig: {enabled: false, canCreate: false},
 })
 
@@ -24,14 +27,16 @@ const AppCtx = createContext<BranchesAppState>({
 export function App({
   currentUser,
   currentUserCanPush,
+  reload = () => {},
   children,
 }: {
   currentUser?: Author
   currentUserCanPush: boolean
+  reload?: () => void
   children?: ReactNode
 }) {
   return (
-    <AppCtx value={{currentUser, currentUserCanPush, pullRequestConfig: {enabled: false, canCreate: false}}}>
+    <AppCtx value={{currentUser, currentUserCanPush, reload, pullRequestConfig: {enabled: false, canCreate: false}}}>
       {children}
     </AppCtx>
   )
@@ -47,4 +52,8 @@ export function useCurrentUserCanPush(): boolean {
 
 export function usePullRequestConfig(): PullRequestConfig {
   return use(AppCtx).pullRequestConfig
+}
+
+export function useReloadBranches(): () => void {
+  return use(AppCtx).reload
 }

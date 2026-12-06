@@ -6,7 +6,7 @@
  * All payloads, filtered by `?query=` and paginated by `?page=` on the client. Ahead/behind
  * counts load per shown branch afterwards (use-deferred-metadata.ts).
  */
-import {useMemo} from 'react'
+import {useMemo, useState} from 'react'
 import {useParams, useSearchParams} from 'react-router-dom'
 import {useApi} from '../app/ApiContext'
 import {useCurrentRepo} from '../repos/RepoContext'
@@ -29,7 +29,8 @@ export function BranchesView() {
   const {view} = useParams()
   const {loc, repo} = useCurrentRepo()
   const {api, user} = useApi()
-  const state = useAsync(() => loadBranches(api, loc, repo.default_branch), [api, loc, repo.default_branch])
+  const [version, setVersion] = useState(0)
+  const state = useAsync(() => loadBranches(api, loc, repo.default_branch), [api, loc, repo.default_branch, version])
 
   const currentUser = useMemo<Author | undefined>(
     () =>
@@ -45,7 +46,7 @@ export function BranchesView() {
   const selected: BranchPageType = view ?? 'overview'
 
   return (
-    <App currentUser={currentUser} currentUserCanPush={canPush}>
+    <App currentUser={currentUser} currentUserCanPush={canPush} reload={() => setVersion(v => v + 1)}>
       {state.status === 'ok' ? (
         <BranchesPage view={view} payload={state.data} userLogin={currentUser?.login} />
       ) : (

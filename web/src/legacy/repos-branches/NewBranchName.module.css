@@ -1,0 +1,32 @@
+/* Legacy packages/create-branch-button-ui/components/NewBranchName.module.css */
+.NewBranchNameInputGroup {
+  display: flex;
+  width: 100%;
+}
+
+.TextInput {
+  border-bottom-right-radius: 0;
+  border-top-right-radius: 0;
+  width: 100%;
+}
+
+.copyButtonContainer {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  border-right-width: var(--borderWidth-thin);
+  border-left-width: 0;
+  border-top-width: var(--borderWidth-thin);
+  border-bottom-width: var(--borderWidth-thin);
+  border-top-right-radius: 10%;
+  border-bottom-right-radius: 10%;
+  border-color: var(--borderColor-default);
+  border-style: solid;
+  width: fit-content;
+  padding: 0 var(--base-size-4);
+}
+
+.CopyToClipboardIconButton {
+  height: 25px;
+  width: 25px;
+}
