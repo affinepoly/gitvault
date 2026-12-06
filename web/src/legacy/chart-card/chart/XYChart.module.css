@@ -1,0 +1,122 @@
+/*
+ * Styles of the SVG chart renderer (chart/XYChart.tsx). Written for this app: the legacy charts
+ * were styled through the Highcharts theme in packages/chart-card/ChartCard/chart-theme.ts; the
+ * values below are taken from it (tooltip, legend, axis label colours and sizes) and from the
+ * `.ChartCardSymbol` rules in ChartCard.module.css.
+ */
+.container {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.svg {
+  display: block;
+  overflow: visible;
+  font-family: var(--fontStack-sansSerif);
+}
+
+.label {
+  fill: var(--fgColor-muted);
+  font-size: var(--text-body-size-small);
+}
+
+.rowWrap {
+  display: flex;
+  align-items: center;
+}
+
+.legendTop,
+.legendRight {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-default);
+}
+
+.legendTop {
+  height: 24px;
+  gap: var(--base-size-16);
+  align-items: center;
+}
+
+.legendRight {
+  flex-direction: column;
+  flex: 0 0 auto;
+  gap: var(--base-size-8);
+  padding-left: var(--base-size-16);
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-4);
+  white-space: nowrap;
+}
+
+.legendLine {
+  flex: none;
+}
+
+.symbolSquare,
+.symbolCircle {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-right: var(--base-size-2);
+  vertical-align: middle;
+}
+
+.symbolCircle {
+  border-radius: 50%;
+}
+
+.tooltip {
+  position: absolute;
+  z-index: 2;
+  min-width: 120px;
+  padding: 10px;
+  pointer-events: none;
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-default);
+  white-space: nowrap;
+  background-color: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-muted);
+  border-radius: 6px;
+  box-shadow: 2px 2px 4px var(--shadowColor-default, rgb(0 0 0 / 2%));
+}
+
+.tooltipTable {
+  border-collapse: collapse;
+}
+
+.tooltipHeader {
+  padding-bottom: 2px;
+  color: var(--fgColor-muted);
+  font-weight: var(--base-text-weight-semibold);
+  text-align: left;
+}
+
+.tooltipCell {
+  padding-top: var(--base-size-4);
+  padding-right: var(--base-size-12);
+}
+
+.tooltipValue {
+  padding-top: var(--base-size-4);
+  text-align: right;
+}
+
+.xLabels {
+  position: absolute;
+  height: 20px;
+}
+
+.xLabel {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+}
