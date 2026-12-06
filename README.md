@@ -84,6 +84,7 @@ Use a disposable database for the MySQL tests: they create and drop tables.
 | `crates/domain` | domain logic: users, organizations, repositories, issues, pull requests, Actions, search and more |
 | `crates/adapters` | git and MySQL adapters |
 | `crates/api` | HTTP API crates, the assembled application (`gitvault-app`), the server and the worker |
+| `crates/testing` | seeded fuzz and property tests ([fuzzing](docs/testing/fuzzing.md)) |
 | `web` | the React web interface |
 | `docs` | design decisions, parity notes, roadmap |
 | `tools` | route parity tools and other helpers |

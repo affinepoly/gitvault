@@ -9,7 +9,7 @@ Workspace for the Rust rewrite of the legacy backend in `/work/decoded`. Design 
 
 ## Layout
 
-Crates are grouped by role under `crates/`. Workspace members are the globs `crates/{core,domain,adapters,api}/*`, so a new crate only needs a directory in the right group.
+Crates are grouped by role under `crates/`. Workspace members are the globs `crates/{core,domain,adapters,api,testing}/*`, so a new crate only needs a directory in the right group.
 
 ### `crates/core`
 
@@ -58,6 +58,10 @@ Domain logic ported from legacy packages, each with ports and in-memory adapters
 - `gitvault-app`: the assembled application. `Full` wraps `AppState` and holds every mounted endpoint crate's stores (`src/mount/`: protection, collab, repo, people); each crate's backend trait is implemented for `Full`, and the protection crate's stores are also the core protection and ruleset stores, so ref writes from every crate enforce what the protection API configures. `routes.rs` gives each shared path one owner (dispatchers for `branches/*` and `commits/*`), and `headers.rs` adds legacy's baseline security headers. `avatars/` serves every account's legacy identicon at the URLs `avatar_url` renders (`/avatars/u/{id}`, `/avatars/{login}`, and the `avatars.` host form), outside the API middleware. Issue, pull request, comment, reaction and repository writes record outbox events in the call that writes the row (`mount/collab/{issue_writes,pulls,timeline,repos}.rs`); with no worker in the in-memory application, a middleware relays the outbox in process after each request (`mount/collab/outbox.rs`), feeding the issue search index (`gitvault_search::IssueIndexer`). Not mounted: `gitvault-api-security` and `gitvault-git-http` (see `src/mount/mod.rs` for these and for held-back routes). `tests/route_parity.rs` checks the served routes against legacy in both directions; `tools/legacy-routes/unserved.tsv` lists the legacy routes not served yet and may only shrink.
 - `gitvault-server`: binary serving `gitvault_app::app` with the git CLI under `GITVAULT_GIT_ROOT` and in-memory stores; settings in `src/config.rs` (env only, fail fast, no secrets). MySQL is not wired: `GITVAULT_MYSQL_URL` is refused, and writes stay off unless `GITVAULT_ALLOW_EPHEMERAL_WRITES=true`.
 - `gitvault-worker`: binary running the outbox relay (webhooks consumer) and the reconciler against MySQL and the git CLI; settings in `src/config.rs`; `--once` drains and exits. Webhook delivery is plain HTTP only (no TLS client yet); the notifications consumer is refused until its `Directory`/`Outgoing` ports have production adapters.
+
+### `crates/testing`
+
+- `gitvault-fuzz` (dev only): seeded fuzz and property targets for the parsers of untrusted input (markdown sanitizer, migration archives, SSH keys and signatures, OAuth redirect URIs, git protocol, LFS and write-endpoint JSON), run by `cargo test`. See [`testing/fuzzing.md`](testing/fuzzing.md).
 
 ## Out of scope
 
