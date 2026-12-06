@@ -121,6 +121,18 @@ async fn dependency_graph_sbom_and_compare() {
     assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.raw);
 }
 
+/// Packages: packages scopes are not visible through the credential port,
+/// so tokens get the legacy scope error (never more access than legacy).
+#[tokio::test]
+async fn packages_refuse_tokens_without_visible_scopes() {
+    let w = world();
+    let r = w.send("GET", "/users/octo/packages?package_type=npm", None).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.raw);
+    assert_eq!(r.body["message"], "You need at least read:packages scope to list packages.");
+    let r = w.send_as("GET", "/user/packages?package_type=npm", None, None).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.raw);
+}
+
 /// Uploaded assets show in the release JSON; deleting the release deletes
 /// them (rows and blobs).
 #[tokio::test]

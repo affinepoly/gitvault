@@ -22,6 +22,7 @@ use crate::state::{Core, Full};
 pub mod archives;
 pub mod checks;
 pub mod dependency_graph;
+pub mod packages;
 pub mod release_assets;
 pub mod repo_admin;
 
@@ -29,7 +30,6 @@ pub mod repo_admin;
 use gitvault_api_contents as _;
 use gitvault_api_wikis as _;
 use gitvault_api_pages as _;
-use gitvault_api_packages as _;
 use gitvault_api_actions as _;
 use gitvault_api_webhooks as _;
 use gitvault_api_migrations as _;
@@ -41,6 +41,7 @@ pub struct Stores {
     pub release_assets: release_assets::Stores,
     pub repo_admin: repo_admin::Stores,
     pub dependency_graph: dependency_graph::Stores,
+    pub packages: packages::Stores,
 }
 
 impl Stores {
@@ -51,6 +52,7 @@ impl Stores {
             release_assets: release_assets::Stores::default(),
             repo_admin: repo_admin::Stores::new(core),
             dependency_graph: dependency_graph::Stores::new(core),
+            packages: packages::Stores::new(core),
         }
     }
 }
@@ -62,6 +64,7 @@ pub fn routes() -> Router<Arc<Full>> {
         .merge(gitvault_api_release_assets::routes::<Full>())
         .merge(repo_admin::routes())
         .merge(gitvault_api_dependency_graph::routes::<Full>())
+        .merge(gitvault_api_packages::routes::<Full>())
 }
 
 /// Polls a future once. The in-memory stores answer without waiting; a
@@ -87,6 +90,15 @@ pub(crate) fn repo_row(full: &Full, id: gitvault_core::ids::RepoId) -> Option<gi
 /// `repo.public?` for an active repository; anything unreadable is private.
 pub(crate) fn repo_is_public(full: &Full, id: gitvault_core::ids::RepoId) -> bool {
     repo_row(full, id).is_some_and(|r| r.visibility == gitvault_repos::model::Visibility::Public)
+}
+
+/// `simple_repository_hash` for an active repository. `repository_hash`
+/// stands in for it (a superset of its fields).
+pub(crate) fn simple_repository_json(full: &Full, id: gitvault_core::ids::RepoId) -> Option<String> {
+    use gitvault_api::repos::body::{repository_hash, HashOptions};
+    use gitvault_api::repos::ReposBackend;
+    let row = repo_row(full, id)?;
+    serde_json::to_string(&repository_hash(full.repos_config(), &row, HashOptions::default())).ok()
 }
 
 /// Unix seconds.
