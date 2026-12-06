@@ -21,8 +21,6 @@ pub mod json;
 pub mod memory;
 mod query;
 
-/// The domain crate, for embedders that name its store types.
-pub use gitvault_packages;
 
 use std::sync::Arc;
 

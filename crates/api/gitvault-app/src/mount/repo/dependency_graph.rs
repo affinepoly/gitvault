@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use gitvault_api_dependency_graph::gitvault_dependency_graph::memory::{MemGraph, MemVulnerabilities};
+use gitvault_dependency_graph::memory::{MemGraph, MemVulnerabilities};
 use gitvault_api_dependency_graph::{Comparison, DependencyGraphBackend, FileDelta, GraphSettings, RepoGit, RepoGraphFacts};
 use gitvault_core::ids::RepoId;
 use gitvault_core::ports::RefReader;

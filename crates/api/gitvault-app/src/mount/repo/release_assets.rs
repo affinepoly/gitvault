@@ -8,8 +8,8 @@
 use serde_json::Value;
 
 use gitvault_api::releases::{MemReleases, Release};
-use gitvault_api_release_assets::gitvault_blobs::{BlobStore, MemBlobStore, Namespace};
-use gitvault_api_release_assets::gitvault_release_assets::{AssetStore, MemAssets};
+use gitvault_blobs::{BlobStore, MemBlobStore, Namespace};
+use gitvault_release_assets::{AssetStore, MemAssets};
 use gitvault_api_release_assets::serial::asset_body;
 use gitvault_api_release_assets::ReleaseAssetsBackend;
 use gitvault_core::ports::RepoInfo;

@@ -43,9 +43,6 @@ use gitvault_core::ids::RepoId;
 use gitvault_release_assets::AssetStore;
 
 pub use body::BodySource;
-/// The domain and blob crates, for embedders that name their store types.
-pub use gitvault_blobs;
-pub use gitvault_release_assets;
 
 /// What the asset handlers need: the API backend (repositories, authz,
 /// authentication, config), the release store of `gitvault_api::releases`,

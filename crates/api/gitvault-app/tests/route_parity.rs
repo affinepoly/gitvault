@@ -75,6 +75,16 @@ const EXTRAS: &[(&str, &str, &str)] = &[
         "/repositories/{id}/commits/{*rest}",
         "dispatcher: create-commit-comment, commits/*/comments (repository_commit_comments.rb:96); other paths are 404",
     ),
+    (
+        "POST",
+        "/repositories/{id}/statuses/{*rest}",
+        "shares the GET splat; create answers 404 for a sha with a slash, as legacy's :sha (statuses.rb:16)",
+    ),
+    (
+        "POST",
+        "/repositories/{id}/releases/{release_id}/assets",
+        "repos/upload-release-asset, served by legacy's uploads host after the policy checks (policies.rb:34)",
+    ),
 ];
 
 /// Legacy routes that a dispatcher receives but answers 404 for (not

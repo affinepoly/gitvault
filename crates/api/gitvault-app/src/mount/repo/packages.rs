@@ -11,11 +11,11 @@
 use std::future::{ready, Future};
 use std::sync::Arc;
 
-use gitvault_api_packages::gitvault_packages::access::{CredentialAccess, OwnerRelation};
-use gitvault_api_packages::gitvault_packages::memory::{MemPackages, MemRoles};
-use gitvault_api_packages::gitvault_packages::ports::{OwnerInfo, Owners, PackageCredentials};
-use gitvault_api_packages::gitvault_packages::visibility::OwnerPackageSettings;
-use gitvault_api_packages::gitvault_packages::{OwnerId, RepoId, UnixTime, UserId};
+use gitvault_packages::access::{CredentialAccess, OwnerRelation};
+use gitvault_packages::memory::{MemPackages, MemRoles};
+use gitvault_packages::ports::{OwnerInfo, Owners, PackageCredentials};
+use gitvault_packages::visibility::OwnerPackageSettings;
+use gitvault_packages::{OwnerId, RepoId, UnixTime, UserId};
 use gitvault_api_packages::{PackagesBackend, PackagesLookups, PackagesSettings};
 use gitvault_authz::{AbilityStore, OrgRole};
 use gitvault_core::auth::{Credential, Principal};

@@ -23,14 +23,14 @@ use axum::Router;
 
 use gitvault_api::repos::body::{full_repository_hash, repository_hash, HashOptions};
 use gitvault_api::repos::ReposBackend;
-use gitvault_api_repo_admin::gitvault_repo_admin::events::{AdminEvent, AdminEvents};
-use gitvault_api_repo_admin::gitvault_repo_admin::fork::ForkFacts;
-use gitvault_api_repo_admin::gitvault_repo_admin::invitation::{Collaborators, InvitePermission, InviteFacts};
-use gitvault_api_repo_admin::gitvault_repo_admin::memory::{
+use gitvault_repo_admin::events::{AdminEvent, AdminEvents};
+use gitvault_repo_admin::fork::ForkFacts;
+use gitvault_repo_admin::invitation::{Collaborators, InvitePermission, InviteFacts};
+use gitvault_repo_admin::memory::{
     MemAutolinks, MemDeployKeys, MemInvitations, MemKeyScreen, MemStars, MemTopics, RecordingCloner,
     RecordingTransfers,
 };
-use gitvault_api_repo_admin::gitvault_repo_admin::transfer::TransferFacts;
+use gitvault_repo_admin::transfer::TransferFacts;
 use gitvault_api_repo_admin::handlers::{autolinks, forks, invitations, keys, stars, topics};
 use gitvault_api_repo_admin::memory::MemNetwork;
 use gitvault_api_repo_admin::{AdminLookups, AdminPolicy, AdminSettings, RepoAdminBackend, UserGrant};

@@ -25,10 +25,11 @@ async fn send_raw(w: &World, method: &str, uri: &str, headers: &[(&str, &str)], 
     }
     let res = w.app.clone().oneshot(req.body(Body::from(body)).unwrap()).await.unwrap();
     let status = res.status();
+    let headers = res.headers().clone();
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
     let raw = String::from_utf8_lossy(&bytes).into_owned();
     let body = serde_json::from_str(&raw).unwrap_or(Value::Null);
-    Res { status, body, raw }
+    Res { status, body, raw, headers }
 }
 
 #[tokio::test]

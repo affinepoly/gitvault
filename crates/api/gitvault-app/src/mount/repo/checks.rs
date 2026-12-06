@@ -12,10 +12,10 @@ use serde_json::Value;
 
 use gitvault_api_checks::memory::{IndexedChecks, IndexedDeployments};
 use gitvault_api_checks::ChecksBackend;
-use gitvault_api_checks::gitvault_checks::check::CheckRun;
-use gitvault_api_checks::gitvault_checks::deployment::Deployment;
-use gitvault_api_checks::gitvault_checks::memory::MemStatuses;
-use gitvault_api_checks::gitvault_checks::status::CommitStatus;
+use gitvault_checks::check::CheckRun;
+use gitvault_checks::deployment::Deployment;
+use gitvault_checks::memory::MemStatuses;
+use gitvault_checks::status::CommitStatus;
 use gitvault_core::{Oid, RepoId, StorageError};
 
 use crate::state::{Full, Git};
