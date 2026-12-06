@@ -189,7 +189,9 @@ function ManageAccess({ data, entries, inOrg, reload }: { data: AccessData; entr
         ) : null}
       </div>
       {empty ? (
-        <div className={`${styles.box} text-center px-4 py-6`}>
+        // Primer buttons are flex boxes, so `text-center` alone leaves the button at the left edge;
+        // a centred column matches legacy's blankslate (icon, heading, button under each other).
+        <div className={`${styles.box} d-flex flex-column flex-items-center text-center px-4 py-6`}>
           <PersonAddIcon size={56} className="fgColor-muted mb-3" />
           <h3 className="mb-3">You haven't invited any collaborators yet</h3>
           <Button size="small" onClick={() => setAdding('user')}>
