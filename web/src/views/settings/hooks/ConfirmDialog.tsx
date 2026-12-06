@@ -46,11 +46,11 @@ export function ConfirmDialog({
       onClose={onClose}
       width="medium"
       renderFooter={() => (
-        <div className="p-3 border-top">
+        <Dialog.Footer>
           <Button block variant={danger ? 'danger' : 'default'} onClick={() => void confirm()} disabled={busy}>
             {confirmLabel}
           </Button>
-        </div>
+        </Dialog.Footer>
       )}
     >
       {banner ? (

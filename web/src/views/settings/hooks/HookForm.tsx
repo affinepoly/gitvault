@@ -226,7 +226,7 @@ export function HookForm({
           title="Are you sure?"
           onClose={() => setConfirmInsecure(false)}
           renderFooter={() => (
-            <div className="p-3 border-top">
+            <Dialog.Footer>
               <Button
                 block
                 variant="danger"
@@ -237,7 +237,7 @@ export function HookForm({
               >
                 Disable, I understand my webhooks may not be secure
               </Button>
-            </div>
+            </Dialog.Footer>
           )}
         >
           <Flash full variant="danger" style={{ margin: 'calc(var(--base-size-16) * -1) calc(var(--base-size-16) * -1) var(--base-size-16)' }}>

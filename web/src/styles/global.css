@@ -55,3 +55,13 @@ body {
 .gap-2 { gap: var(--base-size-8); }
 .gap-3 { gap: var(--base-size-16); }
 .gap-4 { gap: var(--base-size-24); }
+
+/* Dialog footers keep the divider legacy dialogs show (`Primer::Alpha::Dialog::Footer`
+   `show_divider: true`; the legacy Primer React Dialog footer had a top border too). Primer
+   React 38 only draws a border while the body scrolls; this rule draws it always, over that
+   scroll border (the footer is stacked above the body), so the two never double up. One place
+   for every Dialog, ConfirmationDialog and useConfirm in the app. */
+[data-component='Dialog.Footer'] {
+  margin-top: calc(-1 * var(--borderWidth-thin));
+  border-top: var(--borderWidth-thin) solid var(--borderColor-default);
+}
