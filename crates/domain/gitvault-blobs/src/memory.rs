@@ -28,23 +28,16 @@ impl MemBlobStore {
 }
 
 impl BlobStore for MemBlobStore {
-    fn put<S: ByteSource>(
-        &self,
-        ns: Namespace,
-        mut src: S,
-        opts: PutOptions,
-    ) -> impl Future<Output = Result<StoredBlob, BlobError>> + Send {
-        async move {
-            let mut h = Hasher::new(opts)?;
-            let mut buf = BytesMut::new();
-            while let Some(chunk) = src.next_chunk().await.map_err(BlobError::Source)? {
-                h.update(&chunk)?;
-                buf.extend_from_slice(&chunk);
-            }
-            let stored = h.finish()?;
-            self.blobs.lock().unwrap().entry((ns, stored.oid.clone())).or_insert_with(|| buf.freeze());
-            Ok(stored)
+    async fn put<S: ByteSource>(&self, ns: Namespace, mut src: S, opts: PutOptions) -> Result<StoredBlob, BlobError> {
+        let mut h = Hasher::new(opts)?;
+        let mut buf = BytesMut::new();
+        while let Some(chunk) = src.next_chunk().await.map_err(BlobError::Source)? {
+            h.update(&chunk)?;
+            buf.extend_from_slice(&chunk);
         }
+        let stored = h.finish()?;
+        self.blobs.lock().unwrap().entry((ns, stored.oid.clone())).or_insert_with(|| buf.freeze());
+        Ok(stored)
     }
 
     fn stat<'a>(&'a self, ns: Namespace, oid: &'a str) -> impl Future<Output = Result<Option<u64>, BlobError>> + Send + 'a {

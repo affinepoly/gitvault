@@ -10,7 +10,6 @@
 //! All file I/O goes through `tokio::fs` (fundamental 05: no blocking calls
 //! in async code).
 
-use std::future::Future;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -81,72 +80,59 @@ fn not_found_is_none<T>(r: io::Result<T>) -> Result<Option<T>, BlobError> {
 }
 
 impl BlobStore for LocalFsBlobStore {
-    fn put<S: ByteSource>(
-        &self,
-        ns: Namespace,
-        src: S,
-        opts: PutOptions,
-    ) -> impl Future<Output = Result<StoredBlob, BlobError>> + Send {
-        async move {
-            let tmp = self.temp_path(ns);
-            let stored = match self.write_temp(&tmp, src, opts).await {
-                Ok(s) => s,
-                Err(e) => {
-                    let _ = tokio::fs::remove_file(&tmp).await;
-                    return Err(e);
-                }
-            };
-            let dest = self.path_for(ns, &stored.oid);
-            let placed = async {
-                if tokio::fs::try_exists(&dest).await? {
-                    tokio::fs::remove_file(&tmp).await?;
-                    return Ok(());
-                }
-                if let Some(dir) = dest.parent() {
-                    tokio::fs::create_dir_all(dir).await?;
-                }
-                tokio::fs::rename(&tmp, &dest).await
-            }
-            .await;
-            if let Err(e) = placed {
+    async fn put<S: ByteSource>(&self, ns: Namespace, src: S, opts: PutOptions) -> Result<StoredBlob, BlobError> {
+        let tmp = self.temp_path(ns);
+        let stored = match self.write_temp(&tmp, src, opts).await {
+            Ok(s) => s,
+            Err(e) => {
                 let _ = tokio::fs::remove_file(&tmp).await;
-                return Err(BlobError::Storage(e));
+                return Err(e);
             }
-            Ok(stored)
+        };
+        let dest = self.path_for(ns, &stored.oid);
+        let placed = async {
+            if tokio::fs::try_exists(&dest).await? {
+                tokio::fs::remove_file(&tmp).await?;
+                return Ok(());
+            }
+            if let Some(dir) = dest.parent() {
+                tokio::fs::create_dir_all(dir).await?;
+            }
+            tokio::fs::rename(&tmp, &dest).await
         }
+        .await;
+        if let Err(e) = placed {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            return Err(BlobError::Storage(e));
+        }
+        Ok(stored)
     }
 
-    fn stat<'a>(&'a self, ns: Namespace, oid: &'a str) -> impl Future<Output = Result<Option<u64>, BlobError>> + Send + 'a {
-        async move {
-            let oid = normalize(oid)?;
-            Ok(not_found_is_none(tokio::fs::metadata(self.path_for(ns, &oid)).await)?.map(|m| m.len()))
-        }
+    async fn stat(&self, ns: Namespace, oid: &str) -> Result<Option<u64>, BlobError> {
+        let oid = normalize(oid)?;
+        Ok(not_found_is_none(tokio::fs::metadata(self.path_for(ns, &oid)).await)?.map(|m| m.len()))
     }
 
-    fn open<'a>(&'a self, ns: Namespace, oid: &'a str) -> impl Future<Output = Result<Option<BlobRead>, BlobError>> + Send + 'a {
-        async move {
-            let oid = normalize(oid)?;
-            let Some(file) = not_found_is_none(tokio::fs::File::open(self.path_for(ns, &oid)).await)? else {
-                return Ok(None);
-            };
-            let size = file.metadata().await.map_err(BlobError::Storage)?.len();
-            let body = futures_util::stream::unfold(Some(file), |state| async move {
-                let mut file = state?;
-                let mut buf = BytesMut::with_capacity(READ_CHUNK);
-                match file.read_buf(&mut buf).await {
-                    Ok(0) => None,
-                    Ok(_) => Some((Ok(buf.freeze()), Some(file))),
-                    Err(e) => Some((Err(e), None)),
-                }
-            });
-            Ok(Some(BlobRead { size, body: Box::pin(body) }))
-        }
+    async fn open(&self, ns: Namespace, oid: &str) -> Result<Option<BlobRead>, BlobError> {
+        let oid = normalize(oid)?;
+        let Some(file) = not_found_is_none(tokio::fs::File::open(self.path_for(ns, &oid)).await)? else {
+            return Ok(None);
+        };
+        let size = file.metadata().await.map_err(BlobError::Storage)?.len();
+        let body = futures_util::stream::unfold(Some(file), |state| async move {
+            let mut file = state?;
+            let mut buf = BytesMut::with_capacity(READ_CHUNK);
+            match file.read_buf(&mut buf).await {
+                Ok(0) => None,
+                Ok(_) => Some((Ok(buf.freeze()), Some(file))),
+                Err(e) => Some((Err(e), None)),
+            }
+        });
+        Ok(Some(BlobRead { size, body: Box::pin(body) }))
     }
 
-    fn delete<'a>(&'a self, ns: Namespace, oid: &'a str) -> impl Future<Output = Result<bool, BlobError>> + Send + 'a {
-        async move {
-            let oid = normalize(oid)?;
-            Ok(not_found_is_none(tokio::fs::remove_file(self.path_for(ns, &oid)).await)?.is_some())
-        }
+    async fn delete(&self, ns: Namespace, oid: &str) -> Result<bool, BlobError> {
+        let oid = normalize(oid)?;
+        Ok(not_found_is_none(tokio::fs::remove_file(self.path_for(ns, &oid)).await)?.is_some())
     }
 }
