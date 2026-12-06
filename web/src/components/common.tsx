@@ -28,7 +28,11 @@ export function useAsync<T>(load: () => Promise<T>, deps: DependencyList): Async
   useEffect(() => {
     let live = true;
     setState({ status: 'loading' });
-    load().then(
+    // A loader that throws before returning its promise (an API path builder refusing `..`) lands
+    // in the error state too.
+    Promise.resolve()
+      .then(load)
+      .then(
       (data) => live && setState({ status: 'ok', data }),
       (error: unknown) => live && setState({ status: 'error', error }),
     );

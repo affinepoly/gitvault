@@ -22,7 +22,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApi } from '../../../app/ApiContext';
 import { repoTabPath } from '../../../app/paths';
 import { ApiError } from '../../../api';
-import { send, repoBase } from '../../../api/http';
+import { send, repoBase, seg } from '../../../api/http';
 import { branchNames, repoSettings, updateRepo, type RepoSettings, type RepoUpdate } from '../../../api/settings/repo';
 import { ErrorBox } from '../../../components/common';
 import { useCurrentRepo } from '../../../repos/RepoContext';
@@ -258,7 +258,7 @@ function DefaultBranch({ repo, onChange }: { repo: RepoSettings; onChange: (bran
               buttonType: 'primary',
               content: busy ? 'Saving…' : 'Rename branch',
               disabled: busy || !newName.trim() || newName.trim() === repo.default_branch,
-              onClick: () => run(send(api, 'POST', `${repoBase(loc.owner, loc.repo)}/branches/${encodeURIComponent(repo.default_branch)}/rename`, { new_name: newName.trim() }), newName.trim()),
+              onClick: () => run(send(api, 'POST', `${repoBase(loc.owner, loc.repo)}/branches/${seg(repo.default_branch)}/rename`, { new_name: newName.trim() }), newName.trim()),
             },
           ]}
         >

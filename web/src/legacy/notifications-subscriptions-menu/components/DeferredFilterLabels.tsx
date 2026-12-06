@@ -5,6 +5,7 @@ import {useCallback, useEffect, useState} from 'react'
 import {ActionList, ActionMenu, Button} from '@primer/react'
 import {TriangleDownIcon} from '@primer/octicons-react'
 
+import {repoBase} from '../../../api/http'
 import {useApi} from '../../../app/ApiContext'
 import type {LabelPickerLabel} from '../types'
 
@@ -25,7 +26,7 @@ function DeferredFilterLabels({owner, repo, selectedLabels, labelsText, onSelect
     if (!open || labels) return
     let live = true
     api
-      .get<LabelPickerLabel[]>(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/labels?per_page=100`)
+      .get<LabelPickerLabel[]>(`${repoBase(owner, repo)}/labels?per_page=100`)
       .then(
         l => live && setLabels(l),
         () => live && setLabels([]),

@@ -61,3 +61,20 @@ export function safeReturnTo(search: string): string {
   const v = new URLSearchParams(search).get('return_to') ?? '';
   return v.startsWith('/') && !v.startsWith('//') && !v.startsWith('/\\') && !v.startsWith('/login') ? v : '/';
 }
+
+/**
+ * True when a route path has a `.` or `..` segment once percent-decoded (`/%2e%2e/x`). The router
+ * would hand `..` to the pages as a param and the API path builders refuse it; such routes render
+ * the not-found page instead.
+ */
+export function hasDotSegment(pathname: string): boolean {
+  return pathname.split('/').some((seg) => {
+    let s = seg;
+    try {
+      s = decodeURIComponent(seg);
+    } catch {
+      return false;
+    }
+    return s === '.' || s === '..';
+  });
+}

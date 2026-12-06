@@ -11,7 +11,7 @@
  *
  * The API masks the secret as `********` (`Hook#masked_config`); the UI never shows it.
  */
-import type { Client } from '../client';
+import { pathSeg, type Client } from '../client';
 import { repoBase, send } from '../http';
 import type { RepoLocLike } from './repo';
 
@@ -72,15 +72,15 @@ export interface HookDelivery extends HookDeliveryItem {
 }
 
 export const hooks = (api: Client, r: RepoLocLike) => api.get<Hook[]>(`${base(r)}?per_page=100`);
-export const hook = (api: Client, r: RepoLocLike, id: number | string) => api.get<Hook>(`${base(r)}/${encodeURIComponent(String(id))}`);
+export const hook = (api: Client, r: RepoLocLike, id: number | string) => api.get<Hook>(`${base(r)}/${pathSeg(id)}`);
 export const createHook = (api: Client, r: RepoLocLike, body: HookWrite) => send<Hook>(api, 'POST', base(r), { name: 'web', ...body });
 /** Events and active flag; config goes through `updateHookConfig` so an unchanged secret is kept. */
 export const updateHook = (api: Client, r: RepoLocLike, id: number, body: Omit<HookWrite, 'config' | 'name'>) => send<Hook>(api, 'PATCH', `${base(r)}/${id}`, body);
 export const updateHookConfig = (api: Client, r: RepoLocLike, id: number, config: HookConfig) => send<HookConfig>(api, 'PATCH', `${base(r)}/${id}/config`, config);
 export const deleteHook = (api: Client, r: RepoLocLike, id: number) => send(api, 'DELETE', `${base(r)}/${id}`);
 export const pingHook = (api: Client, r: RepoLocLike, id: number) => send(api, 'POST', `${base(r)}/${id}/pings`);
-export const hookDeliveries = (api: Client, r: RepoLocLike, id: number | string) => api.get<HookDeliveryItem[]>(`${base(r)}/${encodeURIComponent(String(id))}/deliveries?per_page=30`);
+export const hookDeliveries = (api: Client, r: RepoLocLike, id: number | string) => api.get<HookDeliveryItem[]>(`${base(r)}/${pathSeg(id)}/deliveries?per_page=30`);
 export const hookDelivery = (api: Client, r: RepoLocLike, id: number | string, deliveryId: number) =>
-  api.get<HookDelivery>(`${base(r)}/${encodeURIComponent(String(id))}/deliveries/${deliveryId}`);
+  api.get<HookDelivery>(`${base(r)}/${pathSeg(id)}/deliveries/${deliveryId}`);
 export const redeliver = (api: Client, r: RepoLocLike, id: number | string, deliveryId: number) =>
-  send(api, 'POST', `${base(r)}/${encodeURIComponent(String(id))}/deliveries/${deliveryId}/attempts`);
+  send(api, 'POST', `${base(r)}/${pathSeg(id)}/deliveries/${deliveryId}/attempts`);

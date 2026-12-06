@@ -17,7 +17,7 @@
  *
  * The pure helpers follow Gollum as ported in gitvault-wikis/src/page.rs.
  */
-import type { Client } from './client';
+import { pathSeg, type Client } from './client';
 import { getPage, qs, repoBase, request, type Page } from './http';
 
 /** `PageFormat::EDITABLE` in `FORMAT_NAMES` order, with the display names. */
@@ -95,7 +95,7 @@ export interface WikiPageInput {
 }
 
 const wikiBase = (owner: string, repo: string) => `${repoBase(owner, repo)}/wiki`;
-const pageUrl = (owner: string, repo: string, slug: string) => `${wikiBase(owner, repo)}/pages/${encodeURIComponent(slug)}`;
+const pageUrl = (owner: string, repo: string, slug: string) => `${wikiBase(owner, repo)}/pages/${pathSeg(slug)}`;
 
 export const getWikiInfo = (api: Client, owner: string, repo: string): Promise<WikiInfo> => api.get(wikiBase(owner, repo));
 export const listWikiPages = (api: Client, owner: string, repo: string): Promise<WikiPageSummary[]> => api.get(`${wikiBase(owner, repo)}/pages`);

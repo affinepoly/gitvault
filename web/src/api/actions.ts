@@ -9,7 +9,7 @@
  * GETs go through the cached `Client`; writes use `send` (which drops the
  * cache). Per-job logs are plain text (`GET .../actions/jobs/{id}/logs`).
  */
-import { ApiError, errorFromBody, parseRateLimit, type Client } from './client';
+import { ApiError, apiUrl, errorFromBody, parseRateLimit, pathSeg, type Client } from './client';
 import { qs, repoBase, send } from './http';
 
 export type RunStatus = 'requested' | 'queued' | 'pending' | 'waiting' | 'in_progress' | 'completed';
@@ -154,26 +154,26 @@ export async function listWorkflows(api: Client, owner: string, repo: string, pa
 }
 
 export function getWorkflow(api: Client, owner: string, repo: string, idOrFile: string | number): Promise<Workflow> {
-  return api.get(`${base(owner, repo)}/workflows/${encodeURIComponent(String(idOrFile))}`);
+  return api.get(`${base(owner, repo)}/workflows/${pathSeg(idOrFile)}`);
 }
 
 export function listRuns(api: Client, owner: string, repo: string, p: RunListParams = {}): Promise<{ total_count: number; workflow_runs: WorkflowRun[] }> {
   const { workflow, ...rest } = p;
-  const path = workflow !== undefined ? `${base(owner, repo)}/workflows/${encodeURIComponent(String(workflow))}/runs` : `${base(owner, repo)}/runs`;
+  const path = workflow !== undefined ? `${base(owner, repo)}/workflows/${pathSeg(workflow)}/runs` : `${base(owner, repo)}/runs`;
   return api.get(path + qs({ ...rest }));
 }
 
 export const getRun = (api: Client, owner: string, repo: string, runId: number | string): Promise<WorkflowRun> =>
-  api.get(`${base(owner, repo)}/runs/${encodeURIComponent(String(runId))}`);
+  api.get(`${base(owner, repo)}/runs/${pathSeg(runId)}`);
 
 export const listJobs = (api: Client, owner: string, repo: string, runId: number | string): Promise<{ total_count: number; jobs: Job[] }> =>
-  api.get(`${base(owner, repo)}/runs/${encodeURIComponent(String(runId))}/jobs?per_page=100`);
+  api.get(`${base(owner, repo)}/runs/${pathSeg(runId)}/jobs?per_page=100`);
 
 export const getJob = (api: Client, owner: string, repo: string, jobId: number | string): Promise<Job> =>
-  api.get(`${base(owner, repo)}/jobs/${encodeURIComponent(String(jobId))}`);
+  api.get(`${base(owner, repo)}/jobs/${pathSeg(jobId)}`);
 
 export const listRunArtifacts = (api: Client, owner: string, repo: string, runId: number | string): Promise<{ total_count: number; artifacts: Artifact[] }> =>
-  api.get(`${base(owner, repo)}/runs/${encodeURIComponent(String(runId))}/artifacts?per_page=100`);
+  api.get(`${base(owner, repo)}/runs/${pathSeg(runId)}/artifacts?per_page=100`);
 
 /** Check-run id of a job, from its `check_run_url` (`.../check-runs/{id}`), falling back to the job id. */
 export function checkRunId(job: Pick<Job, 'id' | 'check_run_url'>): number {
@@ -194,7 +194,7 @@ export async function jobLogs(api: Client, owner: string, repo: string, jobId: n
   if (t) headers.Authorization = `token ${t}`;
   let res: Response;
   try {
-    res = await api.fetchImpl(`${api.base}${base(owner, repo)}/jobs/${encodeURIComponent(String(jobId))}/logs`, { headers, cache: 'no-cache' });
+    res = await api.fetchImpl(apiUrl(api.base, `${base(owner, repo)}/jobs/${pathSeg(jobId)}/logs`), { headers, cache: 'no-cache' });
   } catch (e) {
     throw new ApiError(0, `Network error: ${e instanceof Error ? e.message : String(e)}`, undefined);
   }
@@ -217,7 +217,7 @@ export async function jobLogs(api: Client, owner: string, repo: string, jobId: n
   return text;
 }
 
-const runPath = (owner: string, repo: string, runId: number | string) => `${base(owner, repo)}/runs/${encodeURIComponent(String(runId))}`;
+const runPath = (owner: string, repo: string, runId: number | string) => `${base(owner, repo)}/runs/${pathSeg(runId)}`;
 
 export const cancelRun = (api: Client, owner: string, repo: string, runId: number | string) => send(api, 'POST', `${runPath(owner, repo, runId)}/cancel`);
 export const rerunRun = (api: Client, owner: string, repo: string, runId: number | string, enableDebugLogging = false) =>
@@ -225,7 +225,7 @@ export const rerunRun = (api: Client, owner: string, repo: string, runId: number
 export const rerunFailedJobs = (api: Client, owner: string, repo: string, runId: number | string, enableDebugLogging = false) =>
   send(api, 'POST', `${runPath(owner, repo, runId)}/rerun-failed-jobs`, { enable_debug_logging: enableDebugLogging });
 export const rerunJob = (api: Client, owner: string, repo: string, jobId: number | string, enableDebugLogging = false) =>
-  send(api, 'POST', `${base(owner, repo)}/jobs/${encodeURIComponent(String(jobId))}/rerun`, { enable_debug_logging: enableDebugLogging });
+  send(api, 'POST', `${base(owner, repo)}/jobs/${pathSeg(jobId)}/rerun`, { enable_debug_logging: enableDebugLogging });
 export const deleteRun = (api: Client, owner: string, repo: string, runId: number | string) => send(api, 'DELETE', runPath(owner, repo, runId));
 export const deleteArtifact = (api: Client, owner: string, repo: string, artifactId: number) =>
   send(api, 'DELETE', `${base(owner, repo)}/artifacts/${artifactId}`);

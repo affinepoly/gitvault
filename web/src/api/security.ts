@@ -14,7 +14,7 @@
  * map it to the REST query parameters.
  */
 import type { Client } from './client';
-import { decodeBlob } from './client';
+import { decodeBlob, encPath, pathSeg } from './client';
 import { countItems, getPage, qs, repoBase, request, type Page, type Query } from './http';
 
 export interface SecurityUser {
@@ -466,7 +466,7 @@ export const updateSecretScanningAlert = async (api: Client, owner: string, repo
 export const listAdvisories = (api: Client, owner: string, repo: string, state?: AdvisoryState) =>
   api.get<RepositoryAdvisory[]>(`${repoBase(owner, repo)}/security-advisories${qs({ state, per_page: 100 })}`);
 export const getAdvisory = (api: Client, owner: string, repo: string, ghsa: string) =>
-  api.get<RepositoryAdvisory>(`${repoBase(owner, repo)}/security-advisories/${encodeURIComponent(ghsa)}`);
+  api.get<RepositoryAdvisory>(`${repoBase(owner, repo)}/security-advisories/${pathSeg(ghsa)}`);
 
 /** Total open alerts of one kind; null when the endpoint is not served. */
 export async function openAlertCount(api: Client, owner: string, repo: string, kind: 'dependabot' | 'code-scanning' | 'secret-scanning'): Promise<number | null> {
@@ -510,7 +510,7 @@ export async function securityPolicy(api: Client, owner: string, repo: string): 
   for (const path of SECURITY_POLICY_PATHS) {
     try {
       const c = await api.get<{ type: string; path: string; content?: string; encoding?: string; html_url?: string }>(
-        `${repoBase(owner, repo)}/contents/${path.split('/').map(encodeURIComponent).join('/')}`,
+        `${repoBase(owner, repo)}/contents/${encPath(path)}`,
       );
       if (c.type !== 'file' || !c.content) continue;
       const text = c.encoding === 'base64' ? decodeBlob(c.content) : c.content;

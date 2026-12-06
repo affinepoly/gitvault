@@ -8,7 +8,8 @@ import { PageSuspense } from '../components/lazy';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { ShellProvider } from '../shell/ShellContext';
 import { GlobalNavBar } from '../shell/global-navigation/bar/GlobalNavBar';
-import { isPlainClick, routablePath } from './navigation';
+import { hasDotSegment, isPlainClick, routablePath } from './navigation';
+import { NotFound } from '../views/NotFound';
 
 /** App frame: legacy global navigation bar, routed page, rate-limit footer. */
 export function App() {
@@ -60,7 +61,7 @@ function Main() {
   return (
     <main id="main" tabIndex={-1} ref={ref} className="app-main">
       <ErrorBoundary resetKey={location.pathname}>
-        <PageSuspense>{element}</PageSuspense>
+        <PageSuspense>{hasDotSegment(location.pathname) ? <NotFound /> : element}</PageSuspense>
       </ErrorBoundary>
     </main>
   );

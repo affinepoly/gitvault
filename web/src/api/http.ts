@@ -5,7 +5,7 @@
  * `request` (issue and pull request clients) supports any method, a JSON body,
  * and returns the response headers (for `Link` pagination) with the body.
  */
-import { ApiError, errorFromBody, parseRateLimit, type Client } from './client';
+import { ApiError, apiUrl, errorFromBody, parseRateLimit, pathSeg, type Client } from './client';
 
 export type Query = Record<string, string | number | boolean | undefined | null>;
 
@@ -18,7 +18,7 @@ export function qs(params: Query): string {
 }
 
 /** Path segment encoding for logins, repository names and similar. */
-export const seg = (s: string): string => encodeURIComponent(s);
+export const seg = (s: string | number): string => pathSeg(s);
 
 /**
  * Send a write request with the client's base URL and token. JSON bodies are
@@ -32,7 +32,7 @@ export async function send<T = undefined>(api: Client, method: 'POST' | 'PUT' | 
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   let res: Response;
   try {
-    res = await fetch(api.base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    res = await fetch(apiUrl(api.base, path), { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch (e) {
     throw new ApiError(0, `Network error: ${e instanceof Error ? e.message : String(e)}`, undefined);
   }
@@ -60,7 +60,7 @@ export interface HttpResult<T> {
 }
 
 /** `/repos/{owner}/{repo}` with both segments percent-encoded. */
-export const repoBase = (owner: string, repo: string) => `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+export const repoBase = (owner: string, repo: string) => `/repos/${pathSeg(owner)}/${pathSeg(repo)}`;
 
 export async function request<T>(client: Client, method: string, path: string, body?: unknown): Promise<HttpResult<T>> {
   const headers: Record<string, string> = { Accept: 'application/json' };
@@ -77,7 +77,7 @@ export async function request<T>(client: Client, method: string, path: string, b
   let res: Response;
   try {
     // FetchLike only declares `headers`; the default implementation passes the whole init on.
-    res = await client.fetchImpl(client.base + path, init);
+    res = await client.fetchImpl(apiUrl(client.base, path), init);
   } catch (e) {
     throw new ApiError(0, `Network error: ${e instanceof Error ? e.message : String(e)}`, undefined);
   }

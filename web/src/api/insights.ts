@@ -10,7 +10,7 @@
  * the legacy `fetchJsonPoll` (1 s, then x1.5) a few times and then reports `computing`.
  * Pure aggregation helpers are exported for the unit tests (insights.test.ts).
  */
-import type { Client } from './client';
+import { pathSeg, type Client } from './client';
 import type { Commit, Comparison, Release, Repo } from './types';
 import { getPage, qs, repoBase, request, type Page } from './http';
 
@@ -398,7 +398,7 @@ export async function loadPulse(
   const head = inPeriod[0]?.sha;
   const baseSha = before[0]?.sha ?? inPeriod.at(-1)?.parents[0]?.sha;
   if (head && baseSha && baseSha !== head) {
-    const cmp = await opt('compare', api.get<Comparison>(`${base}/compare/${encodeURIComponent(baseSha)}...${encodeURIComponent(head)}`), null);
+    const cmp = await opt('compare', api.get<Comparison>(`${base}/compare/${pathSeg(baseSha)}...${pathSeg(head)}`), null);
     for (const f of cmp?.files ?? []) (files++, (additions += f.additions), (deletions += f.deletions));
   }
   const overview = computeOverview({ pulls, issues, releases, since, until: now, period, paths });

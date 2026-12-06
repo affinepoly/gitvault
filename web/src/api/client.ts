@@ -83,8 +83,42 @@ export function errorFromBody(status: number, text: string): ApiError {
   return new ApiError(status, text.trim() || `HTTP ${status}`, undefined);
 }
 
-/** Percent-encode each path segment but keep the slashes (ref names, paths). */
-export const encPath = (p: string): string => p.split('/').map(encodeURIComponent).join('/');
+/**
+ * One API path segment, percent-encoded. `encodeURIComponent` keeps `.` and `..`, and the browser
+ * resolves such segments (`/api/repos/../../x` is fetched as `/x`, with the token), and an empty
+ * segment changes the resource (`/users/` is the API index). All three are refused with a 404,
+ * so a route param like `%2e%2e` ends on the not-found state instead of another URL.
+ */
+export function pathSeg(s: string | number): string {
+  const v = String(s);
+  if (v === '' || v === '.' || v === '..') throw new ApiError(404, 'Not Found', undefined);
+  return encodeURIComponent(v);
+}
+
+/** Percent-encode each path segment but keep the slashes (ref names, paths); `''` stays `''`. */
+export const encPath = (p: string): string => (p === '' ? '' : p.split('/').map(pathSeg).join('/'));
+
+/**
+ * The full URL of an API `path` below `base`, refusing (before any request, so before the token is
+ * attached) every path that resolves outside the base path or origin. Every request that carries
+ * the token goes through here.
+ */
+export function apiUrl(base: string, path: string): string {
+  const origin = typeof location !== 'undefined' && location.origin && location.origin !== 'null' ? location.origin : 'http://localhost';
+  const full = base + path;
+  let root: URL;
+  let target: URL;
+  try {
+    root = new URL(base.endsWith('/') ? base : `${base}/`, origin);
+    target = new URL(full, origin);
+  } catch {
+    throw new ApiError(400, 'Refused a request to an invalid API URL', undefined);
+  }
+  if (target.origin !== root.origin || !`${target.pathname}/`.startsWith(root.pathname)) {
+    throw new ApiError(400, 'Refused a request outside the API', undefined);
+  }
+  return full;
+}
 
 /** Decode a base64 blob to text. Returns null for binary content (contains NUL). */
 export function decodeBlob(b64: string): string | null {
@@ -180,7 +214,7 @@ export class Client {
     if (t) headers.Authorization = `token ${t}`;
     let res: Response;
     try {
-      res = await this.fetchImpl(this.base + path, { headers, cache: 'no-cache' });
+      res = await this.fetchImpl(apiUrl(this.base, path), { headers, cache: 'no-cache' });
     } catch (e) {
       throw new ApiError(0, `Network error: ${e instanceof Error ? e.message : String(e)}`, undefined);
     }
@@ -205,7 +239,7 @@ export class Client {
   }
   /** Look a repository up by numeric id (used to redirect old `/repo/{id}` links). */
   repoById(id: number | string): Promise<Repo> {
-    return this.get(`/repositories/${encodeURIComponent(String(id))}`);
+    return this.get(`/repositories/${pathSeg(id)}`);
   }
   repo(r: RepoRef): Promise<Repo> {
     return this.get(repoBase(r));
@@ -221,10 +255,10 @@ export class Client {
     return this.get(`${repoBase(r)}/git/matching-refs/${encPath(prefix)}`);
   }
   tree(r: RepoRef, sha: string, recursive = false): Promise<Tree> {
-    return this.get(`${repoBase(r)}/git/trees/${encodeURIComponent(sha)}${recursive ? '?recursive=1' : ''}`);
+    return this.get(`${repoBase(r)}/git/trees/${pathSeg(sha)}${recursive ? '?recursive=1' : ''}`);
   }
   blob(r: RepoRef, sha: string): Promise<Blob> {
-    return this.get(`${repoBase(r)}/git/blobs/${encodeURIComponent(sha)}`);
+    return this.get(`${repoBase(r)}/git/blobs/${pathSeg(sha)}`);
   }
   /** Commits on `sha` (a ref or commit), optionally touching `path`. `total` comes from the `Link` header. */
   async commits(r: RepoRef, opts: { sha?: string; path?: string; perPage?: number } = {}): Promise<{ commits: Commit[]; total: number | null }> {
@@ -265,7 +299,7 @@ export interface RepoRef {
   repo: string;
 }
 
-export const repoBase = (r: RepoRef): string => `/repos/${encodeURIComponent(r.owner)}/${encodeURIComponent(r.repo)}`;
+export const repoBase = (r: RepoRef): string => `/repos/${pathSeg(r.owner)}/${pathSeg(r.repo)}`;
 
 /**
  * Item count from a `Link` header when one item is requested per page: the `last` page number.
