@@ -502,3 +502,25 @@ fn mem_backend_implements_the_trait() {
     fn takes<T: TimelineBackend>() {}
     takes::<B>();
 }
+
+#[tokio::test]
+async fn comments_keep_the_issue_counter() {
+    let w = world().await;
+    async fn count(w: &W) -> u64 {
+        w.b.issues.issue_by_id(w.issue).await.unwrap().unwrap().comments
+    }
+    assert_eq!(count(&w).await, 0);
+    let a = comment(&w, 1, "reader", "one").await;
+    comment(&w, 1, "writer", "two").await;
+    assert_eq!(count(&w).await, 2);
+    // Edits do not change it; deletes do.
+    call(&w, "PATCH", &format!("/repositories/42/issues/comments/{}", a["id"]), Some("reader"), Some(json!({"body": "1"}))).await;
+    assert_eq!(count(&w).await, 2);
+    let r = call(&w, "DELETE", &format!("/repositories/42/issues/comments/{}", a["id"]), Some("writer"), None).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    assert_eq!(count(&w).await, 1);
+    // Spammy authors' comments are not counted (`comments.not_spammy`).
+    w.b.mark_spammy(READER);
+    comment(&w, 1, "reader", "spam").await;
+    assert_eq!(count(&w).await, 1);
+}

@@ -103,6 +103,7 @@ fn pull_requests_have_no_state_reason() {
         id: IssueId(1), repo: r1(), number: IssueNumber(1), kind: IssueKind::PullRequest(PullRequestId(1)),
         author: ALICE, title: "t".into(), body: None, state: IssueState::Open, state_reason: None,
         closed_by: None, locked: false, lock_reason: None, labels: vec![], assignees: vec![], milestone: None,
+        created_at: 0, updated_at: 0, closed_at: None, comments: 0,
     };
     i.close(ALICE, Some(StateReason::NotPlanned)).unwrap();
     assert_eq!(i.state_reason, None);
@@ -282,4 +283,54 @@ async fn sub_issue_rules() {
 fn strips_spammy_combining_marks() {
     assert_eq!(strip_spammy_unicode("a\u{301}\u{301}\u{301}\u{301}b"), "ab");
     assert_eq!(strip_spammy_unicode("e\u{301}"), "e\u{301}");
+}
+
+#[tokio::test]
+async fn timestamps_and_comment_counter() {
+    let s = MemIssueStore::new();
+    s.set_now(Some(1_000));
+    let mut i = issue(&s, "a").await;
+    assert_eq!((i.created_at, i.updated_at, i.closed_at, i.comments), (1_000, 1_000, None, 0));
+
+    // A save that changes nothing leaves updated_at alone.
+    s.set_now(Some(2_000));
+    s.save_issue(&i).await.unwrap();
+    assert_eq!(s.issue_by_id(i.id).await.unwrap().unwrap().updated_at, 1_000);
+
+    // Close: closed_at and updated_at; callers cannot forge either.
+    i.close(ALICE, None).unwrap();
+    i.closed_at = Some(5);
+    i.created_at = 7;
+    s.save_issue(&i).await.unwrap();
+    let stored = s.issue_by_id(i.id).await.unwrap().unwrap();
+    assert_eq!((stored.created_at, stored.updated_at, stored.closed_at), (1_000, 2_000, Some(2_000)));
+
+    // Still closed: closed_at kept (`closed_at ||= now`).
+    s.set_now(Some(3_000));
+    let mut again = stored.clone();
+    again.title = "b".into();
+    s.save_issue(&again).await.unwrap();
+    let stored = s.issue_by_id(i.id).await.unwrap().unwrap();
+    assert_eq!((stored.updated_at, stored.closed_at), (3_000, Some(2_000)));
+
+    // Reopen clears it.
+    let mut open = stored.clone();
+    open.reopen().unwrap();
+    s.save_issue(&open).await.unwrap();
+    assert_eq!(s.issue_by_id(i.id).await.unwrap().unwrap().closed_at, None);
+
+    // The counter: bumps updated_at only when it changes; saves keep it.
+    s.set_now(Some(4_000));
+    s.update_comment_count(i.id, 2).await.unwrap();
+    let stored = s.issue_by_id(i.id).await.unwrap().unwrap();
+    assert_eq!((stored.comments, stored.updated_at), (2, 4_000));
+    s.set_now(Some(5_000));
+    s.update_comment_count(i.id, 2).await.unwrap();
+    assert_eq!(s.issue_by_id(i.id).await.unwrap().unwrap().updated_at, 4_000);
+    let mut stale = stored.clone();
+    stale.comments = 0;
+    stale.title = "c".into();
+    s.save_issue(&stale).await.unwrap();
+    assert_eq!(s.issue_by_id(i.id).await.unwrap().unwrap().comments, 2);
+    assert!(s.update_comment_count(IssueId(999), 1).await.is_err());
 }

@@ -96,6 +96,11 @@ pub struct IssueRow {
     pub state: Option<String>,
     pub state_reason: Option<i64>,
     pub locked: bool,
+    /// `created_at`, `updated_at`, `closed_at` as unix seconds (UTC DATETIME).
+    pub created_at: Option<i64>,
+    pub updated_at: Option<i64>,
+    pub closed_at: Option<i64>,
+    pub issue_comments_count: Option<i64>,
 }
 
 /// What is derived from other tables for one issue.
@@ -144,6 +149,10 @@ pub fn issue_from_row(r: IssueRow, x: IssueExtras) -> Result<Issue, StorageError
         labels: x.labels.into_iter().map(LabelId).collect(),
         assignees: x.assignees.into_iter().map(UserId).collect(),
         milestone: x.milestone.map(|m| id(m, "issues.milestone_id").map(MilestoneId)).transpose()?,
+        created_at: r.created_at.unwrap_or(0),
+        updated_at: r.updated_at.or(r.created_at).unwrap_or(0),
+        closed_at: r.closed_at,
+        comments: id(r.issue_comments_count.unwrap_or(0), "issues.issue_comments_count")?,
     })
 }
 
@@ -219,7 +228,11 @@ const ISSUE_COLS: &str = "CAST(id AS SIGNED) AS id, CAST(repository_id AS SIGNED
      CAST(number AS SIGNED) AS number, CAST(pull_request_id AS SIGNED) AS pull_request_id, \
      CAST(user_id AS SIGNED) AS user_id, title, compressed_body, CAST(state AS CHAR) AS state, \
      CAST(state_reason AS SIGNED) AS state_reason, CAST(locked_at IS NOT NULL AS SIGNED) AS locked, \
-     CAST(milestone_id AS SIGNED) AS milestone_id";
+     CAST(milestone_id AS SIGNED) AS milestone_id, \
+     TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', created_at) AS created_s, \
+     TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', updated_at) AS updated_s, \
+     TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', closed_at) AS closed_s, \
+     CAST(issue_comments_count AS SIGNED) AS issue_comments_count";
 
 fn issue_row(r: &MySqlRow) -> Result<(IssueRow, Option<i64>), sqlx::Error> {
     Ok((
@@ -234,6 +247,10 @@ fn issue_row(r: &MySqlRow) -> Result<(IssueRow, Option<i64>), sqlx::Error> {
             state: r.try_get("state")?,
             state_reason: r.try_get("state_reason")?,
             locked: r.try_get::<i64, _>("locked")? != 0,
+            created_at: r.try_get("created_s")?,
+            updated_at: r.try_get("updated_s")?,
+            closed_at: r.try_get("closed_s")?,
+            issue_comments_count: r.try_get("issue_comments_count")?,
         },
         r.try_get("milestone_id")?,
     ))
@@ -685,6 +702,10 @@ impl MysqlIssueStore {
             labels: Vec::new(),
             assignees: Vec::new(),
             milestone: new.milestone,
+            created_at: 0,
+            updated_at: 0,
+            closed_at: None,
+            comments: 0,
         };
         issue.set_labels(new.labels)?;
         issue.set_assignees(new.assignees, limit)?;
@@ -715,6 +736,14 @@ impl MysqlIssueStore {
         insert_labels(&mut tx, issue.id.0, issue.repo, &labels).await?;
         insert_assignees(&mut tx, issue.id.0, issue.repo, &users).await?;
         refresh_milestone_counts(&mut tx, issue.milestone.map(|m| m.0)).await?;
+        let created: Option<i64> =
+            sqlx::query_scalar("SELECT TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', created_at) FROM issues WHERE id = ?")
+                .bind(issue.id.0)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(se("issues"))?;
+        issue.created_at = created.unwrap_or(0);
+        issue.updated_at = issue.created_at;
         Self::commit(tx).await?;
         Ok(issue)
     }
@@ -1076,6 +1105,32 @@ impl IssueStore for MysqlIssueStore {
         self.save_issue_impl(issue)
     }
 
+    fn update_comment_count<'a>(&'a self, id: IssueId, count: u64) -> impl Future<Output = Result<(), IssueError>> + Send + 'a {
+        async move {
+            let mut conn = self.pool.acquire().await.map_err(se("issues"))?;
+            let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM issues WHERE id = ?")
+                .bind(id.0)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(se("issues"))?;
+            if exists.is_none() {
+                return Err(IssueError::NotFound);
+            }
+            // `update_attribute`: timestamps move only when the value does.
+            sqlx::query(
+                "UPDATE issues SET issue_comments_count = ?, updated_at = UTC_TIMESTAMP() \
+                 WHERE id = ? AND NOT (issue_comments_count <=> ?)",
+            )
+            .bind(count)
+            .bind(id.0)
+            .bind(count)
+            .execute(&mut *conn)
+            .await
+            .map_err(se("issues"))?;
+            Ok(())
+        }
+    }
+
     fn list_issues<'a>(&'a self, repo: RepoId) -> impl Future<Output = Result<Vec<Issue>, IssueError>> + Send + 'a {
         async move {
             let mut conn = self.pool.acquire().await.map_err(se("issues"))?;
@@ -1263,6 +1318,10 @@ mod tests {
             state: Some("closed".into()),
             state_reason: Some(1),
             locked: true,
+            created_at: Some(100),
+            updated_at: Some(200),
+            closed_at: Some(150),
+            issue_comments_count: Some(3),
         }
     }
 
@@ -1289,6 +1348,7 @@ mod tests {
         assert_eq!(i.labels, vec![LabelId(1), LabelId(2)]);
         assert_eq!(i.assignees, vec![UserId(9)]);
         assert_eq!(i.milestone, Some(MilestoneId(4)));
+        assert_eq!((i.created_at, i.updated_at, i.closed_at, i.comments), (100, 200, Some(150), 3));
     }
 
     #[test]

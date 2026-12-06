@@ -86,7 +86,7 @@ impl State {
         self.milestones.values().any(|m| m.repo == repo && Some(m.id) != except && m.title == title)
     }
 
-    fn create_issue(&mut self, new: NewIssue, limit: usize) -> Result<Issue, IssueError> {
+    fn create_issue(&mut self, new: NewIssue, limit: usize, now: i64) -> Result<Issue, IssueError> {
         new.validate(limit)?;
         self.check_refs(new.repo, &new.labels, new.milestone)?;
         let number = match new.number {
@@ -115,6 +115,10 @@ impl State {
             labels: Vec::new(),
             assignees: Vec::new(),
             milestone: new.milestone,
+            created_at: now,
+            updated_at: now,
+            closed_at: None,
+            comments: 0,
         };
         issue.set_labels(new.labels)?;
         issue.set_assignees(new.assignees, limit)?;
@@ -123,15 +127,31 @@ impl State {
     }
 }
 
-/// In-memory adapter for tests and local runs.
+/// In-memory adapter for tests and local runs. Timestamps come from the
+/// wall clock unless [`MemIssueStore::set_now`] pins them.
 #[derive(Default)]
 pub struct MemIssueStore {
     state: Mutex<State>,
+    fixed_now: Mutex<Option<i64>>,
 }
 
 impl MemIssueStore {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Pins the store's clock to `now` (unix seconds); `None` returns to
+    /// the wall clock.
+    pub fn set_now(&self, now: Option<i64>) {
+        *self.fixed_now.lock().expect("issue store clock poisoned") = now;
+    }
+
+    /// Unix seconds: the pinned time or the wall clock.
+    fn now(&self) -> i64 {
+        if let Some(t) = *self.fixed_now.lock().expect("issue store clock poisoned") {
+            return t;
+        }
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
     }
 
     fn with<T>(&self, f: impl FnOnce(&mut State) -> Result<T, IssueError>) -> Result<T, IssueError> {
@@ -156,7 +176,8 @@ impl IssueStore for MemIssueStore {
     }
 
     fn create_issue<'a>(&'a self, new: NewIssue, assignee_limit: usize) -> impl Future<Output = Result<Issue, IssueError>> + Send + 'a {
-        fut!(self, |s| s.create_issue(new, assignee_limit))
+        let now = self.now();
+        fut!(self, |s| s.create_issue(new, assignee_limit, now))
     }
 
     fn issue<'a>(&'a self, repo: RepoId, number: IssueNumber) -> impl Future<Output = Result<Option<Issue>, IssueError>> + Send + 'a {
@@ -168,13 +189,39 @@ impl IssueStore for MemIssueStore {
     }
 
     fn save_issue<'a>(&'a self, issue: &'a Issue) -> impl Future<Output = Result<(), IssueError>> + Send + 'a {
+        let now = self.now();
         fut!(self, |s| {
             let old = s.issues.get(&issue.id).ok_or(IssueError::NotFound)?;
             if old.repo != issue.repo || old.number != issue.number {
                 return Err(IssueError::invalid("number", "is invalid"));
             }
             s.check_refs(issue.repo, &issue.labels, issue.milestone)?;
-            s.issues.insert(issue.id, issue.clone());
+            let mut row = issue.clone();
+            row.created_at = old.created_at;
+            row.comments = old.comments;
+            row.updated_at = old.updated_at;
+            // `set_state` (issue/state.rb:485-493): `closed_at ||= now` on
+            // close, nil on reopen.
+            row.closed_at = match row.state {
+                IssueState::Closed => old.closed_at.or(Some(now)),
+                IssueState::Open => None,
+            };
+            if row != *old {
+                row.updated_at = now;
+            }
+            s.issues.insert(issue.id, row);
+            Ok(())
+        })
+    }
+
+    fn update_comment_count<'a>(&'a self, id: IssueId, count: u64) -> impl Future<Output = Result<(), IssueError>> + Send + 'a {
+        let now = self.now();
+        fut!(self, |s| {
+            let row = s.issues.get_mut(&id).ok_or(IssueError::NotFound)?;
+            if row.comments != count {
+                row.comments = count;
+                row.updated_at = now;
+            }
             Ok(())
         })
     }

@@ -13,6 +13,7 @@ use gitvault_api::shared::request::{allowed, Authed};
 use gitvault_api::Backend;
 use gitvault_authz::RepoRole;
 use gitvault_core::auth::Action;
+use gitvault_issues::ids::IssueId;
 use gitvault_issues::{Issue, IssueStore};
 use gitvault_timeline::comment::{IssueComment, NewComment};
 use gitvault_timeline::ids::{CommentId, UserId};
@@ -235,10 +236,21 @@ pub async fn create<B: TimelineBackend>(
         let user = UserId(c.p.actor_id().ok_or_else(ApiError::not_found)?);
         let new = NewComment { issue_id: issue.id, repo_id: c.repo.id, user_id: user, body: text, at: b.now() };
         let cm = service::create_comment(b.comments(), &new, false).await.map_err(|e| domain(RESOURCE, e))?;
+        refresh_comment_count(&*b, issue.id).await?;
         let out = render(&*b, &c, &issue, &cm, CommentShape::Graphql).await?;
         Ok(json_response(StatusCode::CREATED, &out))
     })
     .await
+}
+
+/// `update_issue_comments_count` (issue_comment.rb:100, :916-922, after
+/// create and destroy): the issue's counter of non-spammy comments
+/// (`comments.not_spammy.count`, issue.rb:2884-2886).
+pub async fn refresh_comment_count<B: TimelineBackend>(b: &B, issue: IssueId) -> Result<()> {
+    let rows = b.comments().list_for_issue(issue).await.map_err(|e| domain(RESOURCE, e))?;
+    let n = rows.iter().filter(|c| !c.user_id.is_some_and(|u| b.is_spammy(u))).count() as u64;
+    b.issues().update_comment_count(issue, n).await.map_err(issues_error)?;
+    Ok(())
 }
 
 /// `:update_issue_comment` / `:delete_issue_comment` allow the author and
@@ -299,6 +311,7 @@ pub async fn delete<B: TimelineBackend>(
         write_access(&c, ok, c.settings.public, readable)?;
         ensure_enabled(&c, &issue)?;
         b.comments().delete(cm.id).await.map_err(|e| domain(RESOURCE, e))?;
+        refresh_comment_count(&*b, issue.id).await?;
         Ok(StatusCode::NO_CONTENT.into_response())
     })
     .await

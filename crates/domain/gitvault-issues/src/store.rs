@@ -39,8 +39,17 @@ pub trait IssueStore: Send + Sync {
     fn issue_by_id<'a>(&'a self, id: IssueId) -> impl Future<Output = Result<Option<Issue>, IssueError>> + Send + 'a;
 
     /// Replaces the stored row (matched by id). Labels and milestone must
-    /// belong to the issue's repository.
+    /// belong to the issue's repository. The store owns the timestamps and
+    /// the comment counter: `created_at` and `comments` keep their stored
+    /// values, `closed_at` is set on the first close and cleared on reopen,
+    /// and `updated_at` is bumped (the in-memory store bumps it only when
+    /// the row changed, as ActiveRecord does).
     fn save_issue<'a>(&'a self, issue: &'a Issue) -> impl Future<Output = Result<(), IssueError>> + Send + 'a;
+
+    /// Sets `issue_comments_count` (`update_issue_comments_count`,
+    /// issue.rb:2884-2886: `update_attribute`, so `updated_at` is bumped
+    /// when the count changes and left alone when it does not).
+    fn update_comment_count<'a>(&'a self, id: IssueId, count: u64) -> impl Future<Output = Result<(), IssueError>> + Send + 'a;
 
     /// Issues and PR-backing issues of a repository, by number.
     fn list_issues<'a>(&'a self, repo: RepoId) -> impl Future<Output = Result<Vec<Issue>, IssueError>> + Send + 'a;

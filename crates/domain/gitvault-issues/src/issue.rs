@@ -248,6 +248,21 @@ pub struct Issue {
     pub labels: Vec<LabelId>,
     pub assignees: Vec<UserId>,
     pub milestone: Option<MilestoneId>,
+    /// `created_at`, unix seconds (UTC). Set by the store on insert.
+    pub created_at: i64,
+    /// `updated_at`, unix seconds. The store bumps it whenever a save
+    /// changes the row (ActiveRecord timestamps, plus the `touch` calls on
+    /// label changes, issue.rb:1168-1309) and when the comment counter
+    /// changes (`update_attribute(:issue_comments_count)`, issue.rb:2884).
+    pub updated_at: i64,
+    /// `closed_at`, unix seconds: set on the first close and cleared on
+    /// reopen by the store (`set_state`, issue/state.rb:485-493).
+    pub closed_at: Option<i64>,
+    /// `issue_comments_count`: the counter cache of the issue's non-spammy
+    /// comments (issue.rb:2884-2886). Written only through
+    /// [`IssueStore::update_comment_count`](crate::IssueStore::update_comment_count);
+    /// `save_issue` keeps the stored value.
+    pub comments: u64,
 }
 
 impl Issue {
