@@ -469,6 +469,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-api-billing"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "gitvault-api",
+ "gitvault-billing-usage",
+ "gitvault-core",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "gitvault-api-checks"
 version = "0.1.0"
 dependencies = [
@@ -634,6 +649,14 @@ dependencies = [
 name = "gitvault-billing"
 version = "0.1.0"
 dependencies = [
+ "tokio",
+]
+
+[[package]]
+name = "gitvault-billing-usage"
+version = "0.1.0"
+dependencies = [
+ "gitvault-billing",
  "tokio",
 ]
 
