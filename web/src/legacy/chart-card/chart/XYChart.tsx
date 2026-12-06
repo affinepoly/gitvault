@@ -51,6 +51,8 @@ export interface XYChartProps {
   xLabel?: (index: number) => ReactNode;
   /** First column of the data table (Highcharts: `Category` / `DateTime`). */
   tableXHeader?: string;
+  /** Called with the index (in x order) of the point under the pointer on click. */
+  onPointClick?: (index: number) => void;
   /** Height in pixels; defaults to the card size. */
   height?: number;
 }
@@ -88,6 +90,7 @@ export function XYChart({
   xLabel,
   tableXHeader,
   height: heightProp,
+  onPointClick,
 }: XYChartProps) {
   const { size, title, setTable } = use(ChartCardContext);
   const ref = useRef<HTMLDivElement>(null);
@@ -159,7 +162,8 @@ export function XYChart({
   const plotW = Math.max(10, width - left - right);
 
   // x mapping
-  const n = datetime ? xs.length : Math.max(xAxis.categories?.length ?? 0, ...pts.map((p) => p.length));
+  // A category axis with `max` keeps max + 1 slots (Pulse: `xAxis: {min: 0, max: 14}`).
+  const n = datetime ? xs.length : Math.max(xAxis.categories?.length ?? 0, xAxis.max !== undefined ? xAxis.max + 1 : 0, ...pts.map((p) => p.length));
   const gap = datetime ? minGap(xs) : 1;
   const xMin = datetime ? (xs[0] ?? 0) - (type === 'column' ? gap / 2 : 0) : 0;
   const xMax = datetime ? (xs.at(-1) ?? 0) + (type === 'column' ? gap / 2 : 0) : n;
@@ -371,7 +375,7 @@ export function XYChart({
                   {xAxis.title}
                 </text>
               ) : null}
-              {!sparkline ? <rect x={0} y={0} width={plotW} height={plotH} fill="transparent" onMouseMove={onMove} /> : null}
+              {!sparkline ? <rect x={0} y={0} width={plotW} height={plotH} fill="transparent" onMouseMove={onMove} onClick={() => hover !== null && onPointClick?.(hover)} style={onPointClick ? { cursor: "pointer" } : undefined} /> : null}
             </g>
           </svg>
         ) : null}
