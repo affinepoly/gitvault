@@ -21,7 +21,7 @@ const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const token = process.env.SHOT_TOKEN?.trim() ?? '';
 const repo = process.env.SHOT_REPO ?? 'dev/hello';
 const width = Number(process.env.SHOT_WIDTH ?? 1280);
-const outDir = path.join(root, process.env.SHOT_DIR ?? 'screenshots', process.env.SHOT_LABEL ?? '');
+const outDir = path.resolve(root, process.env.SHOT_DIR ?? 'screenshots', process.env.SHOT_LABEL ?? '');
 
 const views = [
   ['home', '/'],
