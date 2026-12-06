@@ -2,3 +2,5 @@ node_modules/
 dist/
 *.log
 __pycache__/
+# npm run screenshots output
+screenshots/
