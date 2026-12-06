@@ -94,6 +94,9 @@ impl<'a> PktReader<'a> {
             1 => Pkt::Delim,
             2 => Pkt::ResponseEnd,
             3 => return Err(PktError::BadHeader),
+            // git dies with "protocol error: bad line length" on a packet
+            // over LARGE_PACKET_MAX (`pkt-line.c`).
+            n if n > MAX_PACKET => return Err(PktError::BadHeader),
             n => {
                 let data = self.buf.get(self.pos + 4..self.pos + n).ok_or(PktError::Truncated)?;
                 self.pos += n;
@@ -138,6 +141,22 @@ mod tests {
         assert_eq!(PktReader::new(b"0003").next_pkt(), Err(PktError::BadHeader));
         assert_eq!(PktReader::new(b"0010abc").next_pkt(), Err(PktError::Truncated));
         assert_eq!(PktReader::new(b"00").next_pkt(), Err(PktError::Truncated));
+    }
+
+    /// Found by the gitvault-fuzz `receive_pack` target: a length header
+    /// over git's LARGE_PACKET_MAX (`fff1` to `ffff`) was accepted, so a
+    /// command line could carry a ref name too long to echo back in a
+    /// report packet.
+    #[test]
+    fn rejects_packets_over_large_packet_max() {
+        let mut big = format!("{:04x}", MAX_PACKET).into_bytes();
+        big.extend(std::iter::repeat_n(b'x', MAX_PAYLOAD));
+        assert_eq!(PktReader::new(&big).next_pkt().unwrap(), Some(Pkt::Data(&big[4..])));
+        for len in [MAX_PACKET + 1, 0xffff] {
+            let mut over = format!("{len:04x}").into_bytes();
+            over.extend(std::iter::repeat_n(b'x', len - 4));
+            assert_eq!(PktReader::new(&over).next_pkt(), Err(PktError::BadHeader), "{len:04x}");
+        }
     }
 
     #[test]
