@@ -16,9 +16,9 @@ use gitvault_pulls::merge_method::{MergeMethod, RepoMergeSettings};
 use gitvault_pulls::model::{Merged, PullRequest};
 use gitvault_pulls::ports::{DuplicateKey, IssueBacking, MergeCommits, MergeOutcome, MergeSpec, PullStore, Signature};
 use gitvault_pulls::review_requests::{ReviewRequest, ReviewRequestId};
-use gitvault_pulls::reviews::{Review, ReviewDismissed, ReviewId, ReviewPolicy};
+use gitvault_pulls::reviews::{Review, ReviewDismissed, ReviewId};
 
-use crate::{People, Person, PullMeta, PullQueries, PullsBackend};
+use crate::{People, Person, PullMeta, PullQueries, PullsBackend, ReviewPolicyLookup};
 
 #[derive(Default)]
 struct State {
@@ -235,8 +235,9 @@ impl<L: RepoLocator> MergeCommits for GitMergeCommits<L> {
 #[derive(Default)]
 pub struct PullSettings {
     pub merge: HashMap<RepoId, RepoMergeSettings>,
-    /// By `(repo, base branch short name)`.
-    pub review_policies: HashMap<(RepoId, String), ReviewPolicy>,
+    /// By `(repo, base branch short name)`. A branch not listed is
+    /// [`ReviewPolicyLookup::Unknown`] (fails closed).
+    pub review_policies: HashMap<(RepoId, String), ReviewPolicyLookup>,
 }
 
 /// A `BranchesBackend` plus the pull request adapters.
@@ -347,7 +348,7 @@ where
     fn merge_settings(&self, repo: RepoId) -> RepoMergeSettings {
         self.settings.merge.get(&repo).cloned().unwrap_or_default()
     }
-    fn review_policy(&self, repo: RepoId, base_ref: &str) -> Option<ReviewPolicy> {
-        self.settings.review_policies.get(&(repo, base_ref.to_owned())).cloned()
+    fn review_policy(&self, repo: RepoId, base_ref: &str) -> ReviewPolicyLookup {
+        self.settings.review_policies.get(&(repo, base_ref.to_owned())).cloned().unwrap_or(ReviewPolicyLookup::Unknown)
     }
 }

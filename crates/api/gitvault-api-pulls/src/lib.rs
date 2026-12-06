@@ -22,6 +22,7 @@
 
 mod common;
 mod handlers;
+pub use handlers::REVIEW_POLICY_UNKNOWN;
 pub mod memory;
 mod reviews;
 mod serial;
@@ -102,6 +103,19 @@ pub trait People: Send + Sync {
     fn by_login(&self, login: &str) -> Option<Person>;
 }
 
+/// What [`PullsBackend::review_policy`] knows about a base branch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReviewPolicyLookup {
+    /// No rule requires reviews: the decision is `decision_without_policy`.
+    NotRequired,
+    /// The most restrictive policy of the rules that apply.
+    Required(ReviewPolicy),
+    /// The backend cannot tell. The review requirement counts as not
+    /// fulfilled, so a branch whose protection requires reviews refuses
+    /// the merge; a branch without such a rule ignores the decision.
+    Unknown,
+}
+
 /// Everything the pull request endpoints need.
 pub trait PullsBackend: BranchesBackend {
     type Pulls: PullStore + PullQueries;
@@ -143,10 +157,13 @@ pub trait PullsBackend: BranchesBackend {
 
     /// The pull request review policy of the base branch (classic
     /// protection `required_pull_request_reviews` and ruleset
-    /// `pull_request` rules, most restrictive). `None` when no rule requires
-    /// reviews: the decision is then `decision_without_policy`.
-    fn review_policy(&self, _repo: RepoId, _base_ref: &str) -> Option<ReviewPolicy> {
-        None
+    /// `pull_request` rules, most restrictive).
+    ///
+    /// The default is [`ReviewPolicyLookup::Unknown`], which fails closed:
+    /// a backend that cannot read the policy must not let a merge through a
+    /// branch that requires reviews.
+    fn review_policy(&self, _repo: RepoId, _base_ref: &str) -> ReviewPolicyLookup {
+        ReviewPolicyLookup::Unknown
     }
 
     /// Legacy `pull.available_review_user_ids`: users a review can be

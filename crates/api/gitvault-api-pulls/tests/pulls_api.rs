@@ -16,6 +16,7 @@ use tower::ServiceExt;
 use gitvault_api::platform::clock::ManualClock;
 use gitvault_api::{ApiConfig, Deps};
 use gitvault_api_pulls::memory::{GitMergeCommits, MemPeople, MemPulls, PullSettings, WithPulls};
+use gitvault_api_pulls::ReviewPolicyLookup;
 use gitvault_api_pulls::{Person, PersonKind};
 use gitvault_core::auth::{Action, CredentialAuthorizer, CredentialGrant, CredentialKind, Principal, RepoFacts};
 use gitvault_core::ids::RepoId;
@@ -437,7 +438,7 @@ async fn merge_respects_branch_protection() {
     let mut settings = PullSettings::default();
     settings.review_policies.insert(
         (RepoId::new(REPO).unwrap(), "main".into()),
-        ReviewPolicy { required_approving_review_count: 1, ..ReviewPolicy::default() },
+        ReviewPolicyLookup::Required(ReviewPolicy { required_approving_review_count: 1, ..ReviewPolicy::default() }),
     );
     let w = world(protections, settings);
     open(&w, "rita", "feature", "main").await;
@@ -453,6 +454,39 @@ async fn merge_respects_branch_protection() {
     let (s, _, v) = call(&w, "PUT", "/repositories/42/pulls/1/merge", Some("octo"), None).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(tip(&w, "main"), v["sha"].as_str().unwrap());
+}
+
+fn requires_pull_request() -> MemProtections {
+    let protections = MemProtections::default();
+    let mut p = BranchProtection::new(1, "main");
+    p.pull_request = Some(PullRequestRule { enforcement: Enforcement::Everyone, allowances: Default::default() });
+    protections.add(RepoId::new(REPO).unwrap(), p);
+    protections
+}
+
+/// A backend that cannot read the base branch's review policy refuses the
+/// merge where protection requires a pull request, even with an approval:
+/// a missing policy is not a fulfilled one.
+#[tokio::test]
+async fn unknown_review_policy_fails_closed() {
+    // No review policy entry for main: Unknown.
+    let w = world(requires_pull_request(), PullSettings::default());
+    open(&w, "rita", "feature", "main").await;
+    let (s, _, _) = call(&w, "POST", "/repositories/42/pulls/1/reviews", Some("wes"), Some(json!({"event": "APPROVE"}))).await;
+    assert_eq!(s, StatusCode::OK);
+    let before = tip(&w, "main");
+    let (s, _, v) = call(&w, "PUT", "/repositories/42/pulls/1/merge", Some("octo"), None).await;
+    assert_eq!(s, StatusCode::METHOD_NOT_ALLOWED, "{v}");
+    assert_eq!(v["message"], gitvault_api_pulls::REVIEW_POLICY_UNKNOWN);
+    assert_eq!(tip(&w, "main"), before);
+
+    // Explicitly not required: the merge goes through.
+    let mut settings = PullSettings::default();
+    settings.review_policies.insert((RepoId::new(REPO).unwrap(), "main".into()), ReviewPolicyLookup::NotRequired);
+    let w = world(requires_pull_request(), settings);
+    open(&w, "rita", "feature", "main").await;
+    let (s, _, v) = call(&w, "PUT", "/repositories/42/pulls/1/merge", Some("octo"), None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
 }
 
 #[tokio::test]

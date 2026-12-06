@@ -41,7 +41,7 @@ use crate::common::{
     parse_object, respond, storage, tip, truthy, ErrorEntry, Need, Result,
 };
 use crate::serial::{self, Full, UserBody};
-use crate::{People, PullMeta, PullQueries, PullsBackend};
+use crate::{People, PullMeta, PullQueries, PullsBackend, ReviewPolicyLookup};
 
 /// `GitRPC::Diff::DiffTreeParser::MAX_FILES`.
 const MAX_FILES: usize = 3000;
@@ -598,6 +598,21 @@ fn sha_param(v: &str) -> Result<Oid> {
     }
 }
 
+/// The decision when the base branch's review policy cannot be read: not
+/// fulfilled (fail closed). Not a legacy state; the message says why.
+fn unknown_policy_decision() -> ReviewDecision {
+    ReviewDecision {
+        fulfilled: false,
+        code: reviews::DecisionCode::ReviewPolicyNotSatisfied,
+        summary: None,
+        message: Some(REVIEW_POLICY_UNKNOWN.into()),
+    }
+}
+
+/// The merge refusal message when the review policy cannot be read.
+pub const REVIEW_POLICY_UNKNOWN: &str =
+    "The review policy of the base branch could not be determined, so required reviews count as missing.";
+
 /// The review decision the write path's `pull_request` rule reads: the base
 /// branch policy over the latest enforced reviews of writers, or
 /// `decision_without_policy`.
@@ -607,8 +622,10 @@ pub(crate) async fn review_decision<B: PullsBackend>(b: &B, pull: &PullRequest) 
     let latest = reviews::latest_enforced_reviews(&all, |u| {
         allowed(b, &Principal::actor(u.0), Action::WriteRef, base_repo)
     });
-    let Some(policy) = b.review_policy(base_repo, pull.base.ref_short()) else {
-        return Ok(reviews::decision_without_policy(&latest));
+    let policy = match b.review_policy(base_repo, pull.base.ref_short()) {
+        ReviewPolicyLookup::Required(p) => p,
+        ReviewPolicyLookup::NotRequired => return Ok(reviews::decision_without_policy(&latest)),
+        ReviewPolicyLookup::Unknown => return Ok(unknown_policy_decision()),
     };
     // Approval staleness: compare trees of the review heads, the pull
     // request head and the merge base.
