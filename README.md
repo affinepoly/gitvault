@@ -19,6 +19,7 @@ Crates are grouped by role under `crates/`. Workspace members are the globs `cra
   - `protection`, `rulesets`: classic branch protections and repository rulesets. Required status checks come from the `StatusCheckOracle` port (implemented in `gitvault-checks`), pull request merges from `WriteOrigin` on `UpdateRef`; merge queue, signatures and deployments fail closed. See `docs/parity/branch-protection.md`.
   - `extract`: the ref/sha/path extractor behind the internal extract-ref endpoint.
   - `ports`, `memory`: port traits and in-memory adapters.
+- `gitvault-jobs`: the background job runtime (fundamental 08). `OutboxWorker` relays the outbox per repository partition with lease rows, capped exponential backoff with jitter, attempt counts, dead letters after N attempts, graceful shutdown and plain-struct metrics. `reconcile` repairs ref history after a failed database commit (fundamental 01, decision 6). In-memory adapters in `memory`.
 
 ### `crates/domain`
 
@@ -48,12 +49,14 @@ Domain logic ported from legacy packages, each with ports and in-memory adapters
 - `gitvault-git`: git CLI adapters. `RefStore`/`RefReader` (CAS via `git update-ref <ref> <new> <old>`), `ScriptHooks` (pre-receive hooks), `objects` (commit/tree/blob/tag reads), `compare` (ahead/behind, diffs), `merge` (merge/squash/rebase via `merge-tree`). Tests use real bare repositories.
 - `gitvault-store-mysql`: `Transactional` (ref history + outbox) and `MysqlProtectionStore`.
 - `gitvault-store-mysql-accounts`: `AbilityStore` and `OrgStore` over the legacy accounts and abilities tables.
+- `gitvault-store-mysql-jobs`: `schemas/jobs` (partition leases with `SELECT ... FOR UPDATE SKIP LOCKED`, attempt counts, the durable reconcile queue) and the reconciler's `ref_history` lookup.
 - MySQL integration tests are `#[ignore]`d and need `GITVAULT_TEST_MYSQL_URL` pointing at a disposable MySQL 8 database. They have **not been run yet**.
 
 ### `crates/api`
 
 - `gitvault-api`: HTTP API (axum). Ref endpoints (all 8 from `git_refs.rb`), git objects and contents, repositories, branches and compare, releases, auth headers and token revocation, and `platform` middleware (media types, versioning, rate limits, ETags, pagination). `app::app(Arc<AppState>)` mounts every module behind request id, then `auth::middleware` (authenticates once; handlers read the principal through `shared::request::Authed`), then the rest of the platform stack. `AppState` wires the git adapter to in-memory stores. `shared` holds the time formats, node ids, commit bodies, request steps and the splat-route suffix rules. Each module's `routes()` still works on its own (handlers then authenticate from the header, as before). **Writes are not safe to expose yet** (see below).
 - `gitvault-server`: binary serving `app::app` with the git CLI under `GITVAULT_GIT_ROOT` and in-memory stores; settings in `src/config.rs` (env only, fail fast, no secrets). MySQL is not wired: `GITVAULT_MYSQL_URL` is refused.
+- `gitvault-worker`: binary running the outbox relay (webhooks consumer) and the reconciler against MySQL and the git CLI; settings in `src/config.rs`; `--once` drains and exits. Webhook delivery is plain HTTP only (no TLS client yet); the notifications consumer is refused until its `Directory`/`Outgoing` ports have production adapters.
 
 ## Out of scope
 
@@ -68,6 +71,6 @@ Domain logic ported from legacy packages, each with ports and in-memory adapters
 - Wiring `CredentialAuthorizer` (user abilities intersected with token and installation grants) and an installation-token authenticator into the production backend; only the in-memory pieces and tests use them so far.
 - Giving the API backend a `StatusCheckOracle` (it passes `FailClosedStatusChecks`, so required status checks still fail closed on API writes).
 - Replication (legacy three-phase commit across replicas); `gitvault-git` is single-host.
-- Reconciler: `ReconcileQueue` is only a port.
+- Reconciler wiring in the write path: `gitvault-api` still passes the in-memory `MemReconcile`; production needs `MysqlReconcileQueue` (`gitvault-store-mysql-jobs`).
 - sqlx compile-time query checking needs a database at build time; queries are runtime-checked for now.
 
