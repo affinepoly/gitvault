@@ -7,12 +7,13 @@
 //!
 //! `control_access` ([`People::allows`]):
 //! - user abilities (blocks, the user's interaction limits): the signed-in
-//!   user with a non-narrowing credential. Narrowing credentials are
-//!   refused: legacy needs the `user` scope or the `blocking` /
-//!   `interaction_limits` user permissions, which the core grant port
-//!   cannot answer.
-//! - organization abilities: an owner of the organization, non-narrowing
-//!   credential (legacy `org_admin`; moderators are not modelled).
+//!   user, whose credential carries the verb's account scope
+//!   (`gitvault_core::auth::account`: `user` / `read:user` on classic
+//!   tokens, `blocking` / `interaction_limits` on fine-grained ones).
+//! - organization abilities: an owner of the organization (legacy
+//!   `org_admin`; moderators are not modelled), whose credential carries
+//!   the verb's scope (`admin:org` (and `repo` for blocks) /
+//!   `organization_user_blocking` / `organization_administration`).
 //! - repository abilities: the core `AdminRepo` decision: admin, and for
 //!   classic tokens `oauth_allows_access?`, as legacy's
 //!   `repo_administration_reader` / `repo_interaction_limiter`
@@ -32,7 +33,7 @@ use gitvault_moderation::{
     Account, AccountId, AccountKind, RepoId, Settings, Timestamp,
 };
 use gitvault_api_moderation::{Ability, ModerationBackend, ModerationLookups};
-use gitvault_core::auth::{Action, Authorizer, Credential, Decision, Principal};
+use gitvault_core::auth::{account, AccountFacts, AccountScope, Action, Authorizer, Decision, Principal};
 use gitvault_core::StorageError;
 use gitvault_orgs::{MemberRole, OrgId, OrgStore, Organization, UserId};
 use gitvault_repos::model::{AccountKind as CoreKind, Visibility};
@@ -144,19 +145,24 @@ impl ModerationLookups for People {
     }
 
     fn allows(&self, p: &Principal, ability: Ability) -> bool {
-        let full_user = match p {
-            Principal::Actor { id, credential: Credential::Full } => Some(*id),
-            _ => None,
+        // The signed-in person, when the credential carries the ability's
+        // account scope on `account`.
+        let person = |scope: &AccountScope, account: AccountFacts| {
+            p.person_id().filter(|_| p.has_account_scope(scope, &account))
+        };
+        let me = |scope: &AccountScope| p.person_id().and_then(|id| person(scope, AccountFacts { id, is_org: false }));
+        let org_owner = |scope: &AccountScope, org: AccountId| {
+            person(scope, AccountFacts { id: org.0, is_org: true }).is_some_and(|u| self.is_owner(org, u))
         };
         match ability {
-            Ability::ReadBlocks
-            | Ability::ManageBlocks
-            | Ability::ReadUserInteractionLimits
-            | Ability::WriteUserInteractionLimits => full_user.is_some(),
-            Ability::ReadOrgBlocks(org)
-            | Ability::ManageOrgBlocks(org)
-            | Ability::ReadOrgInteractionLimits(org)
-            | Ability::SetOrgInteractionLimits(org) => full_user.is_some_and(|u| self.is_owner(org, u)),
+            Ability::ReadBlocks => me(&account::READ_BLOCKS).is_some(),
+            Ability::ManageBlocks => me(&account::BLOCK).is_some(),
+            Ability::ReadUserInteractionLimits => me(&account::READ_USER_INTERACTION_LIMITS).is_some(),
+            Ability::WriteUserInteractionLimits => me(&account::WRITE_USER_INTERACTION_LIMITS).is_some(),
+            Ability::ReadOrgBlocks(org) => org_owner(&account::READ_ORG_BLOCKS, org),
+            Ability::ManageOrgBlocks(org) => org_owner(&account::MANAGE_ORG_BLOCKS, org),
+            Ability::ReadOrgInteractionLimits(org) => org_owner(&account::READ_ORG_INTERACTION_LIMITS, org),
+            Ability::SetOrgInteractionLimits(org) => org_owner(&account::SET_ORG_INTERACTION_LIMITS, org),
             Ability::ReadRepoInteractionLimits(repo) | Ability::SetRepoInteractionLimits(repo) => {
                 gitvault_core::RepoId::new(repo.0)
                     .is_some_and(|r| self.core.authz.decide(p, Action::AdminRepo, r) == Decision::Allow)

@@ -55,12 +55,17 @@ async fn accounts_get_user_and_users_login() {
     let w = world_with(|full| full.core.accounts.insert(Account::org(2, "acme")));
     let r = w.send("GET", "/user", None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
-    assert_eq!(simple_part(&r.body), octo_simple());
+    // octo's token has `user` (so `read:user`): the private view.
+    let mut private = octo_simple();
+    private["user_view_type"] = json!("private");
+    assert_eq!(simple_part(&r.body), private);
     assert_eq!(r.body["name"], json!(null));
 
+    // Self with `read:user`: the private view here too (`response_key`,
+    // `users.rb:416`).
     let r = w.send("GET", "/users/octo", None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
-    assert_eq!(simple_part(&r.body), octo_simple());
+    assert_eq!(simple_part(&r.body), private);
     // Anonymous callers see the same account.
     let r = w.send_as("GET", "/users/OCTO", None, None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
@@ -70,32 +75,6 @@ async fn accounts_get_user_and_users_login() {
     assert_eq!(r.status, StatusCode::NOT_FOUND);
     let r = w.send_as("GET", "/user", None, None).await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.raw);
-}
-
-/// A classic token for `actor` with `scopes`, in the core token store.
-fn classic_token(w: &World, id: u64, actor: u64, scopes: &[&str]) -> String {
-    use gitvault_auth::format::{generate_oauth, TokenKind};
-    use gitvault_auth::token::{StoredToken, TokenAccess};
-    use gitvault_auth::TokenStore;
-    let t = generate_oauth(TokenKind::ClassicPat);
-    w.full
-        .core
-        .tokens
-        .store()
-        .insert(StoredToken {
-            id,
-            actor_id: actor,
-            kind: TokenKind::ClassicPat,
-            hashed_token: t.hashed.clone(),
-            token_last_eight: t.last_eight.clone(),
-            access: TokenAccess::Scopes(scopes.iter().map(|s| s.to_string()).collect()),
-            expires_at: None,
-            accessed_at: None,
-            created_at: 1_600_000_000,
-            app_token_expiration_enabled: false,
-        })
-        .unwrap();
-    t.raw
 }
 
 /// Polls an in-memory (always ready) future.
@@ -127,10 +106,13 @@ async fn accounts_orgs_and_collaborators() {
     let r = w.send("GET", "/orgs/acme", None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
     assert_eq!((r.body["login"].clone(), r.body["id"].clone()), (json!("acme"), json!(2)));
-    // A token cannot show `read:org` to accounts yet (the crate fails
-    // closed), so the caller is not a member here: the public-members
-    // redirect.
+    // octo's `admin:org` implies `read:org`: a member sees the membership.
     let r = w.send("GET", "/orgs/acme/members/octo", None).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.raw);
+    // A token without an org scope is not a member here: the public-members
+    // redirect (`members_access.rb`, `org_member_reader` needs `read:org`).
+    let t = classic_token(&w, 2, OCTO, &["public_repo"]);
+    let r = w.send_as("GET", "/orgs/acme/members/octo", Some(&t), None).await;
     assert_eq!(r.status, StatusCode::FOUND, "{}", r.raw);
     let r = w.send("GET", "/orgs/nope", None).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
@@ -192,9 +174,12 @@ async fn audit_log_is_mounted() {
     let r = w.send("GET", "/orgs/acme/audit-log", None).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
     w.full.people.audit.enterprise_plan_orgs.lock().unwrap().insert(2);
-    // octo owns acme, but a token cannot show `read:audit_log` to the core
-    // grant port: the crate refuses narrowing credentials.
+    // octo owns acme and his token has `admin:org`.
     let r = w.send("GET", "/orgs/acme/audit-log", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    // `repo` alone is not an audit log scope.
+    let t = classic_token(&w, 2, OCTO, &["repo"]);
+    let r = w.send_as("GET", "/orgs/acme/audit-log", Some(&t), None).await;
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.raw);
     // `forbid: true`: anonymous callers get the 403 as well.
     let r = w.send_as("GET", "/orgs/acme/audit-log", None, None).await;
@@ -204,11 +189,13 @@ async fn audit_log_is_mounted() {
 #[tokio::test]
 async fn sso_and_scim_are_mounted() {
     let w = world_with(seed_acme);
-    // octo owns acme, but a token cannot carry organization administration
-    // to the account grant policy: the credential's 403.
+    // octo owns acme and his token has `admin:org` (so `read:org`).
     let r = w.send("GET", "/orgs/acme/credential-authorizations", None).await;
-    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.raw);
-    assert_eq!(r.body["message"], "Resource not accessible by personal access token");
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    // Without an org scope, a classic token is refused.
+    let t = classic_token(&w, 2, OCTO, &["repo:status"]);
+    let r = w.send_as("GET", "/orgs/acme/credential-authorizations", Some(&t), None).await;
+    assert!(matches!(r.status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND), "{}", r.raw);
     let r = w.send_as("GET", "/orgs/acme/credential-authorizations", None, None).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
     // No SAML provider on acme.
@@ -218,7 +205,7 @@ async fn sso_and_scim_are_mounted() {
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
 
     // With SAML on acme (sso's stores), scim reaches the access decision:
-    // the token cannot carry organization SCIM permissions.
+    // octo's `admin:org` passes the SCIM reader role.
     use gitvault_sso::provider::SamlProvider;
     use gitvault_sso::store::{OrgFacts, SsoStore};
     use gitvault_sso::{OrgId, ProviderId, ProviderTarget};
@@ -227,18 +214,27 @@ async fn sso_and_scim_are_mounted() {
     let provider = SamlProvider::new(ProviderId(1), ProviderTarget::Org(OrgId(2)), "https://idp.test/sso", "cert", 0);
     now_ready(sso.sso.save_provider(provider)).unwrap();
     let r = w.send("GET", "/scim/v2/organizations/acme/Users", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    let t = classic_token(&w, 2, OCTO, &["gist"]);
+    let r = w.send_as("GET", "/scim/v2/organizations/acme/Users", Some(&t), None).await;
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.raw);
 }
 
 #[tokio::test]
 async fn moderation_is_mounted() {
     let w = world_with(seed_acme);
-    // Narrowing credentials cannot show the `user` scope: refused.
+    // octo's token has `user` and `admin:org`.
     let r = w.send("GET", "/user/blocks", None).await;
-    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.raw);
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
     let r = w.send_as("GET", "/user/blocks", None, None).await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.raw);
     let r = w.send("GET", "/orgs/acme/blocks", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    // `public_repo` is neither `user` nor `admin:org`: refused.
+    let t = classic_token(&w, 2, OCTO, &["public_repo"]);
+    let r = w.send_as("GET", "/user/blocks", Some(&t), None).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.raw);
+    let r = w.send_as("GET", "/orgs/acme/blocks", Some(&t), None).await;
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.raw);
     // The core AdminRepo decision: octo administers octo/hello, and a classic
     // `repo` token passes `oauth_allows_access?` (roles.rb:634-642).
@@ -250,14 +246,21 @@ async fn moderation_is_mounted() {
 #[tokio::test]
 async fn billing_is_mounted() {
     let w = world_with(seed_acme);
-    // Account abilities need a non-narrowing credential (tokens cannot show
-    // `admin:org` / `user` to the core grant port); a denial is a 404.
+    // octo owns acme and has `admin:org`: past the access check, the
+    // retired endpoint answers 410.
     let r = w.send("GET", "/orgs/acme/settings/billing/actions", None).await;
+    assert_eq!(r.status, StatusCode::GONE, "{}", r.raw);
+    // Without an org scope, a denial is a 404.
+    let t = classic_token(&w, 2, OCTO, &["public_repo"]);
+    let r = w.send_as("GET", "/orgs/acme/settings/billing/actions", Some(&t), None).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+    // octo's own usage with `user`: past the access check, no billing
+    // customer in this seed (`billing.rb:242`).
     let r = w.send("GET", "/users/octo/settings/billing/usage", None).await;
-    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.raw);
+    assert_eq!(r.body["message"], "No access to billing usage data.");
     let r = w.send("GET", "/orgs/acme/settings/billing/budgets", None).await;
-    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+    assert_ne!(r.status, StatusCode::UNAUTHORIZED, "{}", r.raw);
     let r = w.send_as("GET", "/orgs/acme/settings/billing/budgets", None, None).await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.raw);
 
@@ -314,10 +317,14 @@ async fn gists_are_mounted() {
     assert_eq!(r.body, json!([]));
     let r = w.send("GET", "/gists", None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
-    // Narrowing credentials cannot show the `gist` scope: writes are denied
-    // (`GistError::Denied`, a 404).
+    // octo's token has `gist`: the create reaches validation (no verified
+    // email in this seed).
     let body = json!({"files": {"a.txt": {"content": "hi"}}, "public": true});
-    let r = w.send("POST", "/gists", Some(body)).await;
+    let r = w.send("POST", "/gists", Some(body.clone())).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.raw);
+    // Without `gist`, writes are denied (`GistError::Denied`, a 404).
+    let t = classic_token(&w, 2, OCTO, &["repo", "user"]);
+    let r = w.send_as("POST", "/gists", Some(&t), Some(body)).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
     let r = w.send("GET", "/gists/0123456789abcdef0123456789abcdef", None).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);

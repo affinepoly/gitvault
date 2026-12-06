@@ -122,8 +122,7 @@ async fn dependency_graph_sbom_and_compare() {
     assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.raw);
 }
 
-/// Packages: packages scopes are not visible through the credential port,
-/// so tokens get the legacy scope error (never more access than legacy).
+/// Packages: octo's token has no packages scope, so the legacy scope error.
 #[tokio::test]
 async fn packages_refuse_tokens_without_visible_scopes() {
     let w = world();
@@ -134,12 +133,15 @@ async fn packages_refuse_tokens_without_visible_scopes() {
     assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.raw);
 }
 
-/// Migrations: exports are mounted (narrowing credentials are refused, as
-/// their scopes are not visible); source imports are not.
+/// Migrations: exports are mounted (a user export needs `repo` and `user`,
+/// `roles.rb:2021`); source imports are not.
 #[tokio::test]
 async fn migrations_exports_only() {
     let w = world();
     let r = w.send("GET", "/user/migrations", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    let t = classic_token(&w, 2, OCTO, &["repo"]);
+    let r = w.send_as("GET", "/user/migrations", Some(&t), None).await;
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.raw);
     assert_eq!(r.body["message"], gitvault_api_migrations::FORBIDDEN_MESSAGE);
     let r = w.send_as("GET", "/user/migrations", None, None).await;

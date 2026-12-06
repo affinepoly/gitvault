@@ -68,7 +68,7 @@ fn probes() -> Vec<Probe> {
         p("gitvault-api-activity", "GET", "/users/octo/events/public", 200),
         p("gitvault-api-apps", "GET", "/app", 401),
         p("gitvault-api-archives", "GET", "/repos/octo/hello/readme", 200),
-        p("gitvault-api-audit", "GET", "/orgs/acme/audit-log", 403),
+        p("gitvault-api-audit", "GET", "/orgs/acme/audit-log", 200),
         Probe { who: As::Anon, ..p("gitvault-api-billing", "GET", "/orgs/acme/settings/billing/budgets", 401) },
         p("gitvault-api-checks", "GET", "/repos/octo/hello/commits/main/check-runs", 200),
         p("gitvault-api-commit-comments", "GET", "/repos/octo/hello/comments", 200),
@@ -84,8 +84,7 @@ fn probes() -> Vec<Probe> {
         p("gitvault-api-keys", "GET", "/users/octo/keys", 200),
         p("gitvault-api-meta", "GET", "/meta", 200),
         Probe { body: Some(json!({"text": "**hi**"})), ..p("gitvault-api-meta (markdown)", "POST", "/markdown", 200) },
-        // Tokens cannot show account scopes to the core yet (follow-up).
-        p("gitvault-api-migrations", "GET", "/user/migrations", 403),
+        p("gitvault-api-migrations", "GET", "/user/migrations", 200),
         p("gitvault-api-moderation", "GET", "/repos/octo/hello/interaction-limits", 200),
         p("gitvault-api-notify", "GET", "/notifications", 200),
         // The web flow's plain-text 404 for an unknown client (not the
@@ -101,9 +100,9 @@ fn probes() -> Vec<Probe> {
         p("gitvault-api-release-assets", "GET", "/repos/octo/hello/releases/1/assets", 200),
         p("gitvault-api-repo-admin", "GET", "/repos/octo/hello/invitations", 200),
         p("gitvault-api-review-comments", "GET", "/repos/octo/hello/pulls/comments", 200),
-        p("gitvault-api-scim", "GET", "/scim/v2/organizations/acme/Users", 403),
+        p("gitvault-api-scim", "GET", "/scim/v2/organizations/acme/Users", 200),
         p("gitvault-api-search", "GET", "/search/issues?q=hello", 200),
-        p("gitvault-api-sso", "GET", "/orgs/acme/credential-authorizations", 403),
+        p("gitvault-api-sso", "GET", "/orgs/acme/credential-authorizations", 200),
         p("gitvault-api-timeline", "GET", "/repos/octo/hello/issues/1/timeline", 200),
     ]
 }

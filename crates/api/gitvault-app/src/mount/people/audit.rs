@@ -3,9 +3,12 @@
 //! Organizations are the core `MemOrgStore`; the log is one
 //! `MemAuditLog` that sso and scim record into ([`super::Stores::audit_log`]).
 //!
-//! A narrowing credential never reads the log (the crate's default): legacy
-//! accepts `read:audit_log` / `admin:org` on classic tokens and organization
-//! administration read on apps, which the core grant port cannot answer.
+//! A token reads an organization's log with the `read_org_audit_log_via_api`
+//! account scope (`admin:org`, `read:org` or `read:audit_log` on classic
+//! tokens, `organization_administration: read` on fine-grained tokens and
+//! installations); the crate still requires an owner behind a user token.
+//! Enterprise logs stay closed to tokens (enterprise scopes are not
+//! modelled).
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
@@ -16,6 +19,7 @@ use gitvault_audit::search::Target;
 use gitvault_audit::time::Millis;
 use gitvault_audit::MemAuditLog;
 use gitvault_api_audit::{AuditBackend, AuditSettings};
+use gitvault_core::auth::{account, AccountFacts, Principal};
 use gitvault_orgs::{BusinessId, MemOrgStore, Organization};
 
 use crate::state::Full;
@@ -56,6 +60,14 @@ impl AuditBackend for Full {
     }
     fn emu_business(&self, business: BusinessId) -> bool {
         self.people.audit.emu_businesses.lock().unwrap().contains(&business.0)
+    }
+    fn credential_reads_audit_log(&self, principal: &Principal, target: Target) -> bool {
+        match target {
+            Target::Organization(id) => {
+                principal.has_account_scope(&account::READ_ORG_AUDIT_LOG, &AccountFacts { id, is_org: true })
+            }
+            Target::Business(_) => false,
+        }
     }
     fn now(&self) -> Millis {
         Full::now(self) * 1000

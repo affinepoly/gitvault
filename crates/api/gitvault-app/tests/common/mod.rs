@@ -184,6 +184,32 @@ pub fn world_with(seed: impl FnOnce(&Full)) -> World {
     }
 }
 
+/// A classic token for `actor` with `scopes`, in the core token store.
+pub fn classic_token(w: &World, id: u64, actor: u64, scopes: &[&str]) -> String {
+    use gitvault_auth::format::{generate_oauth, TokenKind};
+    use gitvault_auth::token::{StoredToken, TokenAccess};
+    use gitvault_auth::TokenStore;
+    let t = generate_oauth(TokenKind::ClassicPat);
+    w.full
+        .core
+        .tokens
+        .store()
+        .insert(StoredToken {
+            id,
+            actor_id: actor,
+            kind: TokenKind::ClassicPat,
+            hashed_token: t.hashed.clone(),
+            token_last_eight: t.last_eight.clone(),
+            access: TokenAccess::Scopes(scopes.iter().map(|s| s.to_string()).collect()),
+            expires_at: None,
+            accessed_at: None,
+            created_at: 1_600_000_000,
+            app_token_expiration_enabled: false,
+        })
+        .unwrap();
+    t.raw
+}
+
 pub struct Res {
     pub status: StatusCode,
     pub body: Value,

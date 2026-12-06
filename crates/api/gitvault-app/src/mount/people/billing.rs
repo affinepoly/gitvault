@@ -9,10 +9,11 @@
 //!
 //! `control_access` ([`BillingAuthz`]): the user themself for
 //! `read_user_plan`, an organization owner for the organization abilities
-//! (billing managers are not modelled), never for enterprises, and always
-//! with a non-narrowing credential: legacy needs the `user` / `read:org` /
-//! `admin:org` scopes or account permissions on tokens, which the core
-//! grant port cannot answer.
+//! (billing managers are not modelled), never for enterprises; a token
+//! needs the verb's account scope (`user` / `plan: read` for the user plan,
+//! `admin:org` or `repo` / `organization_administration` for the
+//! organization abilities). Installations are refused (their user layer,
+//! the bot, owns nothing).
 
 use std::future::{ready, Future};
 use std::sync::Arc;
@@ -27,7 +28,7 @@ use gitvault_api_billing::{
     UserAccount,
 };
 use gitvault_auth::{MemTokenStore, TokenAuthenticator};
-use gitvault_core::auth::{Credential, Decision, Principal};
+use gitvault_core::auth::{account, AccountFacts, AccountScope, Decision, Principal};
 use gitvault_orgs::{MemberRole, OrgId, OrgStore, Organization, UserId};
 use gitvault_repos::model::{AccountKind, Repository};
 use gitvault_repos::store::{AccountLookup, RepoStore};
@@ -62,17 +63,25 @@ pub struct BillingAuthz(Arc<Core>);
 
 impl BillingAuthorizer for BillingAuthz {
     fn decide(&self, p: &Principal, action: BillingAction, resource: BillingResource) -> Decision {
-        let Principal::Actor { id, credential: Credential::Full } = p else { return Decision::Deny };
-        let owner = |org: u64| org_of(&self.0, org).is_some_and(|o| o.member_role(UserId(*id)) == Some(MemberRole::Owner));
+        let Some(id) = p.person_id() else { return Decision::Deny };
+        let owner = |org: u64| org_of(&self.0, org).is_some_and(|o| o.member_role(UserId(id)) == Some(MemberRole::Owner));
+        let scoped = |scope: &AccountScope, account: AccountFacts| p.has_account_scope(scope, &account);
+        let org_scope = |action| match action {
+            BillingAction::ViewOrgSettings => Some(&account::VIEW_ORG_SETTINGS),
+            BillingAction::ViewOrgUsage => Some(&account::VIEW_ORG_USAGE),
+            // `org_admin_or_billing_manager?` (billing.rb:1812) is checked
+            // with `update_org`'s roles.
+            BillingAction::UpdateOrg | BillingAction::ManageOrgBilling => Some(&account::UPDATE_ORG),
+            _ => None,
+        };
         let ok = match (action, resource) {
-            (BillingAction::ReadUserPlan, BillingResource::User(u)) => u == *id,
-            (
-                BillingAction::ViewOrgSettings
-                | BillingAction::ViewOrgUsage
-                | BillingAction::UpdateOrg
-                | BillingAction::ManageOrgBilling,
-                BillingResource::Org(o),
-            ) => owner(o),
+            (BillingAction::ReadUserPlan, BillingResource::User(u)) => {
+                u == id && scoped(&account::READ_USER_PLAN, AccountFacts { id: u, is_org: false })
+            }
+            (a, BillingResource::Org(o)) => match org_scope(a) {
+                Some(scope) => owner(o) && scoped(scope, AccountFacts { id: o, is_org: true }),
+                None => false,
+            },
             _ => false,
         };
         if ok {

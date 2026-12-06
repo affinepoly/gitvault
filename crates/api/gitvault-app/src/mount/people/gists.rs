@@ -8,9 +8,9 @@
 //! ownership): gist repositories are not repositories of the core store,
 //! and the git CLI adapter would share its directory and id space.
 //!
-//! Writes by narrowing credentials ([`GistCreds`]) are refused: legacy
-//! needs the `gist` scope or the `gists: write` user permission, and the
-//! principal does not carry account scopes.
+//! Writes by tokens ([`GistCreds`]) need the `gist` scope (classic) or the
+//! `gists: write` user permission (fine-grained), as legacy's gist roles
+//! (`roles.rb:2446-2567`); installations never write gists.
 
 use std::sync::Arc;
 
@@ -26,7 +26,7 @@ use gitvault_moderation::memory::MemBlocks;
 use gitvault_moderation::ports::BlockStore;
 use gitvault_moderation::{AccountId, Timestamp};
 use gitvault_auth::{MemTokenStore, TokenAuthenticator};
-use gitvault_core::auth::{Credential, Principal};
+use gitvault_core::auth::{account, AccountFacts, Principal};
 use gitvault_repos::store::AccountLookup;
 
 use super::users::CoreUsers;
@@ -124,12 +124,14 @@ impl GistUsers for GistPeople {
     }
 }
 
-/// See the module docs: only non-narrowing credentials write gists.
+/// See the module docs: the `gist` scope or `gists: write` on the user.
 pub struct GistCreds;
 
 impl GistCredentials for GistCreds {
     fn may_write_gists(&self, principal: &Principal) -> bool {
-        matches!(principal, Principal::Actor { credential: Credential::Full, .. })
+        principal.person_id().is_some_and(|id| {
+            principal.has_account_scope(&account::WRITE_GISTS, &AccountFacts { id, is_org: false })
+        })
     }
 }
 

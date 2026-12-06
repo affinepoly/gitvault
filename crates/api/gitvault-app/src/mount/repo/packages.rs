@@ -2,11 +2,13 @@
 //! versions for the authenticated user, a user, or an organization.
 //!
 //! Owners are the core accounts (organization ownership from the ability
-//! store's org roles). Packages scopes (`read:packages`, `write:packages`,
-//! `delete:packages`) and the apps' `packages` permission are not visible
-//! through the core credential port, so every narrowing credential gets no
-//! packages access ([`NoNarrowedAccess`]): stricter than legacy, never
-//! looser. Nothing publishes packages yet (registries are not served).
+//! store's org roles). A token's packages access ([`ScopedAccess`]) is the
+//! core account scopes: `read:packages`, `write:packages` (which implies
+//! read) and `read:packages` with `delete:packages` on classic tokens
+//! (`packages_*_v2` roles, `roles.rb:428-458`), and the `packages`
+//! permission on the package owner (the repository's owner, else the
+//! signed-in user) for fine-grained tokens and installations. Nothing
+//! publishes packages yet (registries are not served).
 
 use std::future::{ready, Future};
 use std::sync::Arc;
@@ -18,7 +20,7 @@ use gitvault_packages::visibility::OwnerPackageSettings;
 use gitvault_packages::{OwnerId, RepoId, UnixTime, UserId};
 use gitvault_api_packages::{PackagesBackend, PackagesLookups, PackagesSettings};
 use gitvault_authz::{AbilityStore, OrgRole};
-use gitvault_core::auth::{Credential, Principal};
+use gitvault_core::auth::{account, AccountFacts, Principal, RepoFactsSource};
 use gitvault_core::error::StorageError;
 use gitvault_repos::store::AccountLookup;
 
@@ -29,6 +31,7 @@ pub struct Stores {
     pub owners: CoreOwners,
     pub roles: MemRoles,
     pub settings: PackagesSettings,
+    pub credentials: ScopedAccess,
 }
 
 impl Stores {
@@ -38,6 +41,7 @@ impl Stores {
             owners: CoreOwners(core.clone()),
             roles: MemRoles::default(),
             settings: PackagesSettings::hosted(core.config.web_base.clone()),
+            credentials: ScopedAccess(core.clone()),
         }
     }
 }
@@ -78,15 +82,28 @@ impl Owners for CoreOwners {
     }
 }
 
-/// Full access for sessions, none for any narrowing credential (see the
-/// module docs).
-pub struct NoNarrowedAccess;
+/// Full access for sessions; tokens and installations by account scope
+/// (see the module docs).
+pub struct ScopedAccess(pub Arc<Core>);
 
-impl PackageCredentials for NoNarrowedAccess {
-    fn credential(&self, principal: &Principal, _repo: Option<RepoId>) -> CredentialAccess {
-        match principal {
-            Principal::Actor { credential: Credential::Full, .. } => CredentialAccess::FULL,
-            _ => CredentialAccess::NONE,
+impl PackageCredentials for ScopedAccess {
+    fn credential(&self, principal: &Principal, repo: Option<RepoId>) -> CredentialAccess {
+        if principal.grant().is_none() {
+            return match principal {
+                Principal::Actor { .. } => CredentialAccess::FULL,
+                _ => CredentialAccess::NONE,
+            };
+        }
+        let owner = match repo {
+            Some(r) => self.0.authz.facts.facts(r).map(|f| AccountFacts { id: f.owner_id, is_org: f.owner_is_org }),
+            None => principal.person_id().map(|id| AccountFacts { id, is_org: false }),
+        };
+        let Some(owner) = owner else { return CredentialAccess::NONE };
+        let has = |scope| principal.has_account_scope(scope, &owner);
+        CredentialAccess {
+            read: has(&account::READ_PACKAGES),
+            write: has(&account::WRITE_PACKAGES),
+            delete: has(&account::DELETE_PACKAGES),
         }
     }
 }
@@ -114,7 +131,7 @@ impl PackagesBackend for Full {
     type Store = MemPackages;
     type Owners = CoreOwners;
     type Roles = MemRoles;
-    type Credentials = NoNarrowedAccess;
+    type Credentials = ScopedAccess;
     type Lookups = Full;
 
     fn api(&self) -> &Full {
@@ -129,8 +146,8 @@ impl PackagesBackend for Full {
     fn roles(&self) -> &MemRoles {
         &self.repo.packages.roles
     }
-    fn credentials(&self) -> &NoNarrowedAccess {
-        &NoNarrowedAccess
+    fn credentials(&self) -> &ScopedAccess {
+        &self.repo.packages.credentials
     }
     fn lookups(&self) -> &Full {
         self

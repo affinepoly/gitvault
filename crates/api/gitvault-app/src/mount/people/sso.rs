@@ -8,16 +8,20 @@
 //! (`MemSso`), the plan facts (`MemFacts`) and unaffiliated enterprise
 //! members are in memory here.
 //!
-//! Account permissions of narrowing credentials (`AccountGrantPolicy`):
-//! an empty `MemAccountGrants`, so tokens and installations are refused
-//! (the core grant port cannot answer organization administration).
+//! Account permissions of narrowing credentials (`AccountGrantPolicy`,
+//! shared with scim): [`ScopeGrants`], the core account scopes. SAML
+//! credential authorizations are `authorized_org_credentials_reader` /
+//! `_writer` (`read:org` / `admin:org`, `organization_administration`),
+//! organization SCIM `org_scim_reader` / `manage_org_users` (`admin:org` or
+//! `repo`, `members`). Enterprise permissions are refused (enterprise
+//! accounts and scopes are not modelled).
 
 use std::future::{ready, Future};
 use std::sync::Arc;
 
 use axum::Router;
 
-use gitvault_sso::access::MemAccountGrants;
+use gitvault_sso::access::{Account as SsoAccount, AccountGrantPolicy, AccountPermission};
 use gitvault_sso::credential::{CredentialFacts, CredentialRef};
 use gitvault_sso::memory::{MemFacts, MemSso};
 use gitvault_sso::store::{CredentialDirectory, Directory};
@@ -27,6 +31,7 @@ use gitvault_api_accounts::AccountDetails;
 use gitvault_audit::MemAuditLog;
 use gitvault_auth::format::TokenKind;
 use gitvault_auth::token::TokenAccess;
+use gitvault_core::auth::{account, AccountFacts, Principal};
 use gitvault_core::StorageError;
 use gitvault_orgs::{MemOrgStore, UserId};
 
@@ -41,7 +46,7 @@ pub struct Stores {
     pub names: UserNames,
     pub credentials: TokenFacts,
     pub members: MemEnterpriseMembers,
-    pub policy: MemAccountGrants,
+    pub policy: ScopeGrants,
     pub settings: SsoSettings,
 }
 
@@ -53,7 +58,7 @@ impl Stores {
             names: UserNames { users: accounts.users.store.clone(), details: accounts.details.clone() },
             credentials: TokenFacts(core.clone()),
             members: MemEnterpriseMembers::default(),
-            policy: MemAccountGrants::default(),
+            policy: ScopeGrants,
             settings: SsoSettings::default(),
         }
     }
@@ -109,6 +114,24 @@ impl CredentialDirectory for TokenFacts {
     }
 }
 
+/// The core account scopes as sso's and scim's account grant policy.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ScopeGrants;
+
+impl AccountGrantPolicy for ScopeGrants {
+    fn permits(&self, principal: &Principal, permission: AccountPermission, account: SsoAccount) -> bool {
+        let SsoAccount::Org(org) = account else { return false };
+        let scope = match permission {
+            AccountPermission::OrgScimRead => &account::ORG_SCIM_READER,
+            AccountPermission::OrgScimWrite => &account::MANAGE_ORG_USERS,
+            AccountPermission::OrgAdministrationRead => &account::READ_ORG_CREDENTIALS,
+            AccountPermission::OrgAdministrationWrite => &account::WRITE_ORG_CREDENTIALS,
+            AccountPermission::EnterpriseScimRead | AccountPermission::EnterpriseScimWrite => return false,
+        };
+        principal.has_account_scope(scope, &AccountFacts { id: org.0, is_org: true })
+    }
+}
+
 impl SsoBackend for Full {
     type Api = Full;
     type Orgs = MemOrgStore;
@@ -117,7 +140,7 @@ impl SsoBackend for Full {
     type Directory = UserNames;
     type Credentials = TokenFacts;
     type Members = MemEnterpriseMembers;
-    type Policy = MemAccountGrants;
+    type Policy = ScopeGrants;
     type Audit = MemAuditLog;
 
     fn api(&self) -> &Full {
@@ -141,7 +164,7 @@ impl SsoBackend for Full {
     fn members(&self) -> &MemEnterpriseMembers {
         &self.people.sso.members
     }
-    fn policy(&self) -> &MemAccountGrants {
+    fn policy(&self) -> &ScopeGrants {
         &self.people.sso.policy
     }
     fn audit(&self) -> &MemAuditLog {

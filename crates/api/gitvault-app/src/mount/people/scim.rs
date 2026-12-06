@@ -13,11 +13,10 @@ use axum::Router;
 
 use gitvault_audit::MemAuditLog;
 use gitvault_api_scim::ScimBackend;
-use gitvault_sso::access::MemAccountGrants;
 use gitvault_sso::memory::{MemFacts, MemInvitations, MemSso};
 use gitvault_orgs::MemOrgStore;
 
-use super::sso::UserNames;
+use super::sso::{ScopeGrants, UserNames};
 use crate::state::Full;
 
 #[derive(Default)]
@@ -32,7 +31,7 @@ impl ScimBackend for Full {
     type Facts = MemFacts;
     type Directory = UserNames;
     type Invitations = MemInvitations;
-    type Policy = MemAccountGrants;
+    type Policy = ScopeGrants;
     type Audit = MemAuditLog;
 
     fn api(&self) -> &Full {
@@ -53,7 +52,7 @@ impl ScimBackend for Full {
     fn invitations(&self) -> &MemInvitations {
         &self.people.scim.invitations
     }
-    fn policy(&self) -> &MemAccountGrants {
+    fn policy(&self) -> &ScopeGrants {
         &self.people.sso.policy
     }
     fn audit(&self) -> &MemAuditLog {

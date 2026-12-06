@@ -9,11 +9,13 @@
 //! repository's `locked` flag (plus a record of which locks are migration
 //! locks). The export job is only queued (no worker runs it yet).
 //!
-//! Authorization: sessions only for `may_export` and
-//! `may_write_migration` (legacy needs the `repo` and `user`, or `admin:org`
-//! and `repo`, scopes, which the credential port cannot show, so narrowing
-//! credentials are refused), organization admins from the ability store's
-//! org owners; repository unlock is `EditRepo`
+//! Authorization: `may_export` is the account itself (`user_exporter`:
+//! `repo` and `user` on a classic token) or an organization admin
+//! (`octoshift_exporter`: `admin:org` and `repo`, never an OAuth app);
+//! `may_write_migration` an organization admin with `admin:org`
+//! (`org_admin`). Fine-grained tokens and apps are refused (the endpoints
+//! are not enabled for granular actors). Organization admins come from the
+//! ability store's org owners; repository unlock is `EditRepo`
 //! (`repo_administration_writer`).
 
 use std::collections::HashSet;
@@ -27,7 +29,7 @@ use gitvault_migrations::ports::MigrationRepos;
 use gitvault_migrations::{Owner, OwnerKind};
 use gitvault_api_migrations::{MigrationSettings, MigrationsBackend};
 use gitvault_authz::{AbilityStore, OrgRole};
-use gitvault_core::auth::{Action, Authorizer, Credential, Decision, Principal};
+use gitvault_core::auth::{account, AccountFacts, AccountScope, Action, Authorizer, Decision, Principal};
 use gitvault_core::error::StorageError;
 use gitvault_core::ids::RepoId;
 use gitvault_repos::model::{AccountKind, Repository};
@@ -117,12 +119,9 @@ fn owner_of(core: &Core, id: u64, kind: OwnerKind) -> Option<Owner> {
     (k == kind).then(|| Owner { id: a.id, login: a.login.clone(), kind: k, trade_restricted: false })
 }
 
-/// A session (full credential) user, else `None`.
-fn session_user(p: &Principal) -> Option<u64> {
-    match p {
-        Principal::Actor { id, credential: Credential::Full } => Some(*id),
-        _ => None,
-    }
+/// The signed-in person when the credential carries `scope` on the account.
+fn scoped_user(p: &Principal, scope: &AccountScope, account: AccountFacts) -> Option<u64> {
+    p.person_id().filter(|_| p.has_account_scope(scope, &account))
 }
 
 fn org_owner(core: &Core, user: u64, org: u64) -> bool {
@@ -164,15 +163,19 @@ impl MigrationsBackend for Full {
     }
 
     fn may_export(&self, p: &Principal, owner: &Owner) -> bool {
-        let Some(id) = session_user(p) else { return false };
         match owner.kind {
-            OwnerKind::User => id == owner.id,
-            OwnerKind::Organization => org_owner(&self.core, id, owner.id),
+            OwnerKind::User => scoped_user(p, &account::USER_MIGRATION_EXPORT, AccountFacts { id: owner.id, is_org: false })
+                .is_some_and(|id| id == owner.id),
+            OwnerKind::Organization => {
+                scoped_user(p, &account::ORG_MIGRATION_EXPORT, AccountFacts { id: owner.id, is_org: true })
+                    .is_some_and(|id| org_owner(&self.core, id, owner.id))
+            }
         }
     }
 
     fn may_write_migration(&self, p: &Principal, org: &Owner) -> bool {
-        session_user(p).is_some_and(|id| org_owner(&self.core, id, org.id))
+        scoped_user(p, &account::WRITE_MIGRATION, AccountFacts { id: org.id, is_org: true })
+            .is_some_and(|id| org_owner(&self.core, id, org.id))
     }
 
     fn may_unlock_repo(&self, p: &Principal, repo: &Repository) -> bool {
