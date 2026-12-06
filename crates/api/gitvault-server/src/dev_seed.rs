@@ -3,7 +3,8 @@
 //! Creates:
 //! - user `dev` (id 1) and the public repository `dev/hello` (id 1), backed
 //!   by a bare git repository with one commit on `main`;
-//! - a classic personal access token for `dev` with the `repo` scope;
+//! - a classic personal access token for `dev` with every scope a classic
+//!   token can be granted (`gitvault_auth::scopes::all_classic_pat_scopes`);
 //! - organization `devorg` (id 2), owned by `dev`, with team `Core` (`dev`
 //!   a member);
 //! - in `dev/hello`: label `bug`, two issues (the first labelled `bug`, with
@@ -101,7 +102,7 @@ pub async fn seed(full: &Arc<Full>, locator: &FlatLocator, token_file: &Path, no
             kind: TokenKind::ClassicPat,
             hashed_token: token.hashed.clone(),
             token_last_eight: token.last_eight.clone(),
-            access: TokenAccess::Scopes(vec!["repo".into()]),
+            access: TokenAccess::Scopes(gitvault_auth::scopes::all_classic_pat_scopes()),
             expires_at: None,
             accessed_at: None,
             created_at: now,
@@ -375,6 +376,15 @@ mod tests {
         assert_eq!(release["tag_name"], "v0.1.0", "{release}");
         let org = get("/orgs/devorg").await;
         assert_eq!(org["login"], "devorg", "{org}");
+        // The token carries the account scopes of a full classic token: the
+        // private views of the user and of the organization it owns.
+        let me = get("/user").await;
+        assert_eq!(me["user_view_type"], "private", "{me}");
+        assert_eq!(org["billing_email"], serde_json::Value::Null, "{org}");
+        assert!(org.get("total_private_repos").is_some(), "{org}");
+        let members = get("/orgs/devorg/members").await;
+        assert_eq!(members[0]["login"], "dev", "{members}");
+        get("/user/emails").await;
         let team = f.core.orgs.get_team(TeamId(DEV_TEAM_ID)).await;
         assert_eq!(team.unwrap().slug, "core");
         // The served router still refuses writes.
