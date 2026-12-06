@@ -198,6 +198,116 @@ mod tests {
         serialize(&sanitize(parse(h), &Allowlist::markdown()))
     }
 
+    /// Legacy's allow-list, transcribed: `HTML::Pipeline::SanitizationFilter::ALLOWLIST`
+    /// (`lib/html/pipeline/sanitization_filter.rb:43-100`) as written there.
+    mod legacy {
+        pub const ELEMENTS: &[&str] = &[
+            "h1", "h2", "h3", "h4", "h5", "h6", "h7", "h8", "br", "b", "i", "strong", "em", "a", "pre", "code", "img", "tt",
+            "div", "span", "ins", "del", "sup", "sub", "p", "ol", "ul", "table", "thead", "tbody", "tfoot", "blockquote",
+            "mark", "dl", "dt", "dd", "kbd", "q", "samp", "var", "hr", "ruby", "rt", "rp", "li", "tr", "td", "th", "s",
+            "strike", "summary", "details", "picture", "source", "tracking-block", "tracking-block-omnibar",
+            "copilot-directive",
+        ];
+        const ARIA: &[&str] = &["aria-label", "aria-describedby", "aria-labelledby"];
+        pub fn per_element() -> Vec<(&'static str, Vec<&'static str>)> {
+            let with_aria = |v: &[&'static str]| [v, ARIA].concat();
+            vec![
+                ("a", with_aria(&["href"])),
+                ("blockquote", vec!["cite"]),
+                ("del", vec!["cite"]),
+                ("div", vec!["itemscope", "itemtype"]),
+                ("dl", ARIA.to_vec()),
+                ("img", with_aria(&["src", "longdesc"])),
+                ("ins", vec!["cite"]),
+                ("ol", ARIA.to_vec()),
+                ("pre", vec!["data-meta"]),
+                ("q", vec!["cite"]),
+                ("source", vec!["media", "srcset"]),
+                ("summary", ARIA.to_vec()),
+                ("table", ARIA.to_vec()),
+                ("ul", ARIA.to_vec()),
+                ("video", with_aria(&["controls", "muted", "src"])),
+            ]
+        }
+        pub const ALL: &[&str] = &[
+            "abbr", "accept", "accept-charset", "accesskey", "action", "align", "alt", "axis", "cellpadding",
+            "cellspacing", "char", "charoff", "charset", "checked", "clear", "cols", "colspan", "color", "compact",
+            "coords", "datetime", "dir", "disabled", "enctype", "for", "frame", "headers", "height", "hreflang", "hspace",
+            "ismap", "label", "lang", "maxlength", "media", "method", "multiple", "name", "nohref", "noshade", "nowrap",
+            "open", "prompt", "readonly", "rel", "rev", "rows", "rowspan", "rules", "scope", "selected", "shape", "size",
+            "span", "start", "summary", "tabindex", "target", "title", "type", "usemap", "valign", "value", "vspace",
+            "width", "itemprop",
+        ];
+        pub const ANCHOR_SCHEMES: &[&str] =
+            &["http", "https", "mailto", "xmpp", "relative", "gitvault-windows", "gitvault-mac"];
+        pub const WEB: &[&str] = &["http", "https", "relative"];
+    }
+
+    /// The GitVault customizations applied to the transcribed table
+    /// (`lib/github/html.rb:192-213`, `goomba/sanitizer.rb:11-16`,
+    /// `goomba.rb:162-171`), then every element and attribute name either
+    /// side mentions (plus dangerous probes) compared with [`Allowlist`].
+    #[test]
+    fn allowlist_matches_legacy_goomba() {
+        for (list, video, ghapp) in [(Allowlist::markdown(), false, false), (Allowlist::gfm(), true, true)] {
+            // Elements: h7/h8 removed (goomba sanitizer), section and
+            // relative-time added, video with WITH_VIDEO.
+            let mut elements: Vec<&str> =
+                legacy::ELEMENTS.iter().copied().filter(|e| *e != "h7" && *e != "h8").collect();
+            elements.extend(["section", "relative-time"]);
+            if video {
+                elements.push("video");
+            }
+            // Attributes: rel/target/vspace rejected everywhere, id on all,
+            // section data-footnotes, footnote attributes on a.
+            let strip = |v: &[&'static str]| -> Vec<&'static str> {
+                v.iter().copied().filter(|a| !["rel", "target", "vspace"].contains(a)).collect()
+            };
+            let mut all = strip(legacy::ALL);
+            all.push("id");
+            let mut per: Vec<(&str, Vec<&str>)> = legacy::per_element().into_iter().map(|(e, v)| (e, strip(&v))).collect();
+            per.push(("section", vec!["data-footnotes"]));
+            per.iter_mut().find(|(e, _)| *e == "a").unwrap().1.extend(["data-footnote-ref", "data-footnote-backref"]);
+
+            let probes_el = ["script", "style", "iframe", "object", "embed", "form", "input", "svg", "math", "h7", "h8", "video", "base", "meta", "link"];
+            let mut names: Vec<&str> = legacy::ELEMENTS.to_vec();
+            names.extend(probes_el);
+            names.extend(BASE_ELEMENTS);
+            names.extend(["section", "relative-time"]);
+            for e in names {
+                assert_eq!(list.element_allowed(e), elements.contains(&e), "element {e} (video={video})");
+            }
+
+            let probes_attr = ["onclick", "onerror", "style", "rel", "target", "vspace", "srcdoc", "formaction", "data-x"];
+            let mut attrs: Vec<&str> = legacy::ALL.to_vec();
+            attrs.extend(probes_attr);
+            attrs.extend(["id", "data-footnotes", "data-footnote-ref", "data-footnote-backref"]);
+            for (_, v) in legacy::per_element() {
+                attrs.extend(v);
+            }
+            for e in elements.iter().copied().chain(["video"]) {
+                let own = per.iter().find(|(x, _)| *x == e).map(|(_, v)| v.clone()).unwrap_or_default();
+                for a in &attrs {
+                    let want = all.contains(a) || own.contains(a);
+                    assert_eq!(list.attr_allowed(e, a), want, "attribute {e}[{a}]");
+                }
+            }
+
+            // Protocols.
+            let mut anchor = legacy::ANCHOR_SCHEMES.to_vec();
+            if ghapp {
+                anchor.push("ghapp");
+            }
+            assert_eq!(list.protocols("a", "href"), Some(anchor));
+            for (e, a) in [("blockquote", "cite"), ("del", "cite"), ("ins", "cite"), ("q", "cite"), ("source", "srcset"), ("img", "src"), ("img", "longdesc")] {
+                assert_eq!(list.protocols(e, a), Some(legacy::WEB.to_vec()), "{e}[{a}]");
+            }
+            // GitVault.ssl?
+            assert_eq!(list.protocols("video", "src"), Some(vec!["https", "relative"]));
+            assert_eq!(list.protocols("div", "title"), None);
+        }
+    }
+
     #[test]
     fn names_are_prefixed() {
         assert_eq!(s("<div id=\"x\">a</div>"), "<div id=\"user-content-x\">a</div>");
