@@ -118,11 +118,14 @@ export async function settingsFlow(s: Session, token: string) {
     await s.settle();
     await page.getByRole('textbox', { name: /Branch name pattern/ }).fill('main');
     await page.getByRole('checkbox', { name: 'Require a pull request before merging' }).check();
+    // Legacy lets admins (the owner) bypass the rule unless enforce_admins is on.
+    await page.getByRole('checkbox', { name: 'Do not allow bypassing the above settings' }).check();
     await page.getByRole('button', { name: 'Create', exact: true }).click();
     await s.settle(800);
-    const prot = await api(token, 'GET', `/repos/${SLUG}/branches/main/protection`);
+    const prot = await api<{ enforce_admins?: { enabled: boolean } }>(token, 'GET', `/repos/${SLUG}/branches/main/protection`);
     await rec.screenshot(page, 'protection-created');
     check(prot.status === 200, `GET branches/main/protection -> ${prot.status} after creating the rule`);
+    check(prot.data.enforce_admins?.enabled === true, `enforce_admins not saved: ${JSON.stringify(prot.data.enforce_admins)}`);
     protectedOk = true;
     await s.go(settings('branches'));
     await seeText(page, 'main');
@@ -130,7 +133,28 @@ export async function settingsFlow(s: Session, token: string) {
 
   await step(s, 'protected main: direct edit is blocked', async () => {
     check(protectedOk, 'no protection rule to test');
-    // There is no file editor in the UI (flow 5), so the direct write goes through the contents API.
+    s.expect4xx = [/\/contents\//];
+    const before = await api<{ sha: string }>(token, 'GET', `/repos/${SLUG}/contents/README.md?ref=main`);
+    // In the web editor: commit directly to main; the server refuses and the dialog shows its message.
+    await s.go(`/${SLUG}/edit/main/README.md`);
+    const editor = page.getByRole('textbox', { name: /file contents/ });
+    await editor.waitFor();
+    await editor.press('Control+End');
+    await editor.pressSequentially(`\ndirect write ${RUN_ID}\n`);
+    await page.getByRole('button', { name: 'Commit changes...' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('radio', { name: /Commit directly to the/ }).check();
+    await dialog.getByRole('button', { name: 'Commit changes' }).click();
+    const flash = dialog.getByRole('alert');
+    await flash.waitFor();
+    const message = (await flash.textContent()) ?? '';
+    await rec.screenshot(page, 'protected-direct-edit');
+    rec.note(`editor on protected main: "${message.slice(0, 200)}"`);
+    check(/There was an error committing your changes: \S/.test(message), `no server message in the editor: "${message}"`);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    const after = await api<{ sha: string }>(token, 'GET', `/repos/${SLUG}/contents/README.md?ref=main`);
+    check(after.data.sha === before.data.sha, 'README.md on protected main changed');
+    // The same through the API.
     const content = Buffer.from(`direct write ${RUN_ID}\n`).toString('base64');
     const put = await api<{ message?: string }>(token, 'PUT', `/repos/${SLUG}/contents/e2e-direct-${RUN_ID}.txt`, { message: 'direct write to protected main', content, branch: 'main' });
     rec.note(`direct PUT contents on protected main -> ${put.status} ${put.data?.message ?? ''}`);
@@ -171,21 +195,37 @@ export async function settingsFlow(s: Session, token: string) {
     check(invalid || msg, 'an invalid payload URL is not rejected');
   });
 
-  await step(s, 'Webhooks: create (http://127.0.0.1:9)', async () => {
+  // Like GitHub, the server refuses hook URLs that are not reachable over the public Internet
+  // (loopback, private and link-local addresses): 422 with the reason, shown on the form.
+  await step(s, 'Webhooks: loopback URL is refused (http://127.0.0.1:9)', async () => {
+    s.expect4xx = [/\/hooks$/];
     await s.go(settings('hooks/new'));
     await page.getByRole('textbox', { name: /Payload URL/ }).fill(hookUrl);
     await page.getByRole('button', { name: 'Add webhook' }).click();
-    await s.settle(800);
-    await rec.screenshot(page, 'hook-created');
-    const text = await s.mainText();
+    const flash = page.getByRole('alert').filter({ hasText: /422/ });
+    await flash.waitFor();
+    const message = (await flash.textContent()) ?? '';
+    await rec.screenshot(page, 'hook-refused');
+    check(/public Internet/i.test(message), `refusal without the server's reason: "${message}"`);
     const hooks = await api<{ id: number; config: { url: string } }[]>(token, 'GET', `/repos/${SLUG}/hooks`);
     const created = Array.isArray(hooks.data) ? hooks.data.find((h) => h.config?.url === hookUrl) : undefined;
-    rec.note(`webhook to ${hookUrl}: page says "${text.match(/(error|not found|loopback|private|localhost|invalid)[^.]{0,100}/i)?.[0] ?? 'no message'}", GET hooks -> ${hooks.status}`);
-    check(created, `webhook not created (GET /repos/${SLUG}/hooks -> ${hooks.status})`);
-    if (created) {
-      const del = await api(token, 'DELETE', `/repos/${SLUG}/hooks/${created.id}`);
-      check(del.status === 204, `DELETE hook -> ${del.status}`);
-    }
+    if (created) await api(token, 'DELETE', `/repos/${SLUG}/hooks/${created.id}`);
+    check(!created, 'a webhook to a loopback URL was created');
+  });
+
+  // A public URL (example.com is reserved for documentation) is accepted; the hook is removed again.
+  const publicHookUrl = `https://example.com/gitvault-e2e-${RUN_ID}`;
+  await step(s, 'Webhooks: create and delete (https://example.com)', async () => {
+    await s.go(settings('hooks/new'));
+    await page.getByRole('textbox', { name: /Payload URL/ }).fill(publicHookUrl);
+    await page.getByRole('button', { name: 'Add webhook' }).click();
+    await s.settle(800);
+    await rec.screenshot(page, 'hook-created');
+    const hooks = await api<{ id: number; config: { url: string } }[]>(token, 'GET', `/repos/${SLUG}/hooks`);
+    const created = Array.isArray(hooks.data) ? hooks.data.find((h) => h.config?.url === publicHookUrl) : undefined;
+    check(created, `webhook not created (GET /repos/${SLUG}/hooks -> ${hooks.status}): "${(await s.mainText()).slice(0, 200)}"`);
+    const del = await api(token, 'DELETE', `/repos/${SLUG}/hooks/${created.id}`);
+    check(del.status === 204, `DELETE hook -> ${del.status}`);
   });
 
   const keyTitle = `e2e key ${RUN_ID}`;

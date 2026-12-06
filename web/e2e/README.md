@@ -24,7 +24,7 @@ npm run e2e:typecheck                         # tsc over e2e/
 Flows (`flows.ts`): 1 account (sign-in, header, dashboard, profile, org), 2 code (tree, file,
 branch picker, commits, compare, releases), 3 issues (filters, comment, edit, labels, assignee,
 close/reopen, Markdown issue), 4 pull request #3 (tabs, diff, inline comment, review, merge,
-"Closes #2"), 5 new pull request (branch + file, PR, inline comment, close), 6 settings (rename,
+"Closes #2"), 5 new pull request (editor: new file on a new branch, PR, inline comment, close), 6 settings (rename,
 features, collaborators, branch protection, webhooks, deploy keys, autolinks, secrets), 7 search,
 8 notifications and backend-limited tabs (UI state compared with what the API serves),
 9 port-forward (127.0.0.1 forward: no request, link or image may leave it), 10 light/dark and a
@@ -37,6 +37,8 @@ page. Exit code 1 when a step failed.
 Rerunning: names created by a run carry its id, the run cleans up what it creates (branch, PR,
 issue, rule, key, autolink) and restores what it changes (labels, assignee, state, repository name,
 features). Merging PR #3 happens once; later runs see it merged and skip those steps, so reseed
-(restart the server) for a full pass. Some setup goes through the API where the UI has no way to do
-it yet (branch and file for flow 5, the direct write to a protected branch); this is said in the
-step names.
+(restart the server) for a full pass. Flow 5 makes its branch and file in the web editor ("Add file",
+"Propose changes") and falls back to the API only if that fails. Flow 6 protects `main` with
+"Do not allow bypassing the above settings" (legacy lets the owner through otherwise) and expects
+the editor and the contents API to be refused; webhooks expect a loopback URL to be refused with
+the server's reason (as legacy does) and create and delete one on `https://example.com/...`.

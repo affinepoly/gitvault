@@ -1,7 +1,8 @@
 /**
- * Flow 5: a branch with an edited file, a pull request from it, an inline comment, close it.
- * The UI has no file editor or branch creation yet (checked and reported); the branch and the file
- * are then made through the API (git refs + contents), and everything else goes through the UI.
+ * Flow 5: a branch with a new file, a pull request from it, an inline comment, close it.
+ * The file and its branch are made in the web editor ("Add file" > "Create new file", "Create a new
+ * branch for this commit and start a pull request"), as in legacy; if that fails the flow falls back
+ * to the API (git refs + contents) so the later steps still run.
  */
 import { RUN_ID, SLUG, api, check, seeText, step, type Session } from '../lib.ts';
 
@@ -15,12 +16,18 @@ export async function newPullFlow(s: Session, token: string) {
 
   await step(s, 'UI: edit a file', async () => {
     await s.go(`/${SLUG}/blob/main/README.md`);
-    const edit = page.getByRole('button', { name: /Edit/ }).first();
+    // Legacy: the pencil is a link named "Edit this file" (disabled button with the reason otherwise).
+    const edit = page.getByRole('link', { name: 'Edit this file' }).or(page.getByRole('button', { name: /edit/i })).first();
     await edit.waitFor();
     const label = (await edit.getAttribute('aria-label')) ?? '';
-    const disabled = await edit.isDisabled();
+    const disabled = (await edit.evaluate((el) => el.tagName)) === 'BUTTON' && (await edit.isDisabled());
     if (disabled) rec.add({ kind: 'unavailable', detail: `file editor: pencil is disabled ("${label}"); backend serves PUT /repos/${SLUG}/contents/{path}` });
     check(!disabled, `cannot edit a file in the UI: "${label}"`);
+    await edit.click();
+    await page.waitForURL(new RegExp(`/${SLUG}/edit/main/README\\.md$`));
+    await page.getByRole('textbox', { name: /file contents/ }).waitFor();
+    await page.getByRole('link', { name: 'Cancel changes' }).click();
+    await page.waitForURL(new RegExp(`/${SLUG}/blob/main/README\\.md$`));
   });
 
   await step(s, 'UI: create a branch', async () => {
@@ -32,15 +39,40 @@ export async function newPullFlow(s: Session, token: string) {
     check(!disabled, 'cannot create a branch in the UI');
   });
 
-  await step(s, 'API setup: branch and file commit', async () => {
-    const main = await api<{ object: { sha: string } }>(token, 'GET', `/repos/${SLUG}/git/refs/heads/main`);
-    check(main.status === 200, `GET git/refs/heads/main -> ${main.status}`);
-    const ref = await api(token, 'POST', `/repos/${SLUG}/git/refs`, { ref: `refs/heads/${branch}`, sha: main.data.object.sha });
-    check(ref.status === 201, `POST git/refs -> ${ref.status} ${JSON.stringify(ref.data).slice(0, 200)}`);
-    const content = Buffer.from(`# e2e ${RUN_ID}\n\nA file added by the e2e pass.\n`).toString('base64');
-    const put = await api(token, 'PUT', `/repos/${SLUG}/contents/${file}`, { message: `Add ${file}`, content, branch });
-    check(put.status === 201 || put.status === 200, `PUT contents -> ${put.status} ${JSON.stringify(put.data).slice(0, 200)}`);
+  let madeInUi = false;
+  await step(s, 'UI: new file on a new branch (propose changes)', async () => {
+    await s.go(`/${SLUG}`);
+    await page.getByRole('button', { name: 'Add file' }).click();
+    await page.getByRole('menuitem', { name: 'Create new file' }).click();
+    await page.getByRole('textbox', { name: 'File name' }).fill(file);
+    await page.getByRole('textbox', { name: /file contents/ }).fill(`# e2e ${RUN_ID}\n\nA file added by the e2e pass.\n`);
+    await page.getByRole('button', { name: 'Commit changes...' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('radio', { name: /new branch/ }).check();
+    await dialog.getByRole('textbox', { name: 'PR target branch' }).fill(branch);
+    await rec.screenshot(page, 'propose-new-file');
+    await dialog.getByRole('button', { name: 'Propose changes' }).click();
+    await page.waitForURL(/\/pull\/new\?/, { timeout: 10000 });
+    check(page.url().includes(`head=${encodeURIComponent(branch)}`), `propose changes opened ${page.url()}`);
+    const put = await api(token, 'GET', `/repos/${SLUG}/contents/${file}?ref=${encodeURIComponent(branch)}`);
+    check(put.status === 200, `file not on ${branch} after propose changes (GET contents -> ${put.status})`);
+    madeInUi = true;
   });
+
+  if (!madeInUi) {
+    await step(s, 'API setup (fallback): branch and file commit', async () => {
+      const main = await api<{ object: { sha: string } }>(token, 'GET', `/repos/${SLUG}/git/refs/heads/main`);
+      check(main.status === 200, `GET git/refs/heads/main -> ${main.status}`);
+      const existing = await api(token, 'GET', `/repos/${SLUG}/git/refs/heads/${branch}`);
+      if (existing.status !== 200) {
+        const ref = await api(token, 'POST', `/repos/${SLUG}/git/refs`, { ref: `refs/heads/${branch}`, sha: main.data.object.sha });
+        check(ref.status === 201, `POST git/refs -> ${ref.status} ${JSON.stringify(ref.data).slice(0, 200)}`);
+      }
+      const content = Buffer.from(`# e2e ${RUN_ID}\n\nA file added by the e2e pass.\n`).toString('base64');
+      const put = await api(token, 'PUT', `/repos/${SLUG}/contents/${file}`, { message: `Add ${file}`, content, branch });
+      check(put.status === 201 || put.status === 200, `PUT contents -> ${put.status} ${JSON.stringify(put.data).slice(0, 200)}`);
+    });
+  }
 
   await step(s, 'new branch and file visible in the UI', async () => {
     await s.go(`/${SLUG}/tree/${branch}`);

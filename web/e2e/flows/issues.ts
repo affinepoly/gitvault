@@ -181,7 +181,8 @@ export async function issuesFlow(s: Session, token: string) {
     const before = await labelsOf();
     await toggleBug();
     const mid = await labelsOf();
-    const sidebarMid = await page.getByRole('link', { name: /^bug/ }).count();
+    // Only the sidebar: the timeline's "added/removed bug" event links to the label too.
+    const sidebarMid = await page.getByTestId('issue-viewer-metadata-container').getByRole('link', { name: /^bug/ }).count();
     await rec.screenshot(page, 'issue-1-label-toggled');
     await toggleBug();
     const after = await labelsOf();
