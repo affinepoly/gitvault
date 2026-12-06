@@ -1,0 +1,65 @@
+/*
+ * Added in the port (no legacy file): the global `.Box`, `.Box-header`, `.Box-title`, `.Box-row`,
+ * `.Box-body` and `.Box-footer` recipes the legacy components used were removed in @primer/css 22.
+ * Values follow @primer/css-legacy box.scss, written with @primer/primitives tokens.
+ */
+.Box {
+  background-color: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+
+  & > ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+}
+
+.BoxHeader {
+  padding: var(--base-size-16);
+  margin: calc(var(--borderWidth-thin) * -1) calc(var(--borderWidth-thin) * -1) 0;
+  background-color: var(--bgColor-muted);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-top-left-radius: var(--borderRadius-medium);
+  border-top-right-radius: var(--borderRadius-medium);
+}
+
+.BoxTitle {
+  margin: 0;
+  font-size: var(--text-body-size-medium);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.BoxBody {
+  padding: var(--base-size-16);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
+
+  &:last-of-type {
+    margin-bottom: calc(var(--borderWidth-thin) * -1);
+    border-bottom-right-radius: var(--borderRadius-medium);
+    border-bottom-left-radius: var(--borderRadius-medium);
+  }
+}
+
+.BoxRow {
+  padding: var(--base-size-16);
+  margin-top: calc(var(--borderWidth-thin) * -1);
+  list-style-type: none;
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+
+  &:first-of-type {
+    border-top-color: transparent;
+  }
+
+  &:last-of-type {
+    border-bottom-right-radius: var(--borderRadius-medium);
+    border-bottom-left-radius: var(--borderRadius-medium);
+  }
+}
+
+.BoxFooter {
+  padding: var(--base-size-16);
+  margin-top: calc(var(--borderWidth-thin) * -1);
+  border-top: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: 0 0 var(--borderRadius-medium) var(--borderRadius-medium);
+}

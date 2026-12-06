@@ -1,0 +1,60 @@
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.RuleRowBetaLabelContainer {
+  display: flex;
+  align-items: flex-start;
+}
+
+.RuleRowBetaLabel {
+  margin-left: var(--base-size-8);
+}
+
+.RuleRowErrorContainer {
+  padding-left: var(--base-size-8);
+}
+
+.RuleRowErrorInnerContainer {
+  padding-left: var(--base-size-16);
+  padding-right: var(--base-size-16);
+}
+
+.RuleRowToggleButton {
+  color: var(--fgColor-muted);
+}
+
+.RuleRowToggleButtonText {
+  margin-right: var(--base-size-4);
+}
+
+.settingsReadOnly {
+  /* stylelint-disable-next-line declaration-property-value-no-unknown, primer/spacing */
+  padding-left: -2px;
+}
+
+.settingsEditable {
+  padding-left: var(--base-size-8);
+}
+
+.toggleReadOnly {
+  padding-left: 0;
+}
+
+.toggleEditable {
+  /* stylelint-disable-next-line primer/spacing */
+  padding-left: 12px;
+}
+
+.expandedReadOnly {
+  /* stylelint-disable-next-line declaration-property-value-no-unknown, primer/spacing */
+  padding-left: -2px;
+}
+
+.expandedEditable {
+  /* stylelint-disable-next-line primer/spacing */
+  padding-left: 10px;
+}

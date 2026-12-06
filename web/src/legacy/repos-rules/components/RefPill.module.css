@@ -1,0 +1,32 @@
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.RefPillOcticon {
+  margin-right: var(--base-size-4);
+}
+
+.RefPillTruncate {
+  display: flex !important;
+  max-width: 100px !important;
+
+  @media screen and (min-width: 544px) {
+    max-width: 150px !important;
+  }
+
+  @media screen and (min-width: 1012px) {
+    max-width: 270px !important;
+  }
+
+  @media screen and (min-width: 1280px) {
+    max-width: 460px !important;
+  }
+}
+
+.RefPillText {
+  overflow-x: hidden;
+  text-overflow: ellipsis;
+}

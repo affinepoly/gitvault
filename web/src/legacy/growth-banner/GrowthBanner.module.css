@@ -1,0 +1,143 @@
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.banner {
+  border-width: var(--borderWidth-thin);
+  border-style: solid;
+  border-color: var(--borderColor-default);
+  padding: var(--base-size-8) var(--base-size-16);
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--borderRadius-medium);
+  min-height: 70px;
+  position: relative;
+  align-items: flex-start;
+
+  @media screen and (min-width: 768px) {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+.innerRow {
+  display: flex;
+  padding: var(--base-size-8) 0;
+}
+
+.iconCircle {
+  width: var(--base-size-32);
+  height: var(--base-size-32);
+  border-radius: 50%;
+  background-color: var(--bgColor-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.iconCircleDefault {
+  color: var(--fgColor-default);
+  background-color: var(--bgColor-muted);
+}
+
+.iconCircleInformation {
+  color: var(--fgColor-accent);
+  background-color: var(--bgColor-accent-muted);
+}
+
+.iconCircleWarning {
+  color: var(--fgColor-attention);
+  background-color: var(--bgColor-attention-muted);
+}
+
+.iconCircleDanger {
+  color: var(--fgColor-danger);
+  background-color: var(--bgColor-danger-muted);
+}
+
+.iconCircleSuccess {
+  color: var(--fgColor-success);
+  background-color: var(--bgColor-success-muted);
+}
+
+.iconCircleDone {
+  color: var(--fgColor-done);
+  background-color: var(--bgColor-done-muted);
+}
+
+.textWrapper {
+  margin-right: var(--base-size-16);
+}
+
+.textWrapperWithIcon {
+  margin-left: var(--base-size-16);
+}
+
+.textWrapperWithoutIcon {
+  margin-left: 0;
+}
+
+.titleText {
+  font-weight: var(--base-text-weight-semibold);
+  font-size: var(--base-text-size-sm);
+  margin: 0;
+  line-height: var(--base-text-lineHeight-snug);
+}
+
+.childrenText {
+  font-size: var(--base-text-size-xs);
+  color: var(--fgColor-muted);
+  line-height: var(--base-text-lineHeight-normal);
+  display: inline-block;
+}
+
+.actionsContainer {
+  display: flex;
+  flex-direction: row-reverse;
+
+  @media screen and (min-width: 768px) {
+    flex-direction: row;
+    margin-left: auto;
+  }
+}
+
+.actionsContainerWithIcon {
+  margin-left: var(--base-size-48);
+
+  @media screen and (min-width: 768px) {
+    margin-left: auto;
+  }
+}
+
+.actionsContainerWithoutIcon {
+  margin-left: 0;
+
+  @media screen and (min-width: 768px) {
+    margin-left: auto;
+  }
+}
+
+.actionButton {
+  margin-right: var(--base-size-8);
+}
+
+.closeButton {
+  color: var(--fgColor-muted);
+  top: var(--base-size-8);
+  right: var(--base-size-8);
+  position: absolute;
+
+  @media screen and (min-width: 768px) {
+    top: 0;
+    right: 0;
+    position: relative;
+  }
+}
+
+.storySpacing {
+  margin-top: var(--base-size-8);
+}

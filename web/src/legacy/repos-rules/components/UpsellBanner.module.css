@@ -1,0 +1,28 @@
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.UpsellBannerOcticon {
+  color: var(--fgColor-attention);
+  margin-right: var(--base-size-8);
+}
+
+.UpsellBannerHeading {
+  font-size: var(--text-body-size-large, --text-title-size-small);
+  margin-bottom: var(--base-size-8);
+}
+
+/* Added in the port: the `branch-action-item-icon completeness-indicator` circle from app CSS. */
+.UpsellBannerIcon {
+  display: flex;
+  width: var(--base-size-32);
+  height: var(--base-size-32);
+  align-items: center;
+  justify-content: center;
+  color: var(--fgColor-onEmphasis);
+  background-color: var(--bgColor-neutral-emphasis);
+  border-radius: 50%;
+}

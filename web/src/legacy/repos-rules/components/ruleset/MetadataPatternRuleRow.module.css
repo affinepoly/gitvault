@@ -1,0 +1,58 @@
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.MetadataRuleMainContainer {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  max-width: calc(100% - 120px);
+  overflow-x: hidden;
+  margin-right: var(--base-size-8);
+}
+
+.MetadataRuleInnerContainer {
+  max-width: 100%;
+}
+
+.MetadataRuleLabelContainer {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+
+.MetadataRuleDescriptionContainer {
+  margin-right: var(--base-size-4);
+}
+
+.MetadataRulePatternBadge {
+  color: var(--fgColor-accent);
+  padding-left: var(--base-size-4);
+  padding-right: var(--base-size-4);
+  white-space: nowrap;
+  background-color: var(--bgColor-accent-muted);
+  border-radius: var(--borderRadius-medium);
+}
+
+.MetadataRulePatternBadge:not(:hover) {
+  max-width: 200px;
+}
+
+.MetadataRulePatternText {
+  overflow-x: hidden;
+  text-overflow: ellipsis;
+}
+
+.MetadataRuleActionsContainer {
+  display: flex;
+  align-items: center;
+}
+
+.MetadataRuleDeleteButton {
+  margin-left: var(--base-size-4);
+  display: flex;
+  align-items: center;
+}

@@ -1,0 +1,31 @@
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.Text {
+  color: var(--fgColor-muted);
+  margin-right: var(--base-size-8);
+}
+
+.IconButton {
+  color: var(--fgColor-muted);
+}
+
+.ActionListItemText {
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* Added in the port: stands in for the removed global `.Box-row` (@primer/css 22). */
+.Row {
+  padding: var(--base-size-16);
+  list-style-type: none;
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+
+  &:first-of-type {
+    border-top-color: transparent;
+  }
+}

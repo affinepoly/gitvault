@@ -1,0 +1,28 @@
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.Label {
+  margin-right: var(--base-size-8);
+}
+
+/* Added in the port: the removed global `.Subhead` recipe (@primer/css 22). */
+.Subhead {
+  padding-bottom: var(--base-size-8);
+  margin-bottom: var(--base-size-16);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.SubheadHeading {
+  margin: 0;
+  font-size: var(--text-title-size-medium, 24px);
+  font-weight: var(--base-text-weight-normal);
+}
+
+.SubheadDescription {
+  font-size: var(--text-body-size-medium);
+  color: var(--fgColor-muted);
+}

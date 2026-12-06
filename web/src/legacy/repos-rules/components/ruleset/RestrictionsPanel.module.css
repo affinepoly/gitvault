@@ -1,0 +1,37 @@
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.RestrictionsPanelHeader {
+  margin-bottom: 0;
+  padding-bottom: var(--base-size-8);
+  font-size: var(--text-title-size-medium);
+  font-weight: var(--base-text-weight-normal);
+  display: flex;
+  align-items: center;
+}
+
+.RestrictionsPanelEnterpriseLabel {
+  margin-left: var(--base-size-4);
+}
+
+.RestrictionsPanelBox {
+  border-top: 0;
+  border-left: 0;
+  border-right: 0;
+  border-radius: 0;
+}
+
+.RestrictionsPanelContainer {
+  margin-bottom: var(--base-size-24);
+}
+
+.RestrictionsPanelHeading {
+  margin-bottom: var(--base-size-4);
+  margin-top: var(--base-size-16);
+  font-size: var(--text-title-size-medium);
+  font-weight: var(--base-text-weight-normal);
+}

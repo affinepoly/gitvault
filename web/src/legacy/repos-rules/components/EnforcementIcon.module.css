@@ -1,0 +1,42 @@
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.EnforcementIconOcticonAttention {
+  margin-right: var(--base-size-4);
+  color: var(--fgColor-attention);
+}
+
+.EnforcementIconOcticonSuccess {
+  margin-right: var(--base-size-4);
+  color: var(--fgColor-success);
+}
+
+.EnforcementIconOcticonSevere {
+  margin-right: var(--base-size-4);
+  color: var(--fgColor-severe);
+}
+
+.EnforcementIconOcticonMuted {
+  margin-right: var(--base-size-4);
+  color: var(--fgColor-muted);
+}
+
+.EnforcementIconContainer {
+  align-items: center;
+  display: inline-flex;
+  background-color: var(--bgColor-neutral-muted);
+  border-radius: var(--borderRadius-medium);
+  padding-left: var(--base-size-4);
+  padding-right: var(--base-size-8);
+  padding-top: var(--base-size-4);
+  padding-bottom: var(--base-size-4);
+}
+
+.EnforcementIconText {
+  font-size: var(--text-body-size-small);
+  font-weight: var(--base-text-weight-semibold);
+}
