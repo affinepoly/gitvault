@@ -1,0 +1,19 @@
+/* Legacy source: packages/repos-traffic/components/Traffic.module.css (copied unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+/* Traffic page styles using Primer design tokens */
+
+.bottomSectionColumn {
+  flex: 1;
+  min-width: calc(var(--base-size-128) * 2 + var(--base-size-44));
+}
+
+/* Container for traffic components with calculated height */
+.containerHeight {
+  height: calc(var(--base-size-128) * 2 + var(--base-size-96)); /* Calculated height using Primer tokens */
+}
