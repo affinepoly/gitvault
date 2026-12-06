@@ -10,7 +10,7 @@
 
 use gitvault_api::app::AppAuthz;
 use gitvault_discussions::ids::UserId;
-use gitvault_discussions::{DiscussionId, DiscussionStore, MemDiscussionStore};
+use gitvault_discussions::{DiscussionId, MemDiscussionStore};
 use gitvault_api_discussions::{DiscussionRepo, DiscussionsBackend, DiscussionsConfig, ReactionTarget, UserView};
 use gitvault_timeline::reaction::ReactionCounts;
 use gitvault_auth::{MemTokenStore, TokenAuthenticator};
@@ -62,7 +62,8 @@ impl DiscussionsBackend for Full {
         if !r.active {
             return None;
         }
-        let enabled = !self.collab.discussions.store.list_categories(id).await.ok()?.is_empty();
+        // `discussions_on?`: the repository setting `repos/update` writes.
+        let enabled = self.core.repo_settings.get(id).has_discussions;
         Some(DiscussionRepo {
             id,
             full_name: r.name_with_owner(),

@@ -27,7 +27,7 @@ use gitvault_authz::{AbilityStore, CustomRole, OrgRole, RepoFacts, RepoRole, Rol
 use gitvault_core::auth::{Action, Authenticator, Authorizer, Decision, Principal};
 use gitvault_core::RepoId;
 use gitvault_repos::store::{AccountLookup, RepoStore};
-use gitvault_repos::FieldError;
+use gitvault_repos::{FieldError, RepoSettings};
 
 pub use crate::shared::node_id::node_id;
 
@@ -77,6 +77,29 @@ pub trait ReposBackend: Send + Sync + 'static {
     ) -> impl Future<Output = std::result::Result<(), String>> + Send + 'a;
     /// `refs/heads/<name>` exists.
     fn branch_exists<'a>(&'a self, repo: RepoId, name: &'a str) -> impl Future<Output = bool> + Send + 'a;
+    /// The repository's configuration-entry settings (discussions, merge
+    /// settings; see `gitvault_repos::settings`). Defaults to legacy's
+    /// values for a repository with no entries.
+    fn repo_settings(&self, _repo: RepoId) -> impl Future<Output = RepoSettings> + Send + '_ {
+        std::future::ready(RepoSettings::defaults())
+    }
+    /// Stores the settings `repos/update` computed from `before`
+    /// (`turn_on_discussions`, `update_merge_settings`). The default keeps
+    /// nothing, so a backend that does not store settings shows the
+    /// defaults.
+    fn save_repo_settings<'a>(
+        &'a self,
+        _repo: RepoId,
+        _before: &'a RepoSettings,
+        _after: &'a RepoSettings,
+    ) -> impl Future<Output = std::result::Result<(), String>> + Send + 'a {
+        std::future::ready(Ok(()))
+    }
+    /// A protected branch of the repository requires linear history
+    /// (`protected_branches.where.not(linear_history_requirement_enforcement_level: :off)`).
+    fn linear_history_required(&self, _repo: RepoId) -> impl Future<Output = bool> + Send + '_ {
+        std::future::ready(false)
+    }
 }
 
 /// The repository routes. Merge into the main router with

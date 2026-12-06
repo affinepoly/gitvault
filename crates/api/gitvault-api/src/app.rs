@@ -166,6 +166,8 @@ pub struct AppState<G, H = MemHooks> {
     pub git: G,
     pub hooks: H,
     pub tx: MemDb,
+    /// Discussions and merge settings (configuration entries in legacy).
+    pub repo_settings: gitvault_repos::MemRepoSettings,
     pub reconcile: MemReconcile,
     pub protections: MemProtections,
     pub rulesets: MemRulesets,
@@ -208,6 +210,7 @@ impl<G, H> AppState<G, H> {
             git,
             hooks,
             tx: MemDb::default(),
+            repo_settings: Default::default(),
             reconcile: MemReconcile::default(),
             protections: MemProtections::default(),
             rulesets: MemRulesets::default(),
@@ -385,6 +388,18 @@ impl<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static> ReposBackend for
             .list_refs(repo, &qualified)
             .await
             .is_ok_and(|refs| refs.iter().any(|r| r.name.as_str() == qualified))
+    }
+    async fn repo_settings(&self, repo: RepoId) -> gitvault_repos::RepoSettings {
+        self.repo_settings.get(repo)
+    }
+    async fn save_repo_settings(
+        &self,
+        repo: RepoId,
+        _before: &gitvault_repos::RepoSettings,
+        after: &gitvault_repos::RepoSettings,
+    ) -> Result<(), String> {
+        self.repo_settings.put(repo, after.clone());
+        Ok(())
     }
 }
 

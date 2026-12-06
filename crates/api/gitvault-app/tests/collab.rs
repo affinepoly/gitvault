@@ -166,6 +166,9 @@ async fn issues_pulls_and_discussions_share_numbers() {
     let svc = &w.full.collab.discussions;
     let r = w.send("GET", "/repos/octo/hello/discussions", None).await;
     assert_eq!(r.status, StatusCode::GONE, "discussions are off until enabled: {}", r.raw);
+    let r = w.send("PATCH", "/repos/octo/hello", Some(json!({"has_discussions": true}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body["has_discussions"], true, "{}", r.raw);
     let categories = svc.enable(repo, 1_700_000_000).await.unwrap();
     let access = Access::new(UserId(OCTO), Some(RepoRole::Admin));
     let new = NewDiscussion {

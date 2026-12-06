@@ -66,6 +66,81 @@ async fn a_former_name_can_be_taken_again() {
     assert_ne!(r.body["id"], REPO);
 }
 
+/// `has_discussions` is kept (legacy `turn_on_discussions`, a
+/// configuration entry) and opens the discussions endpoints; turning it
+/// off closes them again (410).
+#[tokio::test]
+async fn has_discussions_is_kept_and_gates_discussions() {
+    let w = world();
+    let r = w.send("GET", "/repos/octo/hello/discussions", None).await;
+    assert_eq!(r.status, StatusCode::GONE, "{}", r.raw);
+    let r = w.send("PATCH", "/repos/octo/hello", Some(json!({"has_discussions": true}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body["has_discussions"], true, "{}", r.raw);
+    let r = w.send("GET", "/repos/octo/hello", None).await;
+    assert_eq!(r.body["has_discussions"], true, "{}", r.raw);
+    let r = w.send("GET", "/user/repos", None).await;
+    assert_eq!(r.body[0]["has_discussions"], true, "{}", r.raw);
+    let r = w.send("GET", "/repos/octo/hello/discussions", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+
+    let r = w.send("PATCH", "/repos/octo/hello", Some(json!({"has_discussions": false}))).await;
+    assert_eq!(r.body["has_discussions"], false, "{}", r.raw);
+    let r = w.send("GET", "/repos/octo/hello/discussions", None).await;
+    assert_eq!(r.status, StatusCode::GONE, "{}", r.raw);
+}
+
+/// The merge settings `repos/update` accepts are kept and shown to admins
+/// (`update_merge_settings`), with legacy's validation errors.
+#[tokio::test]
+async fn merge_settings_are_kept_and_validated() {
+    let w = world();
+    let r = w.send("GET", "/repos/octo/hello", None).await;
+    assert_eq!(r.body["allow_merge_commit"], true, "{}", r.raw);
+    assert_eq!(r.body["delete_branch_on_merge"], false, "{}", r.raw);
+    let r = w
+        .send(
+            "PATCH",
+            "/repos/octo/hello",
+            Some(json!({
+                "allow_merge_commit": false,
+                "delete_branch_on_merge": true,
+                "allow_auto_merge": true,
+                "allow_update_branch": true,
+                "squash_merge_commit_title": "PR_TITLE",
+                "squash_merge_commit_message": "PR_BODY"
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    let r = w.send("GET", "/repos/octo/hello", None).await;
+    for (k, v) in [
+        ("allow_merge_commit", json!(false)),
+        ("allow_squash_merge", json!(true)),
+        ("delete_branch_on_merge", json!(true)),
+        ("allow_auto_merge", json!(true)),
+        ("allow_update_branch", json!(true)),
+        ("squash_merge_commit_title", json!("PR_TITLE")),
+        ("squash_merge_commit_message", json!("PR_BODY")),
+    ] {
+        assert_eq!(r.body[k], v, "{k}: {}", r.raw);
+    }
+
+    let r = w
+        .send("PATCH", "/repos/octo/hello", Some(json!({"allow_squash_merge": false, "allow_rebase_merge": false})))
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.raw);
+    assert_eq!(
+        r.body["errors"][0]["message"],
+        "Sorry, you need to allow at least one merge strategy. (no_merge_method)",
+        "{}",
+        r.raw
+    );
+    assert_eq!(r.body["errors"][0]["field"], "merge_commit_allowed");
+    let r = w.send("GET", "/repos/octo/hello", None).await;
+    assert_eq!(r.body["allow_squash_merge"], true, "unchanged: {}", r.raw);
+}
+
 async fn get_with(w: &World, uri: &str, if_none_match: Option<&str>) -> Res {
     use axum::body::Body;
     use axum::http::Request;

@@ -8,12 +8,14 @@
 //! * [`service`]: create, rename (with redirects), visibility, archive, delete.
 //! * [`locator`]: the network storage layout (`GitVault::Routing.nw_storage_path`).
 //! * [`time`]: `Api::Serializer#time` (xmlschema, UTC).
+//! * [`settings`]: discussions and merge settings (configuration entries in legacy).
 
 pub mod locator;
 pub mod memory;
 pub mod model;
 pub mod name;
 pub mod service;
+pub mod settings;
 pub mod store;
 pub mod time;
 
@@ -21,4 +23,5 @@ pub use locator::{nw_storage_path, route_hash, NetworkLocator};
 pub use memory::{MemAccounts, MemRepoStore};
 pub use model::{Account, AccountKind, NetworkId, Repository, Visibility};
 pub use name::{normalize, FieldError};
+pub use settings::{MemRepoSettings, RepoSettings};
 pub use store::{AccountLookup, RepoStore, StoreError};

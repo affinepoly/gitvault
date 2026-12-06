@@ -199,6 +199,27 @@ impl ReposBackend for Full {
     async fn branch_exists(&self, repo: RepoId, name: &str) -> bool {
         <Core as ReposBackend>::branch_exists(&self.core, repo, name).await
     }
+    async fn repo_settings(&self, repo: RepoId) -> gitvault_repos::RepoSettings {
+        self.core.repo_settings.get(repo)
+    }
+    /// Turning discussions on seeds the initial categories
+    /// (`discussions_were_enabled`); see `mount::collab::discussions`.
+    async fn save_repo_settings(
+        &self,
+        repo: RepoId,
+        before: &gitvault_repos::RepoSettings,
+        after: &gitvault_repos::RepoSettings,
+    ) -> Result<(), String> {
+        if after.has_discussions && !before.has_discussions {
+            self.collab.discussions.enable(repo, Full::now(self)).await.map_err(|e| format!("{e:?}"))?;
+        }
+        self.core.repo_settings.put(repo, after.clone());
+        Ok(())
+    }
+    async fn linear_history_required(&self, repo: RepoId) -> bool {
+        use gitvault_core::ports::ProtectionStore;
+        self.protection.protections.protections(repo).await.is_ok_and(|ps| ps.iter().any(|p| p.required_linear_history.is_some()))
+    }
 }
 
 impl AuthBackend for Full {

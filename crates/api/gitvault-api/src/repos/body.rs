@@ -299,6 +299,26 @@ pub fn repository_hash(cfg: &ReposConfig, repo: &Repository, opts: HashOptions) 
     h
 }
 
+/// The configuration-entry settings over a [`repository_hash`]:
+/// `has_discussions` (`discussions_on?`), and the merge settings when
+/// they are shown (`show_merge_settings`).
+pub fn apply_settings(h: &mut Obj, s: &gitvault_repos::RepoSettings, show_merge_settings: bool) {
+    h.set("has_discussions", s.has_discussions);
+    if show_merge_settings {
+        h.set("allow_squash_merge", s.allow_squash_merge)
+            .set("allow_merge_commit", s.allow_merge_commit)
+            .set("allow_rebase_merge", s.allow_rebase_merge)
+            .set("allow_auto_merge", s.allow_auto_merge)
+            .set("delete_branch_on_merge", s.delete_branch_on_merge)
+            .set("allow_update_branch", s.allow_update_branch)
+            .set("use_squash_pr_title_as_default", s.use_squash_pr_title_as_default)
+            .set("squash_merge_commit_message", s.squash_merge_commit_message)
+            .set("squash_merge_commit_title", s.squash_merge_commit_title)
+            .set("merge_commit_message", s.merge_commit_message)
+            .set("merge_commit_title", s.merge_commit_title);
+    }
+}
+
 /// `repository_with_custom_properties_hash` (org repository list).
 pub fn repository_with_custom_properties_hash(cfg: &ReposConfig, repo: &Repository, opts: HashOptions) -> Obj {
     let mut h = repository_hash(cfg, repo, opts);

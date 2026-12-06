@@ -17,9 +17,10 @@ use gitvault_core::RepoId;
 use gitvault_repos::model::{Account, AccountKind, Repository, Visibility};
 use gitvault_repos::service::{self, CreateError, NewRepo, SaveError, CREATE_FAILURE_MESSAGE};
 use gitvault_repos::store::{AccountLookup, RepoStore};
+use gitvault_repos::settings::MergeSettingsUpdate;
 use gitvault_repos::FieldError;
 
-use super::body::{full_repository_hash, repository_hash, repository_with_custom_properties_hash, HashOptions};
+use super::body::{apply_settings, full_repository_hash, repository_hash, repository_with_custom_properties_hash, HashOptions};
 use super::{
     access, allowed, authenticate, coerce_string, control_access, link_header, org_role, page_params, parse_bool, parse_json,
     respond, truthy, validation_errors, Access, Authed, RError, ReposBackend, ReposConfig, Result,
@@ -61,10 +62,9 @@ async fn full_body<B: ReposBackend>(b: &B, repo: &Repository, opts: HashOptions)
             (parent, Some(root))
         }
     };
-    Ok(json_response(
-        StatusCode::OK,
-        &full_repository_hash(cfg, repo, parent.as_ref(), source.as_ref(), opts),
-    ))
+    let mut h = full_repository_hash(cfg, repo, parent.as_ref(), source.as_ref(), opts);
+    apply_settings(&mut h, &b.repo_settings(repo.id).await, opts.show_merge_settings);
+    Ok(json_response(StatusCode::OK, &h))
 }
 
 fn with_status(mut r: Response, s: StatusCode) -> Response {
@@ -463,13 +463,13 @@ pub async fn list_for_user<B: ReposBackend>(
             q.get("direction").map(String::as_str),
             default_sort,
         );
-        let items = repos
-            .iter()
-            .map(|r| {
-                let acc = access(&*b, &principal, r);
-                repository_hash(&cfg, r, hash_options(&acc, false))
-            })
-            .collect();
+        let mut items = Vec::with_capacity(repos.len());
+        for r in &repos {
+            let acc = access(&*b, &principal, r);
+            let mut h = repository_hash(&cfg, r, hash_options(&acc, false));
+            apply_settings(&mut h, &b.repo_settings(r.id).await, false);
+            items.push(h);
+        }
         Ok(paginate(&cfg, &format!("/user/{login}/repos"), &ordered, &q, items))
     })
     .await
@@ -595,14 +595,14 @@ pub async fn list_for_authenticated_user<B: ReposBackend>(
             .collect();
         let mut sorted: Vec<Repository> = repos.iter().map(|(r, _)| r.clone()).collect();
         sort_repos(&mut sorted, q.get("sort").map(String::as_str), q.get("direction").map(String::as_str), default_sort);
-        let items = sorted
-            .iter()
-            .map(|r| {
-                let i = repos.iter().position(|(x, _)| x.id == r.id).expect("listed");
-                let (_, acc) = repos.swap_remove(i);
-                repository_hash(&cfg, r, hash_options(&acc, false))
-            })
-            .collect();
+        let mut items = Vec::with_capacity(sorted.len());
+        for r in &sorted {
+            let i = repos.iter().position(|(x, _)| x.id == r.id).expect("listed");
+            let (_, acc) = repos.swap_remove(i);
+            let mut h = repository_hash(&cfg, r, hash_options(&acc, false));
+            apply_settings(&mut h, &b.repo_settings(r.id).await, false);
+            items.push(h);
+        }
         Ok(paginate(&cfg, "/user/repos", &ordered, &q, items))
     })
     .await
@@ -665,14 +665,14 @@ pub async fn list_for_org<B: ReposBackend>(
         );
         // options[:current_user] is `current_user || User.new`, so
         // permissions are always present.
-        let items = repos
-            .iter()
-            .map(|r| {
-                let acc = access(&*b, &principal, r);
-                let opts = HashOptions { permissions: Some(acc.role), show_merge_settings: false };
-                repository_with_custom_properties_hash(&cfg, r, opts)
-            })
-            .collect();
+        let mut items = Vec::with_capacity(repos.len());
+        for r in &repos {
+            let acc = access(&*b, &principal, r);
+            let opts = HashOptions { permissions: Some(acc.role), show_merge_settings: false };
+            let mut h = repository_with_custom_properties_hash(&cfg, r, opts);
+            apply_settings(&mut h, &b.repo_settings(r.id).await, false);
+            items.push(h);
+        }
         Ok(paginate(&cfg, &format!("/organizations/{login}/repos"), &ordered, &q, items))
     })
     .await
@@ -752,6 +752,14 @@ pub async fn update<B: ReposBackend>(
             attributes_present = true;
         }
         let validate_description_length = obj.contains_key("description");
+
+        // has_discussions: `turn_on_discussions` / `turn_off_discussions`
+        // (repositories.rb:942-950), a configuration entry, not a column.
+        let settings_before = b.repo_settings(stored.id).await;
+        let mut settings = settings_before.clone();
+        if obj.contains_key("has_discussions") {
+            settings.has_discussions = truthy(obj.get("has_discussions"));
+        }
 
         // saved = rename / save / true
         let new_name = obj.get("name").filter(|v| !v.is_null()).map(|v| match v {
@@ -849,6 +857,42 @@ pub async fn update<B: ReposBackend>(
                 }
                 _ => {}
             }
+        }
+
+        // update_merge_settings (repositories.rb:1062-1121): each key
+        // present is parsed, absent keys keep their value.
+        let flag = |k: &str| obj.get(k).map(|v| parse_bool(v).unwrap_or(false));
+        let text = |k: &str| match obj.get(k) {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) => Some(s.clone()),
+            Some(other) => Some(other.to_string()),
+        };
+        let merge_update = MergeSettingsUpdate {
+            allow_merge_commit: flag("allow_merge_commit"),
+            allow_squash_merge: flag("allow_squash_merge"),
+            allow_rebase_merge: flag("allow_rebase_merge"),
+            allow_auto_merge: flag("allow_auto_merge"),
+            delete_branch_on_merge: flag("delete_branch_on_merge"),
+            allow_update_branch: flag("allow_update_branch"),
+            use_squash_pr_title_as_default: flag("use_squash_pr_title_as_default"),
+            squash_merge_commit_title: text("squash_merge_commit_title"),
+            squash_merge_commit_message: text("squash_merge_commit_message"),
+            merge_commit_title: text("merge_commit_title"),
+            merge_commit_message: text("merge_commit_message"),
+        };
+        let linear_history = b.linear_history_required(repo.id).await;
+        settings = merge_update.apply(&settings, linear_history).map_err(|e| {
+            let mut m = serde_json::Map::new();
+            m.insert("resource".into(), "Repository".into());
+            m.insert("code".into(), "invalid".into());
+            m.insert("field".into(), "merge_commit_allowed".into());
+            m.insert("message".into(), format!("{} ({})", e.message(), e.reason()).into());
+            RError::status(422)
+                .with_errors(vec![Value::Object(m)])
+                .with_doc("/rest/repos/repos#update-a-repository")
+        })?;
+        if settings != settings_before {
+            b.save_repo_settings(repo.id, &settings_before, &settings).await.map_err(|m| RError::new(422, m))?;
         }
 
         // default_branch: "have to go through a model method to update git"
