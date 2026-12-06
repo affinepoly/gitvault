@@ -8,6 +8,10 @@ import { RepoLayout } from './RepoLayout';
 import { RepoPlaceholder } from './RepoPlaceholder';
 import { IssuesListView } from '../views/issues/IssuesListView';
 import { IssueView } from '../views/issues/IssueView';
+import { NewIssueView } from '../views/issues/NewIssueView';
+import { PullsListView } from '../views/pulls/PullsListView';
+import { PullView } from '../views/pulls/PullView';
+import { NewPullView } from '../views/pulls/NewPullView';
 
 /**
  * Pages under `/{owner}/{repo}`. They render inside RepoLayout, which loads the repository,
@@ -24,7 +28,11 @@ export const repoChildRoutes: RouteObject[] = [
   { path: 'compare/*', element: <CompareView /> },
   { path: 'releases', element: <ReleasesView /> },
   { path: 'issues', element: <IssuesListView /> },
+  { path: 'issues/new', element: <NewIssueView /> },
   { path: 'issues/:number', element: <IssueView /> },
+  { path: 'pulls', element: <PullsListView /> },
+  { path: 'pull/new', element: <NewPullView /> },
+  { path: 'pull/:number/:tab?', element: <PullView /> },
   { path: '*', element: <RepoPlaceholder /> },
 ];
 
