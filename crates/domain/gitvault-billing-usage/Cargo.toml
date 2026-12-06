@@ -1,0 +1,13 @@
+[package]
+name = "gitvault-billing-usage"
+description = "Metered billing: Actions minutes, packages and shared storage usage, included quotas, budgets and usage reports (legacy packages/billing, app/api/billing.rb)."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-billing = { path = "../gitvault-billing" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
