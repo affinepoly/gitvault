@@ -23,12 +23,30 @@ export class ApiError extends Error {
   readonly status: number;
   readonly documentationUrl: string | undefined;
 
-  constructor(status: number, message: string, documentationUrl: string | undefined) {
+  /** The server's `errors` details, as readable sentences (already part of `message`). */
+  readonly details: string[];
+
+  constructor(status: number, message: string, documentationUrl: string | undefined, details: string[] = []) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.documentationUrl = documentationUrl;
+    this.details = details;
   }
+}
+
+/** A readable sentence for one `errors` entry (legacy REST validation errors). */
+export function errorDetailText(d: unknown): string {
+  if (typeof d === 'string') return d;
+  if (!d || typeof d !== 'object') return '';
+  const o = d as { message?: unknown; resource?: unknown; field?: unknown; code?: unknown };
+  if (typeof o.message === 'string' && o.message) return o.message;
+  const field = typeof o.field === 'string' ? o.field : '';
+  const code = typeof o.code === 'string' ? o.code : '';
+  if (!field && !code) return '';
+  const what = field ? `${typeof o.resource === 'string' && o.resource ? `${o.resource} ` : ''}${field}` : String(o.resource ?? '');
+  const codes: Record<string, string> = { missing: 'does not exist', missing_field: 'is missing', invalid: 'is invalid', already_exists: 'already exists', unprocessable: 'could not be processed' };
+  return `${what} ${codes[code] ?? code}`.trim();
 }
 
 /** Read the `X-RateLimit-*` headers; missing or malformed ones are null. */
@@ -52,7 +70,13 @@ export function parseRateLimit(h: Headers): RateLimit {
 export function errorFromBody(status: number, text: string): ApiError {
   try {
     const b = JSON.parse(text) as Partial<LegacyErrorBody> | null;
-    if (b && typeof b.message === 'string') return new ApiError(status, b.message, b.documentation_url);
+    if (b && typeof b.message === 'string') {
+      // The details (`errors`) say what went wrong; the message alone is often only the status
+      // phrase ("Unprocessable Entity", "Validation Failed").
+      const details = (Array.isArray(b.errors) ? b.errors : []).map(errorDetailText).filter((t) => t && t !== b.message);
+      const message = details.length ? `${b.message}: ${details.join('; ')}` : b.message;
+      return new ApiError(status, message, b.documentation_url, details);
+    }
   } catch {
     /* not JSON */
   }

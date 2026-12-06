@@ -62,7 +62,7 @@ import issueStyles from '../issues/IssueView.module.css';
 import pullStyles from './PullView.module.css';
 import { buildPullEntries, participantsOf } from '../issues/timeline-entries';
 import { latestOpinionatedReviews, latestReviews, pullState } from './pull-state';
-import { threadsOfReview } from './review-threads';
+import { conversationReviews, threadsOfConversationReview } from './review-threads';
 import { useReviewThreads } from './use-review-threads';
 import { useLoginPath } from '../../app/useLoginPath';
 
@@ -316,7 +316,10 @@ export function PullView() {
 
   // A comment-only review without a body or threads of its own (a reply to another thread) has no
   // timeline item of its own, as in legacy ReviewSummaryItem.
-  const timelineReviews = reviews.filter((r) => !(r.state === 'COMMENTED' && !r.body.trim() && threadsOfReview(review.threads, r.id).length === 0));
+  // Review threads come from `/pulls/{n}/comments`, not from the timeline: every submitted thread
+  // is shown under its review, even when the review lacks `submitted_at` or is not listed.
+  const shownReviews = conversationReviews(reviews, review.threads);
+  const timelineReviews = shownReviews.filter((r) => !(r.state === 'COMMENTED' && !r.body.trim() && threadsOfConversationReview(review.threads, r.id).length === 0));
   const entries = buildPullEntries(timeline, timelineReviews, commits);
   const opinionated = latestOpinionatedReviews(reviews);
   const closeReopen =
@@ -355,7 +358,7 @@ export function PullView() {
                 items={timeline}
                 entries={entries}
                 pull={{ baseRefName: pull.base.ref, headRefName: pull.head.ref }}
-                reviewThreads={(id) => threadsOfReview(review.threads, id)}
+                reviewThreads={(id) => threadsOfConversationReview(review.threads, id)}
                 threadHref={(t) => `${filesUrl}#r${t.comments[0]?.id ?? t.id}`}
                 issueAuthorLogin={author?.login}
                 viewer={viewer}

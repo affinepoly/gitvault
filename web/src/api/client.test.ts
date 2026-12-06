@@ -2,7 +2,7 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import { Client, ApiError, parseRateLimit, errorFromBody, encPath, decodeBlob, lastPage } from './client';
+import { Client, ApiError, parseRateLimit, errorFromBody, errorDetailText, encPath, decodeBlob, lastPage } from './client';
 import type { FetchLike, RateLimit } from './index';
 import { request } from './http';
 
@@ -145,4 +145,14 @@ test('request(): GET revalidates, a write drops the in-memory cache', async () =
   assert.equal(f.calls[2]!.init.cache, undefined);
   await c.branches(R);
   assert.equal(f.calls.length, 4, 'read after a write goes to the server');
+});
+
+test('error messages include the server\'s errors details', () => {
+  const own = errorFromBody(422, JSON.stringify({ message: 'Unprocessable Entity', errors: ['Can not approve your own pull request'] }));
+  assert.equal(own.message, 'Unprocessable Entity: Can not approve your own pull request');
+  assert.deepEqual(own.details, ['Can not approve your own pull request']);
+  const v = errorFromBody(422, JSON.stringify({ message: 'Validation Failed', errors: [{ message: 'commit_id is not part of the pull request', resource: 'PullRequestReviewComment', field: 'commit_id', code: 'invalid' }] }));
+  assert.equal(v.message, 'Validation Failed: commit_id is not part of the pull request');
+  assert.equal(errorDetailText({ resource: 'Issue', field: 'title', code: 'missing_field' }), 'Issue title is missing');
+  assert.equal(errorFromBody(422, JSON.stringify({ message: 'Invalid request.' })).message, 'Invalid request.');
 });

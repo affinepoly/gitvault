@@ -5,6 +5,7 @@
  * `diffSide`, comments). Over REST a thread is a root comment plus every comment whose
  * `in_reply_to_id` chain leads to it.
  */
+import type { Review } from '../../api/pulls';
 import type { DiffSide, ReviewComment } from '../../api/review-comments';
 import { parsePatch } from '../../legacy/diff-lines/parse-patch';
 import type { DiffLine } from '../../legacy/diff-lines/types';
@@ -121,3 +122,45 @@ export function hunkPreview(diffHunk: string, count: number): DiffLine[] {
 
 /** Number of rows a thread covers: 1, or the size of its line range on one side. */
 export const threadRowCount = (t: ReviewThread) => (t.startLine !== null && t.line !== null ? Math.abs(t.line - t.startLine) + 1 : 1);
+
+/**
+ * The reviews the Conversation shows, with every submitted review thread reachable (legacy shows
+ * each thread under its review in the timeline, whatever the timeline endpoint returns): a review
+ * without `submitted_at` takes the time of its first comment, and threads whose review is not
+ * listed (or have no review id) get a comment-only review of their own.
+ */
+export function conversationReviews(reviews: Review[], threads: ReviewThread[]): Review[] {
+  const firstAt = (id: number) =>
+    threads
+      .filter((t) => t.comments[0]?.pull_request_review_id === id)
+      .map((t) => t.comments[0]?.created_at ?? '')
+      .filter(Boolean)
+      .sort()[0];
+  const out: Review[] = reviews.map((r) => (r.submitted_at || r.state === 'PENDING' ? r : { ...r, submitted_at: firstAt(r.id) }));
+  const known = new Set(reviews.map((r) => r.id));
+  for (const t of threads) {
+    const root = t.comments[0];
+    if (!root || t.hasPending && t.comments.every((c) => c.isPending)) continue;
+    const id = root.pull_request_review_id ?? -t.id;
+    if (known.has(id)) continue;
+    known.add(id);
+    out.push({
+      id,
+      node_id: '',
+      user: root.user,
+      body: '',
+      state: 'COMMENTED',
+      html_url: root.html_url,
+      pull_request_url: '',
+      author_association: root.author_association,
+      submitted_at: root.created_at,
+      commit_id: root.commit_id,
+    });
+  }
+  return out;
+}
+
+/** Threads of a review in the Conversation, including the ones grouped by `conversationReviews`. */
+export function threadsOfConversationReview(threads: ReviewThread[], reviewId: number): ReviewThread[] {
+  return reviewId < 0 ? threads.filter((t) => t.id === -reviewId) : threadsOfReview(threads, reviewId);
+}

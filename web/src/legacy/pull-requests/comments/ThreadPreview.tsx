@@ -54,8 +54,9 @@ function ThreadHeader({
     try {
       await ctx.setResolved(thread, !isResolved)
       onToggleCollapsed(!isResolved)
-    } catch {
-      setErrorMessage(isResolved ? 'Failed to unresolve thread' : 'Failed to resolve thread')
+    } catch (e) {
+      const what = isResolved ? 'Failed to unresolve thread' : 'Failed to resolve thread'
+      setErrorMessage(e instanceof Error && e.message ? `${what}: ${e.message}` : what)
     }
   }
 

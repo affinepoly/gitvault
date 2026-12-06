@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
 
+import type { Review } from '../../api/pulls';
 import type { ReviewComment } from '../../api/review-comments';
-import { buildThreads, hunkPreview, lineKey, pendingComments, threadRowCount, threadsByLine, threadsOfReview } from './review-threads';
+import { buildThreads, conversationReviews, hunkPreview, threadsOfConversationReview, lineKey, pendingComments, threadRowCount, threadsByLine, threadsOfReview } from './review-threads';
 
 let n = 0;
 function c(over: Partial<ReviewComment>): ReviewComment {
@@ -76,5 +77,21 @@ describe('buildThreads', () => {
       ['ADDITION', 2],
       ['CONTEXT', 3],
     ]);
+  });
+});
+
+describe('conversationReviews', () => {
+  const review = (over: Partial<Review>): Review => ({ id: 1, node_id: '', user: { login: 'bart', id: 2 }, body: '', state: 'COMMENTED', html_url: '', pull_request_url: '', author_association: 'OWNER', commit_id: 'x', ...over }) as Review;
+  test('a review without submitted_at takes its first comment time', () => {
+    const threads = buildThreads([c({ pull_request_review_id: 7 })], [], null);
+    const [r] = conversationReviews([review({ id: 7 })], threads);
+    expect(r?.submitted_at).toBe(threads[0]?.comments[0]?.created_at);
+  });
+  test('threads of unlisted reviews get a review of their own', () => {
+    const threads = buildThreads([c({ pull_request_review_id: 99 }), c({ pull_request_review_id: null })], [], null);
+    const out = conversationReviews([], threads);
+    expect(out.map((r) => r.id)).toEqual([99, -(threads[1]?.id ?? 0)]);
+    expect(threadsOfConversationReview(threads, out[1]!.id)).toEqual([threads[1]]);
+    expect(out.every((r) => r.submitted_at)).toBe(true);
   });
 });

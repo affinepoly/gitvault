@@ -40,8 +40,9 @@ export function InlineReviewThread({thread, isFirstThread}: {thread: Thread; isF
     try {
       await ctx.setResolved(thread, resolved)
       setIsCollapsed(resolved)
-    } catch {
-      setErrorMessage(resolved ? 'Failed to resolve thread' : 'Failed to unresolve thread')
+    } catch (e) {
+      const what = resolved ? 'Failed to resolve thread' : 'Failed to unresolve thread'
+      setErrorMessage(e instanceof Error && e.message ? `${what}: ${e.message}` : what)
     }
   }
 

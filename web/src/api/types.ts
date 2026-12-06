@@ -1,5 +1,7 @@
 /** Response shapes of the GitVault REST API (legacy-compatible JSON). */
-export interface LegacyErrorBody { message: string; documentation_url?: string; status?: string }
+/** One entry of `errors`: a plain string, or `{resource, field, code, message?}` (legacy REST). */
+export type LegacyErrorDetail = string | { message?: string; resource?: string; field?: string; code?: string; value?: unknown };
+export interface LegacyErrorBody { message: string; documentation_url?: string; status?: string; errors?: LegacyErrorDetail[] }
 export interface RateLimit { limit: number | null; remaining: number | null; used: number | null; reset: number | null; resource: string | null }
 export interface ShaUrl { sha: string; url: string }
 export interface Actor { name: string; email: string; date: string }
