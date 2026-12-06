@@ -1,0 +1,47 @@
+/*
+ * Deploy key list rows (edit_repositories/_deploy_key.html.erb): Box header strip
+ * (`color-bg-subtle px-3 py-2 text-bold text-small`) and `Box-row d-flex flex-items-center` with a
+ * 32px key icon and SSH label column, the details, and the Delete button. Tokens only.
+ */
+.countHeader {
+  padding: var(--base-size-8) var(--base-size-16);
+  font-size: var(--text-body-size-small);
+  font-weight: var(--base-text-weight-semibold);
+  background-color: var(--bgColor-muted);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-top-left-radius: var(--borderRadius-medium);
+  border-top-right-radius: var(--borderRadius-medium);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+}
+
+.iconColumn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-right: var(--base-size-24);
+  padding-left: var(--base-size-8);
+  text-align: center;
+}
+
+.iconRecent {
+  color: var(--fgColor-success);
+}
+
+.iconUnverified {
+  color: var(--fgColor-danger);
+}
+
+.details {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.fingerprint {
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-small);
+  overflow-wrap: anywhere;
+}

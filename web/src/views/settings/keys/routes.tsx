@@ -1,7 +1,8 @@
 import type { RouteObject } from 'react-router-dom';
-import { SettingsPlaceholder } from '../components';
+import { DeployKeysPage, NewDeployKeyPage } from './DeployKeysPage';
 
-/** Settings routes for keys (relative to `/{owner}/{repo}/settings`). */
+/** Deploy key settings routes (relative to `/{owner}/{repo}/settings`). */
 export const keysRoutes: RouteObject[] = [
-  { path: 'keys/*', element: <SettingsPlaceholder title="Deploy keys" /> },
+  { path: 'keys', element: <DeployKeysPage /> },
+  { path: 'keys/new', element: <NewDeployKeyPage /> },
 ];
