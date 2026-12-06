@@ -5,3 +5,6 @@ edition = "2021"
 
 [dependencies]
 gitvault-core = { path = "../gitvault-core" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
