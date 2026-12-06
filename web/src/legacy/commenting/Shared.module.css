@@ -1,0 +1,27 @@
+/* Legacy source: packages/commenting/components/Shared.module.css (copied unchanged). */
+.CommentBox {
+  /* stylelint-disable-next-line selector-max-type */
+  footer {
+    flex-wrap: wrap-reverse;
+
+    /* stylelint-disable-next-line selector-max-compound-selectors, selector-max-type */
+    & > div:first-of-type [data-component="text"] {
+      display: block;
+    }
+
+    /* stylelint-disable-next-line selector-max-type */
+    & > div:last-of-type {
+      flex-wrap: wrap;
+    }
+  }
+}
+
+/* When the composer is narrower than 768px, hide the secondary footer text.
+   Previously toggled by a JS ResizeObserver (useMarkdownStyles); now resolved
+   at layout time against the .commentComposerWrapper query container. */
+@container (width < 768px) {
+  /* stylelint-disable-next-line selector-max-compound-selectors, selector-max-type */
+  .CommentBox footer > div:first-of-type [data-component="text"] {
+    display: none;
+  }
+}

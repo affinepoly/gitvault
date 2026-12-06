@@ -1,0 +1,17 @@
+/* Legacy source: packages/issue-body/components/IssueBodyHeaderAuthor.module.css (copied unchanged). */
+.authorLoginLink {
+  color: var(--fgColor-default);
+  font-weight: var(--base-text-weight-medium);
+  grid-area: login;
+  flex-shrink: 1;
+  overflow-wrap: anywhere;
+  align-self: flex-end;
+}
+
+.authorLoginLink:hover {
+  text-decoration: underline;
+}
+
+.noProfileLink:hover {
+  text-decoration: none;
+}

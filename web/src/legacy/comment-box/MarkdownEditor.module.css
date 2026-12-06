@@ -1,0 +1,92 @@
+/* Legacy source: packages/markdown-editor/MarkdownEditor.module.css (copied unchanged). */
+@layer recipes {
+  .container {
+    /* stylelint-disable-next-line container-name-pattern */
+    container: MarkdownEditor / inline-size;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .writeWrapper {
+    display: flex;
+    width: 100%;
+    color: var(--fgColor-default);
+    flex-direction: column;
+    background: var(--bgColor-default);
+    border-color: var(--borderColor-default);
+    border-style: solid;
+    border-width: var(--borderWidth-thin);
+    border-radius: var(--borderRadius-medium);
+    min-inline-size: auto;
+    contain: var(--MarkdownEditor-contain, layout style);
+
+    [data-component="AnchoredOverlay"][data-anchor-position="true"] {
+      position: fixed;
+    }
+  }
+
+  .fieldSet {
+    appearance: none;
+    border: none;
+    min-inline-size: auto;
+  }
+
+  .previewHeader {
+    position: absolute;
+    clip-path: circle(0);
+  }
+
+  .fullHeight {
+    height: 100%;
+  }
+
+  .hidden {
+    display: none;
+  }
+
+  .disabled {
+    color: var(--fgColor-muted);
+  }
+
+  .previewWrapper {
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    background: var(--bgColor-default);
+    border-color: var(--borderColor-default);
+    border-style: solid;
+    border-width: var(--borderWidth-thin);
+    border-radius: var(--borderRadius-medium);
+    min-inline-size: auto;
+  }
+
+  .header {
+    display: flex;
+    background-color: var(--bgColor-muted, var(--color-canvas-subtle));
+    border-top-left-radius: var(--borderRadius-medium);
+    border-top-right-radius: var(--borderRadius-medium);
+    border-bottom: var(--border-default);
+    gap: var(--base-size-16);
+  }
+
+  .viewSwitchWrapper {
+    display: flex;
+    align-items: flex-end;
+    flex-basis: 0;
+  }
+
+  .previewViewerWrapper {
+    box-sizing: border-box;
+    padding: var(--base-size-16);
+    overflow: auto;
+  }
+
+  .previewViewerWrapper :global(.js-suggested-changes-blob .blob-code-inner) {
+    white-space: pre-wrap !important;
+    overflow-wrap: break-word !important;
+  }
+
+  .previewViewerWrapper :global(.js-suggested-changes-blob .blob-num) {
+    vertical-align: top !important;
+  }
+}

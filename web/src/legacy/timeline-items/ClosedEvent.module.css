@@ -1,0 +1,9 @@
+/* Legacy source: packages/timeline-items/components/ClosedEvent.module.css (copied unchanged). */
+.stateReasonLink {
+  color: var(--fgColor-default);
+  margin-right: var(--base-size-4);
+}
+
+.closerLink {
+  margin-right: var(--base-size-4);
+}

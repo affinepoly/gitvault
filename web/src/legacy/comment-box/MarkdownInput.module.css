@@ -1,0 +1,80 @@
+/* Legacy source: packages/markdown-editor/MarkdownInput.module.css (copied unchanged). */
+@layer recipes {
+  .textArea {
+    border-style: none !important;
+    outline-offset: -4px;
+    box-shadow: none;
+    background-color: transparent;
+
+    /* stylelint-disable-next-line selector-max-type */
+    textarea {
+      padding: var(--base-size-8) !important;
+      /* Allow extra bottom padding for floating panels (e.g., Copilot) - dynamic value from JS */
+      /* stylelint-disable-next-line primer/spacing */
+      padding-bottom: calc(var(--base-size-8) + var(--markdown-input-bottom-padding, 0px)) !important;
+      line-height: var(--text-body-lineHeight-medium, 1.4285);
+      resize: vertical !important;
+
+      /* stylelint-disable-next-line selector-max-type */
+      .fullHeight & {
+        resize: none !important;
+      }
+    }
+
+    &.monospace {
+      font-family: var(--fontStack-monospace);
+    }
+
+    &:focus-within {
+      outline: none !important;
+      box-shadow: none !important;
+    }
+  }
+
+  .displayNone {
+    display: none !important;
+  }
+
+  .fullHeight {
+    height: 100% !important;
+  }
+
+  .isDraggedOver {
+    outline: dashed 2px var(--borderColor-default) !important;
+  }
+
+  .inputWrapper {
+    position: relative;
+    flex: auto;
+    display: flex;
+    margin: var(--base-size-8);
+    overflow: hidden;
+    border: var(--borderWidth-thin) solid var(--borderColor-default);
+    border-radius: var(--borderRadius-medium);
+  }
+
+  .inputWrapper:focus-within {
+    border-color: transparent;
+    outline: var(--focus-outline);
+    outline-offset: var(--focus-outline-offset, var(--outline-focus-offset));
+    box-shadow: none;
+  }
+
+  .skeletonOverlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: var(--base-size-16);
+    background-color: var(--bgColor-default);
+    z-index: 1;
+    border-radius: var(--borderRadius-medium);
+  }
+
+  .generatingText {
+    /* Make the textarea text invisible but keep it in DOM */
+    color: transparent !important;
+    caret-color: transparent !important;
+  }
+}

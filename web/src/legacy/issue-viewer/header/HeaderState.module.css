@@ -1,0 +1,9 @@
+/* Legacy source: packages/issue-viewer/components/header/HeaderState.module.css (copied unchanged). */
+.stateLabel {
+  white-space: nowrap;
+}
+
+.duplicateIssueLink {
+  color: var(--fgColor-onEmphasis);
+  margin-left: var(--base-size-4);
+}

@@ -1,0 +1,190 @@
+/* Legacy source: packages/issue-viewer/components/header/HeaderViewer.module.css (copied unchanged). */
+.headerRegion {
+  min-height: var(--base-size-40);
+}
+
+.topBar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding-top: var(--base-size-8);
+  gap: var(--base-size-8);
+}
+
+@media screen and (min-width: 768px) {
+  .topBar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+.topBarActions {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  justify-content: space-between;
+}
+
+@media screen and (min-width: 768px) {
+  .topBarActions {
+    margin-left: auto;
+    justify-content: flex-end;
+  }
+}
+
+.headerContainer {
+  display: grid;
+  padding-top: var(--base-size-8);
+}
+
+.headerContainer_stickyHeader {
+  padding-top: var(--base-size-24);
+}
+
+/* stylelint-disable-next-line container-name-pattern */
+@container issueViewerContainer (max-width: 48rem) {
+  /* When the sticky header is enabled (.headerContainer_stickyHeader is applied),
+     keep the sticky-header padding-top instead of collapsing it to 0. */
+  .headerContainer:not(.headerContainer_stickyHeader) {
+    padding-top: 0;
+  }
+
+  .minimalHeader {
+    display: flex !important;
+    align-items: flex-start !important;
+  }
+}
+
+.PageHeader_TitleArea {
+  display: flex;
+  justify-content: space-between;
+  padding-top: var(--base-size-8);
+
+  @media screen and (min-width: 768px) {
+    padding-top: 0;
+  }
+}
+
+.PageHeader_Title {
+  line-height: var(--base-text-lineHeight-tight);
+  font-weight: var(--base-text-weight-normal);
+  /* There is no design system value for '26px',
+     but we want to align with PRs experience */
+  /* stylelint-disable-next-line primer/typography */
+  font-size: 26px;
+  text-wrap: pretty;
+  max-width: 28em;
+}
+
+.PageHeader_Title_stickyHeader {
+  max-width: 34em;
+}
+
+/* The title isn't an interactive element, and screen-reader users will still see the focus ring via the browser */
+.PageHeader_Title:focus-visible {
+  outline: none;
+}
+
+.PageHeader_Title_viewport {
+  @media screen and (min-width: 768px) {
+    font-size: var(--text-title-size-large, 32px);
+  }
+}
+
+.PageHeader_Title_container {
+  /* stylelint-disable-next-line container-name-pattern */
+  @container issueViewerContainer (min-width: 768px) {
+    font-size: var(--text-title-size-large, 32px);
+  }
+}
+
+.PageHeader_Title_marginRight {
+  margin-right: var(--base-size-8);
+}
+
+.issueTitle {
+  display: inline;
+  /* stylelint-disable-next-line declaration-property-value-keyword-no-deprecated */
+  word-break: break-word;
+}
+
+.issueTitle_marginRight {
+  margin-right: var(--base-size-8);
+}
+
+.issueNumberContainer {
+  display: inline-flex;
+  white-space: nowrap;
+  align-items: center;
+  gap: var(--base-size-4);
+}
+
+.issueNumberLink {
+  color: var(--fgColor-muted);
+  font-weight: var(--base-text-weight-light);
+  display: inline;
+}
+
+.issueNumberText {
+  display: inline;
+  white-space: nowrap;
+  color: var(--fgColor-muted);
+  font-weight: var(--base-text-weight-light);
+}
+
+.editTitleButton {
+  margin-left: var(--base-size-4);
+}
+
+.PageHeader_ContextAreaActions {
+  flex-grow: 0;
+  width: 100%;
+  justify-content: left;
+}
+
+.PageHeader_ContextArea {
+  display: none;
+  padding-bottom: 0;
+
+  @media screen and (min-width: 768px) {
+    display: flex;
+  }
+}
+
+.desktopMetadataContainer {
+  display: none;
+  width: 100%;
+
+  @media screen and (min-width: 768px) {
+    display: flex;
+  }
+}
+
+.metadataWrapper {
+  padding-bottom: var(--base-size-8);
+  width: 100%;
+
+  /* stylelint-disable-next-line container-name-pattern */
+  @container issueViewerContainer (min-width: 768px) {
+    display: none;
+  }
+}
+
+.PageHeader_Actions {
+  min-width: max-content;
+  display: none;
+}
+
+.PageHeader_Actions_viewport {
+  @media screen and (min-width: 768px) {
+    display: flex;
+  }
+}
+
+.PageHeader_Actions_container {
+  /* stylelint-disable-next-line container-name-pattern */
+  @container issueViewerContainer (min-width: 768px) {
+    display: flex;
+  }
+}

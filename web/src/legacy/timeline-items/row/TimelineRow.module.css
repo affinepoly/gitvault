@@ -1,0 +1,62 @@
+/* Legacy source: packages/timeline-items/components/row/TimelineRow.module.css (copied unchanged). */
+.Timeline_Item {
+  padding-top: var(--base-size-8);
+  padding-bottom: var(--base-size-8);
+}
+
+.Timeline_Item_inlineAvatars {
+  margin-left: var(--base-size-8);
+}
+
+/*
+ * Consumer-driven left indent for the event <li>. issue-viewer under
+ * primer_react_timeline_list_semantics collapses the indent that flag-off spread
+ * across wrapElement + TimelineRowBorder + Primer's Timeline.Item onto this single
+ * <li>. The pixel value is consumer-specific and arrives in
+ * --timeline-row-indent-left (set by the consumer's own class); it never collides
+ * with Primer, which does not set that property. This margin-left rule sits in this
+ * module, after .Timeline_Item_inlineAvatars, so it wins over both Primer's
+ * Timeline.Item margin and the inline-avatars margin by the same guaranteed source
+ * order those already rely on, rather than a consumer-side specificity hack.
+ */
+.Timeline_Item_indent {
+  /* --timeline-row-indent-left is a consumer-supplied custom property, not a Primer
+     size token; the fallback is a Primer variable. Disable primer/spacing here. */
+  /* stylelint-disable-next-line primer/spacing */
+  margin-left: var(--timeline-row-indent-left, var(--base-size-16));
+}
+
+/*
+ * Group-boundary spacing for the event <li> under
+ * primer_react_timeline_list_semantics. Flag-off, a new-group row carried a 16px
+ * divider strip (TimelineDivider .Box height) ABOVE the row, sitting on top of the
+ * row's own 8px top padding (.Timeline_Item), so its badge sat 24px below the group
+ * top. Flag-on the row IS the Timeline.Item and there is no divider, so reproduce
+ * that 24px by setting the top padding to base 8px + the 16px strip. padding-top
+ * REPLACES .Timeline_Item's 8px (it does not add), so the value is the full 24px.
+ *
+ * Padding, not margin: Primer's Timeline.Item::before rail spans the border-box
+ * (top:0 to bottom:0), so padding extends the rail through the boundary gap and
+ * keeps it continuous, matching flag-off. Margin would sit outside the border-box
+ * and leave a rail break at every boundary.
+ *
+ * This rule sits after .Timeline_Item_indent so it wins over .Timeline_Item's own
+ * padding-top by the same guaranteed source order those rules already rely on. The
+ * value assumes the Timeline is not condensed and sets no clip-sidebar (both true
+ * for the issue timeline); either would change the base. The EventRowGeometry test
+ * asserts the flag-on badge position matches flag-off, so this value is verified,
+ * not assumed.
+ */
+.Timeline_Item_groupStart {
+  padding-top: calc(var(--base-size-8) + var(--base-size-16));
+}
+
+.Octicon {
+  font-size: var(--text-body-size-medium);
+}
+
+.highlightedBadge {
+  border-radius: 50%;
+  /* stylelint-disable-next-line primer/box-shadow */
+  box-shadow: 0 0 0 2px var(--fgColor-accent, var(--color-accent-fg)), 0 0 0 4px var(--bgColor-accent-muted, var(--color-accent-subtle));
+}

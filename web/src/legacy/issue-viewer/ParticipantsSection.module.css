@@ -1,0 +1,31 @@
+/* Legacy source: packages/issue-viewer/components/sections/ParticipantsSection.module.css (copied unchanged). */
+.participantsContainer {
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  padding-left: var(--base-size-8);
+  padding-right: var(--base-size-8);
+  padding-top: var(--base-size-8);
+  margin-bottom: var(--base-size-8);
+  align-items: center;
+}
+
+.participantsListContainer {
+  display: flex;
+  flex-direction: row;
+  gap: var(--base-size-4);
+}
+
+.showMoreButton {
+  color: var(--fgColor-muted);
+  font-weight: var(--base-text-weight-normal);
+  padding-left: var(--base-size-4);
+  padding-right: var(--base-size-4);
+  margin-left: var(--base-size-8);
+}
+
+.participantsDialogContent {
+  overflow-y: auto;
+  min-height: 300px;
+  max-height: 600px;
+}

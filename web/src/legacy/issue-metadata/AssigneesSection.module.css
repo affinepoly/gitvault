@@ -1,0 +1,10 @@
+/* Legacy source: packages/issue-metadata/components/assignees/AssigneesSection.module.css (copied unchanged). */
+.selfAssignButton {
+  color: var(--fgColor-accent);
+  font-weight: var(--base-text-weight-normal);
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: none;
+  }
+}

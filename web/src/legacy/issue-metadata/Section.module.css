@@ -1,0 +1,73 @@
+/* Legacy source: packages/issue-metadata/components/Section.module.css (copied unchanged). */
+.SectionContainer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  position: relative;
+  width: 100%;
+  margin-bottom: var(--base-size-8);
+
+  &::after {
+    content: '';
+    position: absolute;
+    height: 1px;
+    bottom: calc(-1 * var(--base-size-8));
+    left: var(--base-size-8);
+    right: var(--base-size-8);
+    /* stylelint-disable-next-line primer/colors */
+    background-color: var(--borderColor-muted);
+  }
+}
+
+.hideDivider {
+  margin-bottom: 0;
+
+  &::after {
+    display: none;
+  }
+}
+
+/* stylelint-disable-next-line selector-pseudo-class-disallowed-list */
+.SectionContainer:has(+ :global(.d-none)) {
+  margin-bottom: 0;
+
+  &::after {
+    display: none;
+  }
+}
+
+.headerContentWrapper {
+  width: 100%;
+}
+
+.emptyText {
+  font-size: var(--text-body-size-small);
+  padding-left: var(--base-size-8);
+  padding-right: var(--base-size-8);
+  margin-bottom: var(--base-size-8);
+  margin-top: var(--base-size-4);
+  color: var(--fgColor-muted);
+  display: block;
+}
+
+.hiddenChildrenContainer {
+  height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  visibility: hidden;
+}
+
+.childrenContainer {
+  width: 100%;
+  padding: 0;
+}
+
+/* Hide dividers when inside modern UX sidebar */
+:global([data-modern-ux]) .SectionContainer {
+  margin-bottom: 0;
+
+  &::after {
+    display: none;
+  }
+}

@@ -1,0 +1,29 @@
+/* Legacy source: packages/timeline-items/components/assignees.module.css (copied unchanged). */
+.assigneeEventContainer {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 0;
+}
+
+.assigneeEventContainer:last-of-type {
+  margin-right: var(--base-size-4);
+}
+
+/* stylelint-disable-next-line selector-max-type */
+.assigneeEventContainer > button {
+  margin-left: var(--base-size-2);
+  margin-right: calc(-1 * var(--base-size-4) + var(--base-size-2));
+}
+
+.assigneeMarginRight {
+  margin-right: var(--base-size-4);
+}
+
+.assigneeMarginHorizontal {
+  margin-right: var(--base-size-4);
+  margin-left: var(--base-size-4);
+}
+
+.assigneeLink {
+  color: var(--fgColor-default, var(--color-fg-default)) !important;
+}

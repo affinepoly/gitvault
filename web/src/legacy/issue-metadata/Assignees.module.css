@@ -1,0 +1,96 @@
+/* Legacy source: packages/assignees/Assignees.module.css (copied unchanged). */
+.assigneesList {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.assigneeNameLabel {
+  margin-left: 0;
+  margin-right: 0;
+  width: 100%;
+  font-size: var(--text-body-size-small);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.nestedAgentItem {
+  margin-left: var(--base-size-24);
+}
+
+.nestedAgentListWrapper {
+  /* Compensate for nested ActionList padding (8px) minus border (1px) so the
+     agent row right edge aligns with the parent user row */
+  /* stylelint-disable-next-line primer/spacing */
+  margin-right: calc(-1 * var(--base-size-8) + 1px);
+}
+
+.nestedAgentVisual {
+  display: flex;
+  align-items: center;
+  position: relative;
+}
+
+.connector {
+  position: absolute;
+  right: 100%;
+  width: var(--base-size-24);
+  height: 100%;
+  pointer-events: none;
+}
+
+.connectorMiddle::before {
+  content: '';
+  position: absolute;
+  /* stylelint-disable-next-line primer/spacing */
+  left: calc(var(--base-size-8) + 1px);
+  top: calc(-50% + var(--base-size-6));
+  bottom: -50%;
+  width: 0;
+  border-left: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.connectorMiddle::after {
+  content: '';
+  position: absolute;
+  /* stylelint-disable-next-line primer/spacing */
+  left: calc(var(--base-size-8) + 1px);
+  top: calc(50% - var(--base-size-4));
+  right: var(--base-size-8);
+  height: var(--base-size-4);
+  border-left: var(--borderWidth-thin) solid var(--borderColor-muted);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
+  border-bottom-left-radius: var(--borderRadius-medium);
+}
+
+.connectorLast::before {
+  content: '';
+  position: absolute;
+  /* stylelint-disable-next-line primer/spacing */
+  left: calc(var(--base-size-8) + 1px);
+  top: calc(-50% + var(--base-size-6));
+  bottom: calc(50% + var(--base-size-4));
+  width: 0;
+  border-left: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.connectorLast::after {
+  content: '';
+  position: absolute;
+  /* stylelint-disable-next-line primer/spacing */
+  left: calc(var(--base-size-8) + 1px);
+  top: calc(50% - var(--base-size-4));
+  right: var(--base-size-8);
+  height: var(--base-size-4);
+  border-left: var(--borderWidth-thin) solid var(--borderColor-muted);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
+  border-bottom-left-radius: var(--borderRadius-medium);
+}
+
+.agentTaskStatus {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-4);
+}
+
+.agentTaskCount {
+  margin-right: var(--base-size-4);
+}

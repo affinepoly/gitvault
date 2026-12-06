@@ -1,0 +1,92 @@
+/* Legacy source: packages/issue-body/IssueBody.module.css (copied unchanged). */
+.outerContainer {
+  display: flex;
+  gap: var(--stack-gap-normal);
+}
+
+.innerContainer {
+  flex-grow: 1;
+  order: 1;
+  min-width: 0;
+
+  & :global(video) {
+    aspect-ratio: 16/9;
+    width: 100%;
+  }
+
+  @media (min-width: 1280px) {
+    order: 0;
+  }
+}
+
+.highlighted {
+  /* stylelint-disable primer/borders, primer/colors, primer/box-shadow */
+  border: var(--borderWidth-thin) solid var(--fgColor-accent);
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--fgColor-accent, var(--color-accent-fg));
+  /* stylelint-enable primer/borders, primer/colors, primer/box-shadow */
+}
+
+.headerRow {
+  display: flex;
+  flex-direction: row;
+  gap: var(--stack-gap-condensed);
+}
+
+.commentBorder {
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  flex-grow: 1;
+  width: 100%;
+  min-width: 0;
+}
+
+.commentBorderAuthor {
+  border-color: var(--borderColor-accent-muted);
+}
+
+.editorWrapper {
+  margin: var(--base-size-8);
+}
+
+/* Modern UX styles */
+.modernUxContainer {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.modernUxBody {
+  flex-grow: 1;
+  min-width: 0;
+}
+
+.modernUxViewerWrapper {
+  position: relative;
+
+  &:hover .modernUxEditButton {
+    opacity: 1;
+  }
+}
+
+.modernUxEditButton {
+  position: absolute;
+  top: var(--base-size-8);
+  right: var(--base-size-8);
+  opacity: 0;
+  transition: opacity var(--base-duration-150) var(--base-easing-easeInOut);
+  z-index: 1;
+
+  &:focus-within {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    opacity: 1;
+  }
+}
+
+.avatarOuterWrapper {
+  flex-shrink: 0;
+  align-self: flex-start;
+}

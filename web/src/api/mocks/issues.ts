@@ -67,6 +67,7 @@ export function filterIssues(all: Issue[], q: URLSearchParams): Issue[] {
 const find = (n: string) => issues.find((i) => i.number === Number(n));
 
 export const issueMockRoutes: MockRoute[] = [
+  { method: 'GET', path: /^\/user$/, handler: () => json({ ...VIEWER, name: 'Affine Poly', email: null }) },
   {
     method: 'GET',
     path: re(''),
@@ -119,9 +120,25 @@ export const issueMockRoutes: MockRoute[] = [
         issue.title = b.title;
       }
       if (b.body !== undefined) issue.body = b.body;
-      if (b.labels) issue.labels = LABELS.filter((l) => b.labels?.includes(l.name));
-      if (b.assignees) issue.assignees = Object.values(USERS).filter((u) => b.assignees?.includes(u.login));
-      if (b.milestone !== undefined) issue.milestone = MILESTONES.find((x) => x.number === b.milestone) ?? null;
+      if (b.labels) {
+        const next = LABELS.filter((l) => b.labels?.includes(l.name));
+        for (const l of next) if (!issue.labels.some((x) => x.name === l.name)) tl.push(makeEvent('labeled', VIEWER, 0, { label: { name: l.name, color: l.color } }));
+        for (const l of issue.labels) if (!next.some((x) => x.name === l.name)) tl.push(makeEvent('unlabeled', VIEWER, 0, { label: { name: l.name, color: l.color } }));
+        issue.labels = next;
+      }
+      if (b.assignees) {
+        const next = Object.values(USERS).filter((u) => b.assignees?.includes(u.login));
+        for (const u of next) if (!issue.assignees.some((x) => x.login === u.login)) tl.push(makeEvent('assigned', VIEWER, 0, { assignee: u, assigner: VIEWER }));
+        for (const u of issue.assignees) if (!next.some((x) => x.login === u.login)) tl.push(makeEvent('unassigned', VIEWER, 0, { assignee: u, assigner: VIEWER }));
+        issue.assignees = next;
+        issue.assignee = next[0] ?? null;
+      }
+      if (b.milestone !== undefined) {
+        const next = MILESTONES.find((x) => x.number === b.milestone) ?? null;
+        if (issue.milestone && issue.milestone.number !== next?.number) tl.push(makeEvent('demilestoned', VIEWER, 0, { milestone: { title: issue.milestone.title } }));
+        if (next && issue.milestone?.number !== next.number) tl.push(makeEvent('milestoned', VIEWER, 0, { milestone: { title: next.title } }));
+        issue.milestone = next;
+      }
       issue.updated_at = now();
       return json(issue);
     },
@@ -143,6 +160,23 @@ export const issueMockRoutes: MockRoute[] = [
       (timelines[issue.number] ??= []).push({ ...c, event: 'commented', actor: VIEWER });
       issue.comments += 1;
       return json(c, 201);
+    },
+  },
+  {
+    method: 'PATCH',
+    path: re(String.raw`/issues/comments/(\d+)`),
+    handler: (m, _u, init) => {
+      const id = Number(m[3]);
+      for (const tl of Object.values(timelines)) {
+        const c = tl.find((t) => t.event === 'commented' && t.id === id);
+        if (c && c.event === 'commented') {
+          c.body = body<{ body?: string }>(init).body ?? c.body;
+          c.updated_at = now();
+          const { event: _e, actor: _a, ...comment } = c;
+          return json(comment);
+        }
+      }
+      return notFound();
     },
   },
   { method: 'GET', path: re('/labels'), handler: (_m, url) => paginate(LABELS, url) },

@@ -1,0 +1,36 @@
+/* Legacy source: packages/issue-actions/IssueActions.module.css (copied unchanged). */
+.IssueActionsButtonGroup {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.issueStateOptionsMenu {
+  display: flex;
+  flex-direction: column;
+  /* gap is needed to add some space between items as a workaround to force the menu to open upwards */
+  gap: var(--base-size-4);
+}
+
+.reopenIssueIcon {
+  color: var(--fgColor-open);
+}
+
+.closeCompletedIssueIcon {
+  color: var(--fgColor-done);
+}
+
+.colorDone {
+  color: var(--fgColor-done);
+}
+
+.colorMuted {
+  color: var(--fgColor-muted);
+}
+
+.colorOpen {
+  color: var(--fgColor-open);
+}
+
+.colorDefault {
+  color: var(--fgColor-default);
+}

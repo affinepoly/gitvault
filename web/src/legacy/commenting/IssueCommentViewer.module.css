@@ -1,0 +1,19 @@
+/* Legacy source: packages/commenting/components/issue-comment/IssueCommentViewer.module.css (copied unchanged). */
+.IssueCommentLayout {
+  display: flex;
+  flex-direction: row;
+  gap: var(--stack-gap-condensed);
+}
+
+.IssueCommentContent {
+  scroll-margin-top: 100px;
+  width: 100%;
+  flex-grow: 1;
+}
+
+.IssueCommentBody {
+  display: flex;
+  flex-direction: column;
+  margin: var(--base-size-16);
+  gap: 12px;
+}

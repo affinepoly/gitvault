@@ -1,0 +1,4 @@
+/* Legacy source: packages/issue-viewer/components/sections/Participant.module.css (copied unchanged). */
+.GitVaultAvatar {
+  box-shadow: var(--boxShadow-thick) var(--bgColor-muted, var(--color-canvas-subtle));
+}

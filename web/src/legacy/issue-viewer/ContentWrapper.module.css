@@ -1,0 +1,15 @@
+/* Legacy source: packages/issue-viewer/components/ContentWrapper.module.css (copied unchanged). */
+.contentContainer {
+  flex-grow: 1;
+  max-width: 1280px;
+  width: 100%;
+  padding-top: 0;
+  padding-left: var(--base-size-16);
+  padding-right: var(--base-size-16);
+  padding-bottom: 0;
+
+  @media screen and (min-width: 768px) {
+    padding-left: var(--base-size-24);
+    padding-right: var(--base-size-24);
+  }
+}

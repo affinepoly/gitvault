@@ -1,0 +1,263 @@
+/* Legacy source: packages/commenting/components/ActivityHeader.module.css (copied unchanged). */
+/* ActivityHeader.module.css */
+
+.activityHeader {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto auto minmax(0, 1fr);
+  grid-template-areas:
+    'avatar     title   title   title     badges      actions'
+    'avatar     footer  footer  footer    footer      edits';
+}
+
+.footer {
+  padding-bottom: var(--base-size-6, var(--base-size-6));
+  font-size: var(--text-body-size-small, 12px);
+}
+
+.narrowViewportWrapper {
+  display: flex;
+}
+
+.narrowViewportWrapper .footer {
+  padding-bottom: 0;
+}
+
+.edits {
+  align-items: flex-start;
+}
+
+/* stylelint-disable-next-line container-name-pattern */
+@container issueViewerContainer (min-width: 544px) {
+  .activityHeader {
+    grid-template-columns: auto 1fr minmax(0, auto) auto auto;
+    grid-template-areas:
+      'avatar     title   edits     badges      actions'
+      'avatar     footer  footer     footer       footer';
+  }
+
+  .narrowViewportWrapper .footer {
+    padding-bottom: 0;
+  }
+
+  .edits {
+    align-items: center;
+  }
+}
+
+/* stylelint-disable-next-line container-name-pattern */
+@container issueViewerContainer (min-width: 768px) {
+  .activityHeader {
+    display: flex;
+  }
+
+  .footer {
+    padding-bottom: 0;
+    font-size: var(--text-body-size-medium, 14px);
+  }
+
+  .narrowViewportWrapper {
+    display: flex;
+  }
+
+  .edits {
+    align-items: center;
+  }
+}
+
+/* @container prSummaryViewerContainer (min-width: 544px) {
+  .activityHeader {
+    grid-template-columns: auto 1fr auto auto auto;
+    grid-template-areas: 'avatar     title   edits     badges      actions'
+                         'avatar     footer  footer     footer       footer',
+  }
+} */
+
+/* stylelint-disable-next-line container-name-pattern */
+@container prSummaryViewerContainer (min-width: 544px) {
+  .activityHeader {
+    display: flex;
+  }
+
+  .footer {
+    padding-bottom: 0;
+    font-size: var(--text-body-size-medium, 14px);
+  }
+}
+
+.HeaderMutedText {
+  color: var(--fgColor-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.HeaderLink {
+  color: inherit;
+}
+
+.HeaderMutedTextNoEllipsis {
+  color: var(--fgColor-muted);
+}
+
+.ActivityHeaderContainer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  line-height: var(--text-display-lineHeight);
+
+  /* Carries the id="issuecomment-<id>" permalink anchor; offset set by an
+     ancestor (issue viewer sticky header), defaults to 0 no-op elsewhere. */
+  scroll-margin-top: var(--issue-comment-scroll-margin-top, 0);
+}
+
+.ActivityHeaderGridLayout {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-small-size, 28px);
+  justify-content: space-between;
+  align-items: stretch;
+}
+
+.AvatarContainer {
+  position: relative;
+  display: flex;
+  place-self: center;
+  grid-area: avatar;
+  margin-right: var(--base-size-8);
+}
+
+.CommentHeaderContentContainer {
+  min-width: 0;
+  grid-column-start: title;
+  grid-column-end: badges;
+  flex-wrap: wrap;
+  align-items: baseline;
+  flex-shrink: 1;
+  flex-basis: auto;
+  column-gap: 0.45ch;
+  padding-top: var(--base-size-4);
+  padding-bottom: var(--base-size-4);
+}
+
+.TitleContainer {
+  grid-area: title;
+  margin-top: 0;
+  align-items: center;
+  display: flex;
+  flex-shrink: 1;
+  flex-basis: auto;
+  overflow: hidden;
+}
+
+.AuthorName {
+  font-size: var(--text-body-size-medium);
+  font-weight: var(--base-text-weight-medium);
+  overflow-wrap: anywhere;
+  align-self: flex-end;
+}
+
+.AuthorLink {
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.FooterContainer {
+  grid-area: footer;
+  line-height: var(--text-display-lineHeight);
+}
+
+.ActionsContainer {
+  white-space: nowrap;
+  grid-area: actions;
+  justify-content: flex-end;
+  flex-shrink: 2;
+  flex-grow: 1;
+  align-items: flex-start;
+}
+
+.EditsContainer {
+  grid-area: edits;
+  display: flex;
+  justify-content: flex-end;
+  overflow: hidden;
+  flex-grow: 1;
+  align-items: flex-start;
+  margin-left: var(--base-size-8);
+
+  @media screen and (min-width: 544px) {
+    align-items: center;
+  }
+}
+
+.BadgesContainer {
+  grid-column-start: badges;
+  grid-column-end: actions;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: var(--base-size-28, 28px);
+}
+
+.BadgesGroupContainer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  column-gap: var(--base-size-8, 8px);
+  margin-left: var(--base-size-4);
+  margin-right: var(--base-size-4);
+}
+
+/* Hide the container when it has no visible badge elements to avoid extra flex gap spacing.
+   `:empty` is equivalent to `:not(:has(*))` here because the React component only renders
+   element children (or nothing). `:empty` avoids the per-mutation `:has()` invalidation. */
+.BadgesGroupContainer:empty {
+  display: none;
+}
+
+.CommentHeaderBadge {
+  margin-right: var(--base-size-4);
+  padding-left: var(--base-size-2);
+}
+
+.ActionsButtonsContainer {
+  display: flex;
+  column-gap: var(--base-size-4, 4px);
+}
+
+.containerBase {
+  background: var(--bgColor-muted);
+  border-top-left-radius: var(--borderRadius-default);
+  border-top-right-radius: var(--borderRadius-default);
+  border-bottom: var(--borderWidth-default) solid;
+  border-color: var(--borderColor-default);
+  padding-top: var(--base-size-4);
+  padding-bottom: var(--base-size-4);
+  padding-right: var(--base-size-4);
+  padding-left: var(--base-size-16);
+}
+
+.containerViewerDidAuthor {
+  background: var(--bgColor-accent-muted);
+  border-color: var(--borderColor-accent-muted);
+}
+
+.containerMinimized {
+  border-bottom-width: 0;
+}
+
+.containerForceInlineAvatarPadding {
+  padding-top: var(--base-size-4);
+  padding-bottom: var(--base-size-4);
+  padding-right: var(--base-size-4);
+  padding-left: var(--base-size-8);
+}
+
+.gridLayoutPaddingBottom {
+  padding-bottom: var(--base-size-6);
+}
+
+.avatarHiddenOnMedium {
+  @media screen and (min-width: 768px) {
+    display: none;
+  }
+}

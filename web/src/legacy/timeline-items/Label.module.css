@@ -1,0 +1,8 @@
+/* Legacy source: packages/timeline-items/components/Label.module.css (copied unchanged). */
+.labelDescriptionTooltip {
+  position: absolute;
+}
+
+.hiddenTooltip {
+  visibility: hidden;
+}

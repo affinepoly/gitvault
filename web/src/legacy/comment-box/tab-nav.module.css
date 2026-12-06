@@ -1,0 +1,64 @@
+/* Legacy source: packages/markdown-editor-view-switch/tab-nav.module.css (copied unchanged). */
+.viewSwitch {
+  display: flex;
+  flex-direction: row;
+
+  /* Stretch the view switch over the top and left border */
+  /* stylelint-disable-next-line primer/spacing */
+  margin: calc(-1 * var(--borderWidth-thin));
+}
+
+.tabNav {
+  margin-top: 0;
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
+}
+
+.tabList {
+  display: flex;
+  /* Pull the whole list down over the nav's bottom border so the selected tab's border merges
+    with it (matching Primer's TabNavTabList). Applying the offset to the list keeps every tab
+    label aligned, so the selected tab's text does not shift down. */
+  /* stylelint-disable-next-line primer/spacing */
+  margin-bottom: calc(-1 * var(--borderWidth-thin));
+}
+
+.tabNavLink {
+  cursor: pointer;
+  color: var(--fgColor-muted);
+  white-space: nowrap;
+  font: var(--text-body-shorthand-medium);
+  /* stylelint-disable-next-line primer/typography -- match deprecated Primer TabNav's 20px line-height for visual parity */
+  line-height: 20px;
+  text-decoration: none;
+  background-color: transparent;
+  border: var(--borderWidth-thin) solid transparent;
+  border-bottom: 0;
+  /* The viewswitch controls the height of the toolbar, so increase its padding to offset for the margin so that the
+    buttons will have correct padding above and below. Also increase left/right padding to match the viewcomponent tabs */
+  /* stylelint-disable-next-line primer/spacing */
+  padding: calc(var(--base-size-8) + var(--borderWidth-thin)) var(--control-medium-paddingInline-spacious);
+
+  &.active {
+    color: var(--fgColor-default);
+    background-color: var(--bgColor-default);
+    border-color: var(--borderColor-default);
+    border-top-left-radius: var(--borderRadius-medium);
+    border-top-right-radius: var(--borderRadius-medium);
+  }
+
+  &:focus-visible {
+    outline: var(--focus-outline);
+    /* Inset the focus outline further than the default (-2px) so it sits inside the tab's padding,
+      matching Primer's TabNav which uses a -6px offset for an elegant interior ring. */
+    outline-offset: -6px;
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    color: var(--fgColor-disabled);
+  }
+
+  .lifecycleLabel {
+    margin-left: var(--base-size-8);
+  }
+}

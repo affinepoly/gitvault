@@ -1,0 +1,50 @@
+/* Legacy source: packages/issue-viewer/components/header/IssueMetadata.module.css (copied unchanged). */
+.issueMetadata {
+  display: flex;
+  flex-direction: column;
+  /* stylelint-disable-next-line declaration-property-value-no-unknown */
+  align-items: left;
+  width: 100%;
+  justify-content: flex-start;
+  margin-top: var(--base-size-16);
+
+  .metadata {
+    display: flex;
+    flex-direction: row;
+    /* stylelint-disable-next-line declaration-property-value-no-unknown */
+    align-items: left;
+    width: 100%;
+    gap: var(--base-size-12);
+    font-size: var(--text-body-size-small);
+  }
+
+  .metadataTitle {
+    flex-shrink: 0;
+    color: var(--fgColor-muted);
+    padding-top: var(--base-size-6);
+  }
+
+  .metadataValue {
+    font-weight: var(--base-text-weight-normal);
+    color: var(--fgColor-default);
+    flex-grow: 1;
+    /* stylelint-disable-next-line declaration-property-value-no-unknown */
+    align-items: left;
+  }
+
+  /* stylelint-disable-next-line container-name-pattern */
+  @container issueViewerContainer (min-width: 768px) {
+    display: none;
+  }
+
+  &.stickyHeader {
+    @media (max-width: 1024px) {
+      display: flex;
+    }
+  }
+}
+
+.loadingSkeleton {
+  margin-top: var(--base-size-4);
+  width: 100%;
+}

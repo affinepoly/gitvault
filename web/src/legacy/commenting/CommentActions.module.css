@@ -1,0 +1,8 @@
+/* Legacy source: packages/commenting/components/CommentActions.module.css (copied unchanged). */
+.CommentActionsIconButton {
+  color: var(--fgColor-muted);
+}
+
+.CommentActionsListItem {
+  width: max-content;
+}

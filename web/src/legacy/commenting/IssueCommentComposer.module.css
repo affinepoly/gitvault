@@ -1,0 +1,297 @@
+/* Legacy source: packages/commenting/components/issue-comment/IssueCommentComposer.module.css (copied unchanged). */
+.commentComposerWrapper {
+  --composer-avatar-column-narrow: 55px;
+  --composer-avatar-column-medium: 40px;
+  --composer-gap-narrow: var(--base-size-8);
+  --composer-gap-medium: var(--base-size-16);
+
+  /* Establish a query container so the comment box footer can respond to the
+     composer's own width via CSS instead of a JS ResizeObserver. */
+  container-type: inline-size;
+  padding-top: var(--base-size-24);
+  margin-bottom: var(--base-size-8);
+
+  /* Reserve the sticky fade gradient's runway (--base-size-16) plus a small even top
+     spacing (--base-size-4) at all times in the inline-avatars layout. Reserving it
+     consistently (rather than only when sticky) keeps the fade above the "Add a comment"
+     heading AND prevents the composer from shifting down when it becomes sticky on the
+     first keystroke. (--base-size-20 = 16 + 4) */
+  &.commentComposerWrapper_inlineAvatars {
+    padding-top: var(--base-size-20);
+  }
+
+  &.sticky {
+    /* The organic max cap for the preview/hybrid surfaces (the textarea is capped by
+       maxHeightLines). --sticky-composer-content-height is set inline only once the user
+       drags the grab handle, fixing every surface to that height instead. */
+    --composer-max-organic-height: 50vh;
+    /* Floor for the natively-resizable write textarea; keep in sync with
+       COMPOSER_MIN_HEIGHT_PX in use-composer-resize.ts. */
+    --composer-min-content-height: 138px;
+    --composer-handle-opacity: 0;
+
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    background: linear-gradient(to bottom, transparent 0, var(--bgColor-default) var(--base-size-16));
+  }
+
+  /* Reveal the resize handle while hovering the composer header. Targeting the handle via a
+     descendant/sibling hover (rather than :has() on the wrapper) avoids Safari style
+     invalidation / INP cost as the composer subtree mutates while typing. The handle is a
+     descendant of .headingRow in the inline-avatars layout and a later sibling of .heading
+     in the classic layout. */
+  .headingRow:hover [data-composer-resize-handle],
+  .heading:hover ~ [data-composer-resize-handle] {
+    --composer-handle-opacity: 1;
+  }
+
+  /* Default (organic) growth: the textarea grows on its own up to maxHeightLines, so we
+     only cap the preview/hybrid surfaces here to stop a long render from filling the
+     viewport. No fixed height and no min-height, so nothing forces a collapse or a jump. */
+  &.sticky :global([class*='previewViewerWrapper']),
+  &.sticky :global(.cm-editor) {
+    max-height: var(--sticky-composer-content-height, var(--composer-max-organic-height));
+  }
+
+  /* Once the user has manually dragged the grab handle, fix the preview/hybrid surfaces to
+     the chosen height. The write textarea is instead bounded (floor..50vh) and stays
+     natively resizable: useComposerResize keeps its inline height in sync with the chosen
+     height and folds native grab-handle resizes back into it, so both handles drive the
+     same composer height. */
+  &.sticky[data-resized='true'] :global(textarea) {
+    /* border-box so the textarea total height matches the border-box preview wrapper;
+       !important overrides the inline min/max-height, box-sizing, and field-sizing from
+       useDynamicTextareaHeight. The inline height (set by the hook or the native grab handle)
+       sizes it within these bounds. */
+    box-sizing: border-box !important;
+    min-height: var(--composer-min-content-height) !important;
+    max-height: var(--composer-max-organic-height) !important;
+    resize: vertical !important;
+  }
+
+  &.sticky[data-resized='true'] :global([class*='previewViewerWrapper']),
+  &.sticky[data-resized='true'] :global(.cm-editor) {
+    min-height: var(--sticky-composer-content-height) !important;
+    max-height: var(--sticky-composer-content-height) !important;
+  }
+
+  &.collapsed .commentComposer,
+  &.collapsed .commentComposerInline {
+    display: none;
+  }
+}
+
+/* A selected slash command can render an embedded form (a server-rendered Primer Box,
+   [data-component="form"]) that replaces the editor surface in place. It has no height of
+   its own, so a long form (e.g. a "Long report" command) grows to fill the viewport. Cap
+   the Box to the same height as the write/preview/hybrid surfaces and scroll the body (not
+   the header), so the breadcrumb/close header stays pinned while the fields scroll within
+   the composer, just like the preview tab.
+
+   Exclude the modal_form surface (.modal-anchor): it's a full-screen overlay with its own
+   scrolling and must not be bounded to the composer (doing so caused a double scrollbar).
+
+   min-height (no fallback) pins the form to the user-chosen height once resized, so a short
+   form can't collapse below it and shrink the composer; in the organic state the variable is
+   undefined, so min-height is ignored and nothing forces a jump. This matches the resized
+   write/preview/hybrid surfaces above without needing an extra [data-resized] selector.
+
+   Written as a standalone .sticky rule (rather than nested &.sticky) to stay within the
+   selector-max-specificity budget. */
+.sticky :global([data-component='form']:not(.modal-anchor) > .Box) {
+  display: flex;
+  flex-direction: column;
+  min-height: var(--sticky-composer-content-height);
+  max-height: var(--sticky-composer-content-height, var(--composer-max-organic-height));
+}
+
+.sticky :global([data-component='form']:not(.modal-anchor) .Box-body) {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.collapsedField {
+  appearance: none;
+  background: none;
+  border: none;
+  text-align: left;
+  width: 100%;
+  display: grid;
+  grid-template-columns: var(--composer-avatar-column-narrow) 1fr;
+  column-gap: var(--composer-gap-narrow);
+  align-items: center;
+  cursor: pointer;
+  padding: 0;
+  padding-bottom: var(--base-size-12);
+
+  @media screen and (min-width: 768px) {
+    grid-template-columns: var(--composer-avatar-column-medium) 1fr;
+    column-gap: var(--composer-gap-medium);
+  }
+}
+
+/* With inline avatars there's no gutter avatar, so collapse to a single column. */
+.collapsedField_inlineAvatars {
+  grid-template-columns: 1fr;
+  column-gap: 0;
+
+  @media screen and (min-width: 768px) {
+    grid-template-columns: 1fr;
+    column-gap: 0;
+  }
+}
+
+.collapsedAvatar {
+  place-self: start;
+  margin-left: var(--base-size-12);
+
+  @media screen and (min-width: 768px) {
+    margin-left: 0;
+  }
+}
+
+.collapsedField:hover .collapsedInput,
+.collapsedField:focus-visible .collapsedInput {
+  background-color: var(--bgColor-muted);
+  border-color: var(--borderColor-default);
+}
+
+/* Show the focus ring on the inner input pill rather than the full-width button row,
+   which would otherwise wrap the avatar gutter and span the entire container. */
+.collapsedField:focus-visible {
+  outline: none;
+}
+
+.collapsedField:focus-visible .collapsedInput {
+  outline: var(--focus-outline);
+  outline-offset: 0;
+}
+
+.collapsedField:active .collapsedInput {
+  background-color: var(--control-transparent-bgColor-active);
+  border-color: var(--borderColor-default);
+}
+
+.collapsedInput {
+  position: relative;
+  overflow: hidden;
+  color: var(--fgColor-muted);
+  font-size: var(--text-body-size-medium);
+  padding: var(--base-size-12);
+  padding-right: var(--base-size-40);
+  border: var(--borderWidth-thin) solid var(--borderColor-muted);
+  border-radius: var(--borderRadius-medium);
+  background: var(--bgColor-default);
+}
+
+/* Block container so overflow/text-overflow truncate the text; the parent's
+   padding-right reserves room for the absolutely-positioned edit icon. */
+.collapsedInputText {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.collapsedEditIcon {
+  position: absolute;
+  right: var(--base-size-12);
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--fgColor-muted);
+  display: flex;
+  align-items: center;
+}
+
+.collapseButton {
+  grid-area: heading;
+  justify-self: end;
+  align-self: center;
+}
+
+.commentComposer {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--composer-avatar-column-narrow) calc(100% - var(--composer-avatar-column-narrow) - var(--composer-gap-narrow));
+  column-gap: var(--composer-gap-narrow);
+  row-gap: var(--base-size-8);
+  grid-template-rows: auto auto auto;
+  grid-template-areas: 'avatar heading' 'comment comment' 'footer footer';
+
+  /* --breakpoint-medium */
+  @media screen and (min-width: 768px) {
+    grid-template-columns: var(--composer-avatar-column-medium) calc(100% - var(--composer-avatar-column-medium) - var(--composer-gap-medium));
+    column-gap: var(--composer-gap-medium);
+    grid-template-areas: 'avatar heading' 'avatar comment' 'avatar footer';
+  }
+}
+
+.commentComposerInline {
+  display: flex;
+  flex-direction: column;
+}
+
+.headingRow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  /* Reserve the collapse chevron's height (small IconButton = --base-size-28) so the
+     row doesn't grow when the chevron appears on the first keystroke. */
+  min-height: var(--base-size-28);
+}
+
+.commentBoxWrapper {
+  grid-area: comment;
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--base-size-8);
+  padding-bottom: var(--base-size-16);
+  gap: var(--base-size-8);
+  flex-grow: 1;
+
+  &.commentBoxWrapper_inlineAvatars {
+    padding-top: 0;
+  }
+}
+
+.avatarLink {
+  grid-area: avatar;
+  margin-left: var(--base-size-12);
+  place-self: start;
+  cursor: pointer;
+
+  /* --breakpoint-medium */
+  @media screen and (min-width: 768px) {
+    margin-left: 0;
+  }
+}
+
+.heading {
+  grid-area: heading;
+  justify-self: start;
+  font-size: var(--text-title-size-small);
+  align-self: center;
+  margin-top: 0;
+  display: flex;
+  align-items: center;
+  /* Reserve the collapse chevron's height (small IconButton = --base-size-28) so the
+     heading row doesn't grow when the chevron appears on the first keystroke. */
+  min-height: var(--base-size-28);
+
+  /* --breakpoint-medium */
+  @media screen and (min-width: 768px) {
+    margin-top: var(--base-size-8);
+  }
+}
+
+.headingInline {
+  font-size: var(--text-title-size-small);
+  margin-top: 0;
+}
+
+.ContributorFooter {
+  padding-left: var(--base-size-8);
+  margin-top: var(--base-size-8);
+}

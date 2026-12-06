@@ -1,0 +1,54 @@
+/* Legacy source: packages/issue-metadata/components/SectionHeader.module.css (copied unchanged). */
+.containerReadonly {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  padding-bottom: var(--base-size-8);
+}
+
+.containerEditable {
+  width: 100%;
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.SectionHeaderTitle {
+  left: var(--base-size-8);
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+  pointer-events: none;
+}
+
+.headingReadonly {
+  position: relative;
+}
+
+.headingEditable {
+  position: absolute;
+}
+
+.editButton {
+  align-content: start;
+  padding-right: var(--base-size-12);
+}
+
+.screenReaderText {
+  font-weight: var(--base-text-weight-semibold);
+  font-size: var(--text-body-size-small);
+  line-height: var(--text-body-lineHeight-medium);
+  color: var(--fgColor-muted);
+}
+
+/* Show gear icon only on hover when inside modern UX sidebar */
+:global([data-modern-ux]) .containerEditable .editButton {
+  opacity: 0;
+  transition: opacity 0.15s ease-in-out;
+}
+
+:global([data-modern-ux]) .containerEditable:hover .editButton,
+:global([data-modern-ux]) .containerEditable:focus-within .editButton {
+  opacity: 1;
+}

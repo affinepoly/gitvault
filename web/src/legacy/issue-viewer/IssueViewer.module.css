@@ -1,0 +1,766 @@
+/* Legacy source: packages/issue-viewer/components/IssueViewer.module.css (copied unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+.issueViewerContainer {
+  /* stylelint-disable-next-line container-name-pattern */
+  container-name: issueViewerContainer;
+  container-type: inline-size;
+}
+
+.topContainer {
+  position: sticky;
+  /* Sit below the legacy notification shelf when present (set on <body> by
+     `notification-shelf-height-observer`); falls back to 0 otherwise. */
+  /* stylelint-disable-next-line primer/spacing */
+  top: var(--base-sticky-header-height, 0);
+  z-index: 14;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0;
+  /* Reserve a stable height so swapping skeleton -> content does not shift layout. */
+  min-height: 48px;
+  width: 100%;
+  /* Break out of constrained parent to span the full viewport */
+  margin-left: calc(50% - 50vw);
+  margin-right: calc(50% - 50vw);
+  padding: var(--base-size-8) var(--base-size-24);
+  background-color: var(--bgColor-default);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
+  color: var(--fgColor-accent);
+  font-weight: var(--base-text-weight-semibold);
+  text-align: center;
+  overflow: hidden;
+}
+
+/* Side-panel sticky header: tighten the right edge so the close (X) sits closer to the
+   panel boundary. Applied only when the sticky header renders inside a side sheet. */
+.topContainerSidePanel {
+  padding-right: var(--base-size-8);
+}
+
+.topContainerActions {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-4);
+  margin-left: auto;
+}
+
+.topContainerActionsDivider {
+  width: 0;
+  height: var(--base-size-16);
+  margin: 0 var(--base-size-4);
+  border-left: var(--borderWidth-thin) solid var(--borderColor-default);
+  flex-shrink: 0;
+}
+
+.topContainerPrimaryCluster {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+}
+
+/* Pin + more-actions (…) read as one group: flush together, with space on the group's
+   left to separate them from the issue number/title that precede them. */
+.topContainerNavGroup {
+  display: flex;
+  align-items: center;
+  margin-left: var(--base-size-8);
+}
+
+.topContainerChips {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  opacity: 1;
+  transform: translateX(0);
+  transition:
+    /* stylelint-disable-next-line declaration-property-value-disallowed-list */
+    opacity 200ms ease-out 20ms,
+    transform 200ms ease-out 20ms,
+    display 200ms allow-discrete 20ms;
+}
+
+@starting-style {
+  .topContainerChips {
+    opacity: 0;
+    transform: translateX(var(--base-size-4));
+  }
+}
+
+.topContainerChipsHidden {
+  display: none;
+  opacity: 0;
+  transform: translateX(var(--base-size-4));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .topContainerChips {
+    transition: none;
+  }
+
+  @starting-style {
+    .topContainerChips {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+.topContainerLeading {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.topContainerIssueNumber {
+  color: var(--fgColor-muted);
+  font-weight: var(--base-text-weight-normal);
+}
+
+.topContainerDebug {
+  padding: 0 var(--base-size-8);
+  background-color: var(--bgColor-attention-muted);
+  border-radius: var(--borderRadius-small);
+  color: var(--fgColor-attention);
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-small);
+}
+
+.topContainerTitle {
+  display: block;
+  overflow: hidden;
+  color: var(--fgColor-default);
+  font-weight: var(--base-text-weight-normal);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 25rem;
+}
+
+.stickyHeaderSentinel {
+  height: var(--base-size-2);
+  width: 100%;
+  visibility: hidden;
+}
+
+.topContainerExtras {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0;
+  min-width: 0;
+  flex: 0 0 auto;
+  opacity: 1;
+  transform: translateX(0);
+  transition:
+    /* stylelint-disable-next-line declaration-property-value-disallowed-list */
+    opacity 200ms ease-out 20ms,
+    transform 200ms ease-out 20ms,
+    display 200ms allow-discrete 20ms;
+}
+
+/* Wrapper around a priority+ overflow item. Each slot is observed with an
+   IntersectionObserver to detect when it has wrapped onto the clipped row. */
+.topContainerOverflowSlot {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+/* Collapsed "More actions" kebab in the narrow sticky header: add breathing room
+   on both sides so it isn't flush against the leading content or the "Open in" cluster. */
+.topContainerMoreActionsSlot {
+  margin-left: var(--base-size-8);
+  margin-right: var(--base-size-8);
+}
+
+.topContainerNewSlot {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+/* Groups the bell + copy + plus action buttons together with a tight gap. */
+.topContainerActionGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-2);
+  flex-shrink: 0;
+}
+
+/* Sticky-header navigation cluster: "X of Y", up + down icon buttons, and a
+   trailing divider that separates it from the bell/copy/new actions. */
+.topContainerNavControls {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.topContainerNavArrows {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-2);
+  flex-shrink: 0;
+}
+
+.topContainerNavControlsLabel {
+  color: var(--fgColor-muted);
+  font-size: var(--text-body-size-small);
+  font-weight: var(--base-text-weight-normal);
+  margin-right: var(--base-size-4);
+  white-space: nowrap;
+}
+
+@media (max-width: 1024px) {
+  .topContainerNavControlsLabel {
+    display: none;
+  }
+}
+
+/* 1px vertical divider separating action slots in the extras row. Hidden
+   automatically when an adjacent slot is visibility:hidden so we don't end up
+   with two dividers in a row. */
+.topContainerExtrasDivider {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 0;
+  height: var(--base-size-16, 16px);
+  margin: 0 var(--base-size-4);
+  border-left: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+/* If a divider has no preceding slot (e.g. the create button is hidden),
+   don't render it as a stray vertical line at the start of the row. */
+.topContainerExtras > .topContainerExtrasDivider:first-child {
+  display: none;
+}
+
+/* Chips wrapper: rendered as a sibling of the title inside the leading
+   column. Stays at its natural width so the title shrinks (ellipsis-clips)
+   first when space is tight. Hidden until the sticky header is engaged.
+   Transitions vertically from below independently of the title. */
+.topContainerChipsSlot {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    /* stylelint-disable-next-line declaration-property-value-disallowed-list */
+    opacity var(--base-duration-200) var(--base-easing-easeOut),
+    transform var(--base-duration-200) var(--base-easing-easeOut),
+    display var(--base-duration-200) var(--base-easing-easeOut) allow-discrete;
+}
+
+@starting-style {
+  .topContainerChipsSlot {
+    opacity: 0;
+    transform: translateY(var(--base-size-4));
+  }
+}
+
+.topContainerChipsSlotHidden {
+  display: none;
+  opacity: 0;
+  transform: translateY(var(--base-size-4));
+}
+
+/* On narrow viewports, hide the sticky-header chips to keep the title legible and leave
+   room for the actions. The chips slot only renders when sticky is engaged, so this means
+   "hide chips when sticky AND viewport <= 1024px". */
+@media (max-width: 1024px) {
+  .topContainerChipsSlot {
+    display: none;
+  }
+}
+
+/* Mirror the above for the side-panel container-query variant: hide the chips below the
+   same 1025px breakpoint that removes the sidebar, measured against the container. */
+/* stylelint-disable-next-line container-name-pattern */
+@container issueViewerContainer (max-width: 1024px) {
+  .topContainerChipsSlot {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .topContainerExtras {
+    transition: none;
+  }
+
+  .topContainerChipsSlot {
+    transition: none;
+  }
+
+  @starting-style {
+    .topContainerChipsSlot {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+/* Open-in slot: enters/exits with explicit @keyframes so the exit pass is as
+   crisp as the entrance. We use `interpolate-size: allow-keywords` so the
+   container can animate `width: 0` ↔ `width: auto`, letting neighbouring
+   items slide across to make room rather than jumping. The opacity +
+   translateX layer adds a subtle reveal on top of the width animation. The
+   initial-mount class skips animation so the button doesn't visibly play an
+   exit on first paint. */
+.topContainerOpenIn {
+  interpolate-size: allow-keywords;
+  display: flex;
+  align-items: center;
+  overflow: visible;
+  animation: openInEnter 240ms ease-out both;
+}
+
+.topContainerOpenIn > * {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.topContainerOpenInHidden {
+  pointer-events: none;
+  animation: openInExit 240ms ease-out both;
+}
+
+/* Pre-engagement state: hidden without animating (suppresses the one-shot
+   exit pass that would otherwise fire on initial mount). */
+.topContainerOpenInInitial {
+  width: 0;
+  opacity: 0;
+  pointer-events: none;
+  animation: none;
+}
+
+.issueViewerMetadataPane {
+  flex-direction: column;
+  width: 100%;
+
+  /* Making sticky sidebar work */
+  height: 100%;
+  position: relative;
+  padding-bottom: var(--base-size-16);
+}
+
+.metadataHeader {
+  font-size: var(--text-body-size-large);
+  margin-bottom: var(--base-size-8);
+  display: flex;
+  padding-left: var(--base-size-8);
+}
+
+/* stylelint-disable-next-line container-name-pattern */
+@container issueViewerContainer (min-width: 768px) {
+  .metadataHeader {
+    display: none;
+  }
+}
+
+/* stylelint-disable-next-line container-name-pattern */
+@container issueViewerContainer (max-width: 768px) {
+  .largeScreenMetadataHeader {
+    display: none;
+  }
+}
+
+.crawlerPagination {
+  position: absolute;
+  left: calc(var(--base-size-64) * -1);
+  top: calc(var(--base-size-64) * -1);
+  height: 0;
+  width: 0;
+  overflow: hidden;
+}
+
+.mainContainer {
+  --issue-viewer-content-top-offset: var(--base-size-16);
+
+  display: block;
+  position: relative;
+  padding-top: var(--base-size-16);
+}
+
+.mainContainer_stickyHeader {
+  --issue-viewer-content-top-offset: 0px;
+
+  padding-top: 0;
+
+  /* Offset comment permalink anchors below the sticky header. 60px mirrors
+     VALUES.stickyHeaderHeight in use-scroll-to-highlighted.ts. */
+  --issue-comment-scroll-margin-top: calc(var(--base-sticky-header-height, 0px) + 60px);
+}
+
+/* Center all direct children that use max-width for layout */
+.mainContainer > * {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.contentAndSidebarWrapper {
+  display: flex;
+  flex: auto;
+  flex-direction: column;
+  justify-content: stretch;
+  gap: var(--stack-gap-condensed);
+
+  @media screen and (min-width: 1012px) {
+    gap: var(--stack-gap-spacious);
+  }
+}
+
+.contentAndSidebarWrapper_viewport {
+  @media screen and (min-width: 768px) {
+    flex-direction: row;
+  }
+}
+
+.contentAndSidebarWrapper_container {
+  /* stylelint-disable-next-line container-name-pattern */
+  @container issueViewerContainer (min-width: 768px) {
+    flex-direction: row;
+  }
+}
+
+.contentArea {
+  background-color: var(--bgColor-default);
+  z-index: 1;
+  flex-grow: 1;
+  min-width: 0;
+  width: 100%;
+}
+
+.contentArea_viewport {
+  @media screen and (min-width: 768px) {
+    width: auto;
+  }
+}
+
+.contentArea_container {
+  /* stylelint-disable-next-line container-name-pattern */
+  @container issueViewerContainer (min-width: 768px) {
+    width: auto;
+  }
+}
+
+.subIssuesContainer {
+  /* Match the artifacts section's top gap for a consistent first-section offset. */
+  margin-top: var(--base-size-8);
+  /* No bottom gap so the card meets the timeline connector below. */
+  margin-bottom: 0;
+}
+
+.subIssuesContainer_container {
+  /* stylelint-disable-next-line container-name-pattern */
+  @container issueViewerContainer (min-width: 768px) {
+    /* stylelint-disable-next-line primer/spacing */
+    margin-left: 56px;
+  }
+}
+
+.commentsContainer {
+  margin-bottom: var(--base-size-16);
+}
+
+.metadataSidebar {
+  flex-shrink: 0;
+  width: auto;
+}
+
+/* When the embedded artifacts panel is open: reserve space for the panel on
+   the right edge so issue content doesn't sit under it. The panel itself sets
+   `body[data-artifacts-embedded-open]` while open (see
+   ArtifactsSidePanelEmbedded.tsx) so these selectors don't need `:has()` —
+   matching an attribute on `<body>` is cheap, while `body:has(…)` invalidates
+   page-wide on unrelated DOM mutations and has been a source of INP/Safari
+   regressions. */
+[data-artifacts-embedded-open] .mainContainer {
+  width: calc(100% - var(--artifacts-panel-width));
+}
+
+[data-artifacts-embedded-open] .topContainer {
+  width: calc(100vw - var(--artifacts-panel-width));
+}
+
+[data-artifacts-embedded-open] .metadataSidebar {
+  display: none;
+}
+
+[data-artifacts-panel-open='true'] .topContainer {
+  width: 100%;
+  margin-left: 0;
+  margin-right: 0;
+  padding-right: var(--base-size-8);
+}
+
+[data-artifacts-panel-open='true'] .metadataSidebar,
+[data-artifacts-panel-open='true'] .viewerSidePanel {
+  display: none;
+}
+
+[data-artifacts-panel-open='true'] .viewerGrid {
+  grid-template-columns: 1fr;
+  grid-template-areas:
+    "title"
+    "content";
+  padding-right: 0;
+}
+
+[data-artifacts-panel-open='true'] .sidebarInfoButton {
+  display: inline-flex;
+}
+
+.metadataSidebar_viewport {
+  @media screen and (min-width: 768px) {
+    width: 256px;
+  }
+
+  @media screen and (min-width: 1012px) {
+    width: 296px;
+  }
+}
+
+.metadataSidebar_container {
+  /* stylelint-disable-next-line container-name-pattern */
+  @container issueViewerContainer (min-width: 768px) {
+    width: 256px;
+  }
+
+  /* stylelint-disable-next-line container-name-pattern */
+  @container issueViewerContainer (min-width: 1012px) {
+    width: 296px;
+  }
+}
+
+.viewerGrid {
+  display: grid;
+  grid-template-columns: 1fr;
+  grid-template-rows: auto 1fr;
+  grid-template-areas:
+    "title"
+    "content";
+  column-gap: var(--base-size-32);
+  padding: 0 var(--base-size-24);
+  width: 100%;
+  overflow-x: hidden;
+}
+
+.viewerGrid_viewport {
+  @media (min-width: 1025px) {
+    grid-template-columns: 1fr 296px;
+    /* Title spans full width with the sidebar beside the content until the wide breakpoint.
+       The sticky sidebar's recalculateOffsetOnResize keeps it from drifting as it resizes. */
+    grid-template-areas:
+      "title title"
+      "content sidebar";
+    overflow-x: visible;
+  }
+
+  @media (--viewportRange-wide) {
+    grid-template-columns: 1fr 360px;
+    grid-template-areas:
+      "title sidebar"
+      "content sidebar";
+  }
+}
+
+.viewerGrid_container {
+  /* stylelint-disable-next-line container-name-pattern */
+  @container issueViewerContainer (min-width: 1025px) {
+    grid-template-columns: 1fr 296px;
+    /* Title spans full width with the sidebar beside the content until the wide breakpoint.
+       The sticky sidebar's recalculateOffsetOnResize keeps it from drifting as it resizes. */
+    grid-template-areas:
+      "title title"
+      "content sidebar";
+    overflow-x: visible;
+  }
+
+  /* stylelint-disable-next-line container-name-pattern */
+  @container issueViewerContainer (min-width: 1400px) {
+    grid-template-columns: 1fr 360px;
+    grid-template-areas:
+      "title sidebar"
+      "content sidebar";
+  }
+}
+
+.viewerTitle {
+  grid-area: title;
+  min-width: 0;
+  width: 100%;
+  max-width: 1024px;
+  justify-self: start;
+}
+
+.viewerGrid_viewport .viewerTitle {
+  @media (--viewportRange-wide) {
+    justify-self: center;
+  }
+}
+
+.viewerGrid_container .viewerTitle {
+  /* stylelint-disable-next-line container-name-pattern */
+  @container issueViewerContainer (min-width: 1400px) {
+    justify-self: center;
+  }
+}
+
+.viewerContent {
+  grid-area: content;
+  min-width: 0;
+  width: 100%;
+  max-width: 1024px;
+  justify-self: center;
+}
+
+.viewerSidePanel {
+  grid-area: sidebar;
+  display: none;
+}
+
+.viewerSidePanel_viewport {
+  @media (min-width: 1025px) {
+    display: block;
+  }
+}
+
+.viewerSidePanel_container {
+  /* stylelint-disable-next-line container-name-pattern */
+  @container issueViewerContainer (min-width: 1025px) {
+    display: block;
+  }
+}
+
+.viewerSidePanel .issueViewerMetadataPane {
+  padding-top: 0;
+}
+
+.viewerSidePanel_viewport .issueViewerMetadataPane {
+  @media (--viewportRange-wide) {
+    padding-top: var(--base-size-16);
+  }
+}
+
+.viewerSidePanel_container .issueViewerMetadataPane {
+  /* stylelint-disable-next-line container-name-pattern */
+  @container issueViewerContainer (min-width: 1400px) {
+    padding-top: var(--base-size-16);
+  }
+}
+
+.sidebarInfoButton {
+  display: none;
+}
+
+.sidebarInfoButton_viewport {
+  @media (max-width: 1024px) {
+    display: inline-flex;
+  }
+}
+
+.sidebarInfoButton_container {
+  /* stylelint-disable-next-line container-name-pattern */
+  @container issueViewerContainer (max-width: 1024px) {
+    display: inline-flex;
+  }
+}
+
+@media (--viewportRange-wide) {
+  [data-artifacts-panel-open='true'] .metadataSidebar_viewport,
+  [data-artifacts-panel-open='true'] .viewerSidePanel_viewport {
+    display: block;
+  }
+
+  [data-artifacts-panel-open='true'] .viewerGrid_viewport {
+    grid-template-columns: 1fr 360px;
+    grid-template-areas:
+      "title sidebar"
+      "content sidebar";
+  }
+
+  [data-artifacts-panel-open='true'] .sidebarInfoButton_viewport {
+    display: none;
+  }
+}
+
+/* stylelint-disable-next-line container-name-pattern */
+@container issueViewerContainer (min-width: 1400px) {
+  [data-artifacts-panel-open='true'] .metadataSidebar_container,
+  [data-artifacts-panel-open='true'] .viewerSidePanel_container {
+    display: block;
+  }
+
+  [data-artifacts-panel-open='true'] .viewerGrid_container {
+    grid-template-columns: 1fr 360px;
+    grid-template-areas:
+      "title sidebar"
+      "content sidebar";
+  }
+
+  [data-artifacts-panel-open='true'] .sidebarInfoButton_container {
+    display: none;
+  }
+}
+
+.viewerGrid :global(.markdown-body) {
+  font-size: var(--base-text-size-sm);
+}
+
+/* Metadata drawer scoped to the side sheet (sticky header + insideSidePanel): a portaled
+   fixed overlay sized to the side panel's scroll-container rect (set inline by
+   SidePanelMetadataDrawer), so it tracks the viewport instead of scrolling with content. */
+.metadataDrawerBackdrop {
+  position: fixed;
+  z-index: 11;
+  display: flex;
+  justify-content: flex-end;
+  background-color: var(--overlay-backdrop-bgColor, var(--color-overlay-backdrop));
+}
+
+.metadataDrawerPanel {
+  display: flex;
+  flex-direction: column;
+  /* min(...,100%) already collapses to the container width on small viewports, so the
+     fixed 360px ceiling can't overflow a narrow side panel. */
+  /* stylelint-disable-next-line primer/responsive-widths */
+  width: min(360px, 100%);
+  /* Fill the fixed backdrop, which is sized to the visible side-panel area. */
+  height: 100%;
+  overflow-y: auto;
+  background-color: var(--bgColor-default);
+  border-left: var(--borderWidth-thin) solid var(--borderColor-default);
+  box-shadow: var(--shadow-floating-large);
+}
+
+.metadataDrawerHeader {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--base-size-8);
+  padding: var(--base-size-8) var(--base-size-8) var(--base-size-8) var(--base-size-16);
+  background-color: var(--bgColor-default);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
+}
+
+.metadataDrawerTitle {
+  font-size: var(--text-body-size-large);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.metadataDrawerBody {
+  flex: 1 1 auto;
+  padding: var(--base-size-16);
+}

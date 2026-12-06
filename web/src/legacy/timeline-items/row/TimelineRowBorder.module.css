@@ -1,0 +1,37 @@
+/* Legacy source: packages/timeline-items/components/row/TimelineRowBorder.module.css (copied unchanged). */
+.Box {
+  flex-grow: 1;
+  min-width: 0;
+}
+
+.shared {
+  display: flex;
+  flex-direction: column;
+  gap: var(--stack-gap-condensed);
+  border-radius: var(--borderRadius-medium);
+  background-color: var(--bgColor-default);
+  transition: 0.2s;
+}
+
+.highlighted {
+  border: var(--borderWidth-thin) solid;
+  /* stylelint-disable-next-line primer/colors */
+  border-color: var(--fgColor-accent);
+  /* stylelint-disable-next-line primer/box-shadow */
+  box-shadow: 0 0 0 1px var(--fgColor-accent, var(--color-accent-fg));
+}
+
+.major {
+  border: var(--borderWidth-thin) solid;
+  border-color: var(--borderColor-default);
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.viewerDidAuthor {
+  border-color: var(--borderColor-accent-muted);
+}
+
+.default {
+  padding-left: var(--base-size-12);
+}

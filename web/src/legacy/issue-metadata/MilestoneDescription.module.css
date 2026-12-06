@@ -1,0 +1,8 @@
+/* Legacy source: packages/item-picker-milestone/components/MilestoneDescription.module.css (copied unchanged). */
+.danger {
+  color: var(--fgColor-danger);
+}
+
+.subtle {
+  color: var(--color-fg-subtle);
+}

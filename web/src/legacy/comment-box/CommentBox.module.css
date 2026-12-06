@@ -1,0 +1,8 @@
+/* Legacy source: packages/comment-box/CommentBox.module.css (copied unchanged). */
+.staleContentWarning {
+  margin-bottom: var(--base-size-8);
+}
+
+.commentBoxContainer {
+  margin-bottom: 0;
+}

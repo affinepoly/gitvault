@@ -1,0 +1,19 @@
+/* Legacy source: packages/timeline-items/components/labels.module.css (copied unchanged). */
+.labelContainer {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-2);
+}
+
+/* Reset the rationale IconButton's own horizontal margins inside the flex
+   container; the gap above handles spacing on the left, and the trailing
+   space after the container handles spacing on the right. */
+/* stylelint-disable-next-line selector-max-type */
+.labelContainer > button {
+  margin-left: 0;
+  margin-right: 0;
+}
+
+.labelLink {
+  color: var(--fgColor-default, var(--color-fg-default)) !important;
+}

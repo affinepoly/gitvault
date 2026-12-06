@@ -1,0 +1,116 @@
+/* Legacy source: packages/issue-viewer/components/header/HeaderMetadata.module.css (copied unchanged). */
+.metadataContainer {
+  height: 100%;
+  width: 100%;
+  min-height: 56px;
+}
+
+.metadataContainer_stickyHeader {
+  height: auto;
+}
+
+.metadataBorder {
+  border-bottom: var(--borderWidth-thin) solid;
+  border-color: var(--borderColor-muted);
+  display: flex;
+  flex-direction: row;
+  height: 100%;
+  width: 100%;
+}
+
+.metadataBorder_inlineAvatars {
+  border-bottom: 0;
+}
+
+.metadataBorder_stickyHeader {
+  border-bottom: 0;
+  height: auto;
+}
+
+.metadataContent {
+  display: flex;
+  flex-direction: row;
+  flex-grow: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--stack-gap-condensed);
+  padding-top: var(--base-size-12, var(--base-size-12));
+  padding-bottom: var(--base-size-12, var(--base-size-12));
+  overflow: hidden;
+}
+
+.stickyContainer {
+  align-items: center;
+  background-color: var(--bgColor-default);
+  border-bottom: var(--borderWidth-thin) solid;
+  border-color: var(--borderColor-default);
+  justify-content: center;
+  position: sticky;
+  width: 100%;
+  z-index: 14;
+  height: 56px;
+  /* stylelint-disable-next-line primer/spacing */
+  top: var(--base-sticky-header-height, 0);
+}
+
+.stickyContent {
+  align-items: center;
+  display: flex;
+  flex-direction: row;
+  gap: var(--stack-gap-condensed);
+  width: 100%;
+}
+
+.titleAndMetadata {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  gap: 2px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.smallMetadataRow {
+  display: none;
+  align-items: center;
+  color: var(--fgColor-muted);
+  flex-direction: row;
+  flex-wrap: nowrap;
+  font-size: var(--text-body-size-small);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  & > *:not(:last-child)::after {
+    content: "•";
+    margin-left: var(--base-size-4);
+    margin-right: var(--base-size-4);
+  }
+}
+
+.smallMetadataRow_viewport {
+  @media screen and (min-width: 768px) {
+    display: flex;
+  }
+}
+
+.smallMetadataRow_container {
+  /* stylelint-disable-next-line container-name-pattern */
+  @container issueViewerContainer (min-width: 768px) {
+    display: flex;
+  }
+}
+
+.metadataContainerSticky {
+  /* stylelint-disable-next-line primer/spacing */
+  margin-bottom: -56px;
+}
+
+.stickyContainerVisible {
+  display: flex;
+}
+
+.stickyContainerHidden {
+  display: none;
+}

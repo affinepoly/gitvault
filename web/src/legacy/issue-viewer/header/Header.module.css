@@ -1,0 +1,29 @@
+/* Legacy source: packages/issue-viewer/components/header/Header.module.css (copied unchanged). */
+.transferWarningFlash {
+  margin-bottom: var(--base-size-16);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.stickyObservableBox {
+  top: calc(var(--base-size-2) * -1);
+  height: var(--base-size-2);
+  visibility: hidden;
+}
+
+.HeaderContentWrapper {
+  margin-bottom: var(--base-size-24);
+}
+
+.HeaderContentWrapper_stickyHeader {
+  margin-bottom: var(--base-size-12);
+}
+
+.HeaderContentWrapper_inlineAvatars {
+  margin-bottom: var(--base-size-8);
+}
+
+.headerSpacer {
+  width: 100%;
+}

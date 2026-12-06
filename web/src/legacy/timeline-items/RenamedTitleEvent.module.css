@@ -1,0 +1,12 @@
+/* Legacy source: packages/timeline-items/components/RenamedTitleEvent.module.css (copied unchanged). */
+.defaultColor {
+  color: var(--fgColor-default);
+}
+
+.noUnderline {
+  text-decoration: none;
+}
+
+.strikeThrough {
+  text-decoration: line-through;
+}

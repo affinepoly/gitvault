@@ -1,0 +1,148 @@
+/* Legacy source: packages/issue-body/components/IssueBodyHeader.module.css (copied unchanged). */
+.dateLink {
+  color: var(--fgColor-muted);
+}
+
+.RelativeTime {
+  font-size: inherit;
+}
+
+.authorLabel {
+  margin-left: var(--base-size-8);
+}
+
+.IssueBodyHeaderContainer {
+  border-top-left-radius: var(--borderRadius-medium);
+  border-top-right-radius: var(--borderRadius-medium);
+  color: var(--fgColor-muted);
+  display: flex;
+  flex-direction: row;
+  flex: 1;
+  font-size: var(--text-body-size-medium);
+  padding-top: var(--base-size-4);
+  padding-bottom: var(--base-size-4);
+  padding-right: var(--base-size-4);
+  padding-left: var(--base-size-16);
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  overflow: hidden;
+}
+
+.IssueBodyHeaderContainer_inlineAvatars {
+  padding-left: var(--base-size-8);
+}
+
+.viewerDidAuthor {
+  background-color: var(--bgColor-accent-muted);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-accent-muted);
+}
+
+.viewerDidNotAuthor {
+  background-color: var(--bgColor-muted);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.activityHeaderWrapper {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-small-size, 28px);
+  justify-content: space-between;
+  align-items: flex-start;
+  padding-bottom: 0;
+}
+
+.avatarContainer {
+  place-self: center;
+  grid-area: avatar;
+  margin-right: var(--base-size-8);
+}
+
+.narrowViewportWrapper {
+  min-width: 0;
+  grid-column-start: title;
+  grid-column-end: badges;
+  flex-wrap: wrap;
+  align-items: baseline;
+  flex-shrink: 1;
+  flex-basis: auto;
+  column-gap: 0.45ch;
+  padding-top: var(--base-size-4);
+  padding-bottom: var(--base-size-4);
+}
+
+.titleSection {
+  grid-area: title;
+  margin-top: 0;
+  align-items: center;
+  display: flex;
+  flex-shrink: 1;
+  flex-basis: auto;
+  overflow: hidden;
+}
+
+.footerSection {
+  grid-area: footer;
+  line-height: var(--text-display-lineHeight);
+}
+
+.actionsWrapper {
+  white-space: nowrap;
+  grid-area: actions;
+  justify-content: flex-end;
+  flex-shrink: 2;
+  flex-grow: 1;
+  align-items: center;
+}
+
+.editsSection {
+  grid-area: edits;
+  display: flex;
+  justify-content: flex-end;
+  overflow: hidden;
+  flex-grow: 1;
+  align-items: flex-start;
+  margin-left: 0;
+
+  @media screen and (min-width: 544px) {
+    align-items: center;
+  }
+}
+
+.badgesSection {
+  grid-column-start: badges;
+  grid-column-end: actions;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.badgeGroup {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  column-gap: var(--base-size-8, 8px);
+  margin-left: var(--base-size-4);
+  margin-right: var(--base-size-4);
+}
+
+/* `:empty` is equivalent to `:not(:has(*))` here because the React component
+   only renders element children (or nothing). `:empty` avoids the per-mutation
+   `:has()` invalidation cost. */
+.badgeGroup:empty {
+  display: none;
+}
+
+.actionsSection {
+  grid-area: actions;
+  display: flex;
+  column-gap: var(--base-size-4, 4px);
+}
+
+.pullRequestAvatar {
+  display: flex;
+
+  @media screen and (min-width: 768px) {
+    display: none;
+  }
+}

@@ -1,0 +1,10 @@
+/* Legacy source: packages/issue-viewer/components/header/AssigneesMetadata.module.css (copied unchanged). */
+.avatarStack {
+  isolation: isolate;
+  padding: var(--base-size-4) var(--base-size-8);
+  margin-bottom: var(--base-size-12);
+}
+
+.avatar{
+  cursor: pointer;
+}

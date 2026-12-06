@@ -1,0 +1,4 @@
+/* Legacy source: packages/commenting/components/CommentHeaderBadge.module.css (copied unchanged). */
+.viewerDidAuthor {
+  border-color: var(--borderColor-accent-muted);
+}

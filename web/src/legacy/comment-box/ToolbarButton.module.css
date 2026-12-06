@@ -1,0 +1,6 @@
+/* Legacy source: packages/markdown-editor/ToolbarButton.module.css (copied unchanged). */
+@layer recipes {
+  .iconButton {
+    color: var(--fgColor-muted);
+  }
+}

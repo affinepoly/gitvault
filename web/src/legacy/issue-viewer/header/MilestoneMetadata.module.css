@@ -1,0 +1,15 @@
+/* Legacy source: packages/issue-viewer/components/header/MilestoneMetadata.module.css (copied unchanged). */
+.milestoneLink {
+  display: inline-block;
+  vertical-align: bottom;
+  padding: var(--base-size-6) var(--base-size-8);
+}
+
+.milestoneTitle {
+  color: var(--fgColor-default);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.truncatedText {
+  vertical-align: bottom;
+}

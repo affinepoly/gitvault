@@ -1,0 +1,40 @@
+/* Legacy source: packages/timeline-items/components/row/TimelineDivider.module.css (copied unchanged). */
+.Box {
+  padding-left: var(--base-size-24);
+  padding-right: var(--base-size-8);
+  height: 16px;
+  display: flex;
+  align-items: center;
+  flex-grow: 1;
+  justify-content: space-between;
+}
+
+.Box_inlineAvatars {
+  padding-left: var(--base-size-16);
+}
+
+.loading {
+  justify-content: center;
+}
+
+.Box_1 {
+  height: 100%;
+  margin-left: var(--base-size-4);
+  width: 2px;
+  /* stylelint-disable-next-line primer/colors */
+  background-color: var(--borderColor-muted);
+}
+
+.Box_2 {
+  background-color: var(--bgColor-neutral-muted);
+  transition: .1s;
+  margin-left: var(--base-size-8);
+  border-radius: var(--borderRadius-full);
+  height: 8px;
+  width: 98%;
+  opacity: 0;
+}
+
+.hovered {
+  opacity: 1;
+}
