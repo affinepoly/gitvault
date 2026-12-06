@@ -7,7 +7,8 @@
 //! (packages/branch_protections/app/models/protected_branch.rb:1676-1677).
 
 use gitvault_core::auth::{
-    AccountAction, AccountFacts, Action, CredentialGrant, CredentialKind, Decision, Grant, Principal, RepoFacts,
+    AccountFacts, AccountLevel, AccountScope, Action, CredentialGrant, CredentialKind, Decision, Grant, Principal,
+    RepoFacts,
 };
 use gitvault_core::RepoId;
 
@@ -124,12 +125,18 @@ impl CredentialGrant for InstallationGrant {
         repo.public || reaches(&self.0, repo.id, owner)
     }
 
-    /// `org.can_create_repository?(bot)` for an installation: the
-    /// installation targets the account and holds `administration: write`
-    /// (roles.rb:927-955).
-    fn permits_on_account(&self, _action: AccountAction, account: &AccountFacts) -> bool {
-        self.discloses_account(account)
-            && self.0.permissions.get("administration").is_some_and(|l| *l >= Level::Write)
+    /// The installation targets the account and holds the scope's
+    /// permission there (`org.resources.<permission>.readable_by?(bot)`);
+    /// `org.can_create_repository?(bot)` is `administration: write`
+    /// (roles.rb:927-955). Classic scopes never apply to an installation.
+    fn permits_account(&self, scope: &AccountScope, account: &AccountFacts) -> bool {
+        let Some((permission, level)) = scope.permission else { return false };
+        let level = match level {
+            AccountLevel::Read => Level::Read,
+            AccountLevel::Write => Level::Write,
+            AccountLevel::Admin => Level::Admin,
+        };
+        self.discloses_account(account) && self.0.permissions.get(permission).is_some_and(|l| *l >= level)
     }
 
     fn discloses_account(&self, account: &AccountFacts) -> bool {
@@ -231,5 +238,31 @@ mod tests {
         assert_eq!(a.decide(&p, Action::WriteRef, r1), Decision::Allow);
         assert_eq!(a.decide(&p, Action::WriteWorkflowRef, r1), Decision::Deny);
         assert_eq!(a.decide(&p, Action::WriteRef, RepoId::new(2).unwrap()), Decision::Deny);
+    }
+
+    #[test]
+    fn installations_pass_account_scopes_by_permission_on_their_target() {
+        use gitvault_core::auth::account as acct;
+        let g = InstallationGrant(grant(
+            &[("members", Level::Write), ("organization_administration", Level::Read)],
+            RepositorySelection::All,
+        ));
+        let o = AccountFacts { id: 10, is_org: true };
+        assert!(g.permits_account(&acct::READ_ORG_MEMBERS, &o));
+        assert!(g.permits_account(&acct::MANAGE_ORG_USERS, &o));
+        assert!(g.permits_account(&acct::VIEW_ORG_SETTINGS, &o));
+        assert!(!g.permits_account(&acct::UPDATE_ORG, &o));
+        // Another account, and verbs without a granular permission.
+        assert!(!g.permits_account(&acct::READ_ORG_MEMBERS, &AccountFacts { id: 11, is_org: true }));
+        assert!(!g.permits_account(&acct::WRITE_MIGRATION, &o));
+        // The principal refuses verbs not enabled for installations.
+        let p = installation_principal(g.0.clone(), 500);
+        assert_eq!(p.account_credential(&acct::READ_ORG_MEMBERS, &o), Ok(()));
+        assert_eq!(
+            p.account_credential(&acct::LIST_USER_EMAILS, &o),
+            Err(Some("Resource not accessible by integration"))
+        );
+        assert_eq!(p.account_credential(&acct::UPDATE_ORG, &o), Err(Some("Resource not accessible by integration")));
+        assert_eq!(p.account_credential(&acct::UPDATE_ORG, &AccountFacts { id: 11, is_org: true }), Err(None));
     }
 }

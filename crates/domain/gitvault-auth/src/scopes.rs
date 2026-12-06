@@ -193,6 +193,25 @@ pub fn filter_public<S: AsRef<str>>(scopes: &[S]) -> Vec<String> {
     out
 }
 
+/// Grantable scopes that a user cannot normally tick on the token form:
+/// the lifecycle scope and the staff tools under `site_admin` (which is not
+/// grantable on gitvault.com).
+const NOT_ON_THE_TOKEN_FORM: &[&str] = &[OFFLINE_ACCESS, "devtools", "biztools"];
+
+/// The scopes of a classic personal access token with every scope granted
+/// (every box ticked on the token form): the grantable scopes, normalized
+/// (`normalize_scopes` keeps only the top of each family, so `repo` stands
+/// for `public_repo`, `user` for `read:user`, ...), without the lifecycle
+/// and staff-only scopes.
+pub fn all_classic_pat_scopes() -> Vec<String> {
+    let all: Vec<&str> = SCOPES
+        .iter()
+        .filter(|d| d.visibility == Visibility::Grantable && !NOT_ON_THE_TOKEN_FORM.contains(&d.name))
+        .map(|d| d.name)
+        .collect();
+    normalize(&all.join(","), NormalizeTo::Grantable)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,5 +256,21 @@ mod tests {
     fn access_level_and_public_filter() {
         assert_eq!(access_level_from(&v(&["repo", "offline_access", "nope", "gist"])), v(&["repo", "gist"]));
         assert_eq!(filter_public(&["repo", "public_repo", "user:assets", "repo"]), v(&["public_repo", "repo"]));
+    }
+
+    #[test]
+    fn a_full_classic_pat_has_every_family() {
+        let all = all_classic_pat_scopes();
+        for top in ["repo", "user", "admin:org", "gist", "notifications", "workflow", "delete_repo", "write:packages"] {
+            assert!(all.iter().any(|s| s == top), "{top}");
+        }
+        // Children are covered by their parents.
+        for child in ["public_repo", "read:user", "read:org", "read:packages"] {
+            assert!(!all.iter().any(|s| s == child), "{child}");
+            assert!(satisfies(&all, child), "{child}");
+        }
+        for not in [OFFLINE_ACCESS, "devtools", "site_admin"] {
+            assert!(!all.iter().any(|s| s == not), "{not}");
+        }
     }
 }

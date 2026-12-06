@@ -16,7 +16,7 @@
 //! - Fine-grained refs permissions: `contents: read` / `contents: write`
 //!   (`config/access_control/programmatic_access.yaml:11538-11690`).
 
-use gitvault_core::auth::{AccountAction, AccountFacts, Action, CredentialGrant, CredentialKind, RepoFacts};
+use gitvault_core::auth::{AccountFacts, AccountLevel, AccountScope, Action, CredentialGrant, CredentialKind, RepoFacts};
 
 use crate::format::TokenKind;
 use crate::scopes;
@@ -141,19 +141,28 @@ impl CredentialGrant for TokenGrant {
         }
     }
 
-    fn permits_on_account(&self, action: AccountAction, account: &AccountFacts) -> bool {
+    /// Classic tokens: one of the scope's `scopes` and all of its `also`
+    /// (with the scope hierarchy); user-to-server tokens carry no scopes in
+    /// legacy and their app permissions are not readable here, so they
+    /// fail closed. Fine-grained tokens: the permission on their grant for
+    /// the account (`resources.<permission>.readable_by?/writable_by?`).
+    fn permits_account(&self, scope: &AccountScope, account: &AccountFacts) -> bool {
         match self {
-            // `role :repo_creator, scope: "public_repo"`, `:private_repo_creator, scope: "repo"`
-            // and their org counterparts (roles.rb:110-128, 927-955).
-            TokenGrant::Classic { scopes, .. } => match action {
-                AccountAction::CreatePublicRepo => has(scopes, "public_repo"),
-                AccountAction::CreatePrivateRepo => has(scopes, "repo"),
-            },
-            // `actor.permissions["administration"] == :write` on the grant
-            // for the owner (roles.rb:110-128).
-            TokenGrant::FineGrained(access) => access
-                .grant_for(account_target(account))
-                .is_some_and(|g| g.allows("administration", PermissionLevel::Write)),
+            TokenGrant::Classic { kind: CredentialKind::App, .. } => false,
+            TokenGrant::Classic { kind, scopes } => {
+                (scope.oauth_apps || *kind != CredentialKind::OauthApp)
+                    && scopes::satisfies_any(scopes, scope.scopes)
+                    && scope.also.iter().all(|s| has(scopes, s))
+            }
+            TokenGrant::FineGrained(access) => {
+                let Some((permission, level)) = scope.permission else { return false };
+                let level = match level {
+                    AccountLevel::Read => PermissionLevel::Read,
+                    AccountLevel::Write => PermissionLevel::Write,
+                    AccountLevel::Admin => PermissionLevel::Admin,
+                };
+                access.grant_for(account_target(account)).is_some_and(|g| g.allows(permission, level))
+            }
         }
     }
 
@@ -324,6 +333,191 @@ mod tests {
             assert!(g(perm, PermissionLevel::Read).permits(a, &repo(false)), "{a:?}");
             assert!(g(perm, PermissionLevel::Write).permits(a, &repo(false)), "{a:?}");
             assert!(!g(perm, PermissionLevel::Read).permits(Action::ReadRefs, &repo(false)), "{a:?}");
+        }
+    }
+
+    // ------------------------------------------------- account scopes
+
+    use gitvault_core::auth::account::{self as acct, AccountScope};
+
+    fn user(id: u64) -> AccountFacts {
+        AccountFacts { id, is_org: false }
+    }
+    fn org(id: u64) -> AccountFacts {
+        AccountFacts { id, is_org: true }
+    }
+    fn allows(g: &TokenGrant, s: AccountScope, on: AccountFacts) -> bool {
+        g.permits_account(&s, &on)
+    }
+
+    /// `user` implies `read:user`, `user:email` and `user:follow`
+    /// (access_control.rb scope parents); the narrow scopes do not imply
+    /// `user`.
+    #[test]
+    fn user_scope_family() {
+        let me = user(7);
+        let full = classic(&["user"]);
+        for s in [
+            acct::READ_USER_PRIVATE,
+            acct::LIST_USER_EMAILS,
+            acct::WRITE_USER_EMAILS,
+            acct::FOLLOW,
+            acct::READ_BLOCKS,
+            acct::BLOCK,
+            acct::READ_USER_PLAN,
+            acct::READ_USER_INTERACTION_LIMITS,
+            acct::WRITE_USER_INTERACTION_LIMITS,
+        ] {
+            assert!(allows(&full, s, me), "{}", s.verb);
+        }
+        let read = classic(&["read:user"]);
+        assert!(allows(&read, acct::READ_USER_PRIVATE, me));
+        assert!(allows(&read, acct::READ_USER_INTERACTION_LIMITS, me));
+        assert!(!allows(&read, acct::LIST_USER_EMAILS, me));
+        assert!(!allows(&read, acct::WRITE_USER_EMAILS, me));
+        assert!(!allows(&read, acct::READ_BLOCKS, me));
+        let email = classic(&["user:email"]);
+        assert!(allows(&email, acct::LIST_USER_EMAILS, me));
+        assert!(!allows(&email, acct::WRITE_USER_EMAILS, me));
+        assert!(!allows(&email, acct::READ_USER_PRIVATE, me));
+        let follow = classic(&["user:follow"]);
+        assert!(allows(&follow, acct::FOLLOW, me));
+        assert!(!allows(&follow, acct::READ_USER_PRIVATE, me));
+        // Repository scopes say nothing about the user.
+        let repo = classic(&["repo"]);
+        assert!(!allows(&repo, acct::READ_USER_PRIVATE, me));
+        assert!(!allows(&repo, acct::BLOCK, me));
+        // No scope at all: only scope-less roles.
+        let none = classic(&[]);
+        assert!(allows(&none, acct::READ_USER_FOLLOWERS, me));
+        assert!(!allows(&none, acct::LIST_USER_EMAILS, me));
+    }
+
+    /// `admin:org` implies `write:org` implies `read:org`; several org roles
+    /// also accept `repo` or `user` (`scope: %w(read:org repo user)`).
+    #[test]
+    fn org_scope_family() {
+        let o = org(9);
+        let admin = classic(&["admin:org"]);
+        let write = classic(&["write:org"]);
+        let read = classic(&["read:org"]);
+        let repo = classic(&["repo"]);
+        let user_scope = classic(&["user"]);
+        for g in [&admin, &write, &read, &repo, &user_scope] {
+            assert!(allows(g, acct::READ_ORG_MEMBERS, o));
+            assert!(allows(g, acct::GET_TEAM, o));
+            assert!(allows(g, acct::GET_CURRENT_USER_ORG_MEMBERSHIP, o));
+        }
+        for g in [&admin, &write, &repo, &user_scope] {
+            assert!(allows(g, acct::UPDATE_CURRENT_USER_ORG_MEMBERSHIP, o));
+        }
+        assert!(!allows(&read, acct::UPDATE_CURRENT_USER_ORG_MEMBERSHIP, o));
+        for s in [acct::MANAGE_ORG_USERS, acct::CREATE_TEAM, acct::ADMIN_TEAM, acct::UPDATE_ORG, acct::MANAGE_ORG_BLOCKS] {
+            assert!(allows(&admin, s, o), "{}", s.verb);
+            assert!(allows(&repo, s, o), "{}", s.verb);
+            assert!(!allows(&write, s, o), "{}", s.verb);
+            assert!(!allows(&read, s, o), "{}", s.verb);
+            assert!(!allows(&user_scope, s, o), "{}", s.verb);
+        }
+        // `admin:org` only (no `repo`).
+        for s in [acct::SET_ORG_INTERACTION_LIMITS, acct::WRITE_MIGRATION] {
+            assert!(allows(&admin, s, o), "{}", s.verb);
+            assert!(!allows(&repo, s, o), "{}", s.verb);
+        }
+        assert!(allows(&read, acct::GET_ORG_PLAN, o));
+        assert!(!allows(&repo, acct::GET_ORG_PLAN, o));
+        assert!(allows(&read, acct::READ_ORG_AUDIT_LOG, o));
+        assert!(allows(&classic(&["read:audit_log"]), acct::READ_ORG_AUDIT_LOG, o));
+        assert!(allows(&classic(&["audit_log"]), acct::READ_ORG_AUDIT_LOG, o));
+        assert!(!allows(&repo, acct::READ_ORG_AUDIT_LOG, o));
+        assert!(allows(&classic(&["admin:org_hook"]), acct::WRITE_ORG_HOOKS, o));
+        assert!(!allows(&admin, acct::WRITE_ORG_HOOKS, o));
+    }
+
+    #[test]
+    fn gist_package_notification_and_export_scopes() {
+        let me = user(7);
+        assert!(allows(&classic(&["gist"]), acct::WRITE_GISTS, me));
+        assert!(!allows(&classic(&["repo", "user"]), acct::WRITE_GISTS, me));
+        // `write:packages` implies `read:packages`; deleting also needs
+        // `delete:packages`, which implies nothing.
+        let w = classic(&["write:packages"]);
+        assert!(allows(&w, acct::READ_PACKAGES, me));
+        assert!(allows(&w, acct::WRITE_PACKAGES, me));
+        assert!(!allows(&w, acct::DELETE_PACKAGES, me));
+        assert!(!allows(&classic(&["delete:packages"]), acct::DELETE_PACKAGES, me));
+        assert!(allows(&classic(&["read:packages", "delete:packages"]), acct::DELETE_PACKAGES, me));
+        assert!(allows(&classic(&["notifications"]), acct::NOTIFICATIONS, me));
+        assert!(allows(&classic(&["repo"]), acct::NOTIFICATIONS, me));
+        // `user_exporter` needs both `repo` and `user`.
+        assert!(allows(&classic(&["repo", "user"]), acct::USER_MIGRATION_EXPORT, me));
+        assert!(!allows(&classic(&["repo"]), acct::USER_MIGRATION_EXPORT, me));
+        assert!(!allows(&classic(&["user"]), acct::USER_MIGRATION_EXPORT, me));
+        // `octoshift_exporter`: `admin:org` and `repo`, never an OAuth app.
+        let both = classic(&["admin:org", "repo"]);
+        assert!(allows(&both, acct::ORG_MIGRATION_EXPORT, org(9)));
+        assert!(!allows(&classic(&["admin:org"]), acct::ORG_MIGRATION_EXPORT, org(9)));
+        let oauth = TokenGrant::Classic {
+            kind: CredentialKind::OauthApp,
+            scopes: vec!["admin:org".into(), "repo".into()],
+        };
+        assert!(!allows(&oauth, acct::ORG_MIGRATION_EXPORT, org(9)));
+        assert!(allows(&oauth, acct::MANAGE_ORG_USERS, org(9)));
+    }
+
+    /// Fine-grained tokens: the permission on the grant for the account,
+    /// at the level; verbs without a permission are refused.
+    #[test]
+    fn fine_grained_account_permissions() {
+        let g = |target, perms: &[(&str, PermissionLevel)]| {
+            TokenGrant::FineGrained(FineGrantedAccess {
+                grants: vec![Grant {
+                    target,
+                    repository_selection: RepositorySelection::None,
+                    repository_ids: vec![],
+                    permissions: perms.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
+                }],
+            })
+        };
+        let mine = g(Target::User(7), &[("emails", PermissionLevel::Read), ("blocking", PermissionLevel::Write)]);
+        assert!(allows(&mine, acct::LIST_USER_EMAILS, user(7)));
+        assert!(!allows(&mine, acct::WRITE_USER_EMAILS, user(7)));
+        assert!(allows(&mine, acct::READ_BLOCKS, user(7)));
+        assert!(allows(&mine, acct::BLOCK, user(7)));
+        // Another account's resources are not reachable.
+        assert!(!allows(&mine, acct::LIST_USER_EMAILS, user(8)));
+        // Not enabled for granular actors.
+        assert!(!allows(&mine, acct::READ_USER_PRIVATE, user(7)));
+        assert!(!allows(&mine, acct::USER_MIGRATION_EXPORT, user(7)));
+        let members = g(Target::Organization(9), &[("members", PermissionLevel::Read)]);
+        assert!(allows(&members, acct::READ_ORG_MEMBERS, org(9)));
+        assert!(!allows(&members, acct::MANAGE_ORG_USERS, org(9)));
+        assert!(!allows(&members, acct::READ_ORG_MEMBERS, org(10)));
+        assert!(!allows(&members, acct::VIEW_ORG_SETTINGS, org(9)));
+        let admin = g(Target::Organization(9), &[("organization_administration", PermissionLevel::Write)]);
+        assert!(allows(&admin, acct::VIEW_ORG_SETTINGS, org(9)));
+        assert!(allows(&admin, acct::UPDATE_ORG, org(9)));
+        assert!(!allows(&admin, acct::WRITE_MIGRATION, org(9)));
+        assert!(mine.discloses_account(&user(7)) && !mine.discloses_account(&user(8)));
+    }
+
+    /// User-to-server tokens fail closed on account scopes.
+    #[test]
+    fn user_to_server_tokens_fail_closed_on_accounts() {
+        let u2s = TokenGrant::Classic { kind: CredentialKind::App, scopes: vec!["user".into(), "admin:org".into()] };
+        for s in acct::ALL {
+            assert!(!allows(&u2s, *s, user(7)), "{}", s.verb);
+            assert!(!allows(&u2s, *s, org(9)), "{}", s.verb);
+        }
+    }
+
+    /// Every verb's classic scopes are known scopes.
+    #[test]
+    fn account_scope_table_uses_known_scopes() {
+        for s in acct::ALL {
+            for name in s.scopes.iter().chain(s.also) {
+                assert!(scopes::find(name).is_some(), "{}: {name}", s.verb);
+            }
         }
     }
 }
