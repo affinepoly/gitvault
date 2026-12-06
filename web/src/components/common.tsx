@@ -1,7 +1,6 @@
 import { useEffect, useState, type DependencyList, type ReactNode } from 'react';
 import { Flash, Spinner } from '@primer/react';
-import { ApiError, type Commit } from '../api';
-import { Icon } from './Icon';
+import { ApiError } from '../api';
 
 /** Error box showing the legacy `{message, documentation_url}` body as text. */
 export function ErrorBox({ error }: { error: unknown }) {
@@ -53,21 +52,6 @@ export function Async<T>({ state, label = 'Loading…', children }: { state: Asy
   return <>{children(state.data)}</>;
 }
 
-export const Sha = ({ sha, len = 7 }: { sha: string; len?: number }) => <span className="sha">{sha.slice(0, len)}</span>;
 export const firstLine = (msg: string) => msg.split('\n')[0] ?? '';
 export const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
-/** Commit row in the legacy LatestCommit / commit list layout. */
-export function CommitRow({ commit: c, className = 'Box-row' }: { commit: Commit; className?: string }) {
-  const msg = firstLine(c.commit.message);
-  return (
-    <li className={className}>
-      <Icon name="git-commit" />
-      <span className="author">{c.commit.author.name}</span>
-      <span className="grow truncate" title={msg}>{msg}</span>
-      <Sha sha={c.sha} />
-      <span className="muted hide-on-mobile">{day(c.commit.author.date)}</span>
-    </li>
-  );
-}

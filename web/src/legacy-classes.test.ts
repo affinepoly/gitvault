@@ -38,7 +38,7 @@ function files(dir: string): string[] {
 export function literalClasses(code: string): string[] {
   const out: string[] = [];
   const exprs: string[] = [];
-  const attr = /className=("[^"]*"|'[^']*'|\{)/g;
+  const attr = /className\s*=\s*("[^"]*"|'[^']*'|\{)/g;
   let m: RegExpExecArray | null;
   while ((m = attr.exec(code))) {
     const v = m[1] ?? '';
@@ -76,6 +76,6 @@ test('no className uses a global class removed from @primer/css', () => {
 });
 
 test('the scanner finds literal classes in the usual forms', () => {
-  const code = 'a className="Box p-2" b className={`Link--muted ${x}`} c className={clsx("Label", y && \'f6\')} clsx(\'flash\')';
-  assert.deepEqual(literalClasses(code), ['Box', 'p-2', 'Link--muted', 'Label', 'f6', 'Label', 'f6', 'flash']);
+  const code = 'a className="Box p-2" b className={`Link--muted ${x}`} c className={clsx("Label", y && \'f6\')} clsx(\'flash\') d({className = \'Box-row\'})';
+  assert.deepEqual(literalClasses(code), ['Box', 'p-2', 'Link--muted', 'Label', 'f6', 'Box-row', 'Label', 'f6', 'flash']);
 });
