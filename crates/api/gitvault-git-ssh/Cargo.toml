@@ -1,0 +1,19 @@
+[package]
+name = "gitvault-git-ssh"
+description = "Git over SSH: an SSH server (russh) that serves git-upload-pack, git-receive-pack and git-lfs-authenticate for registered user keys and deploy keys, with the same access checks and write path as git smart HTTP."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-git-http = { path = "../gitvault-git-http" }
+gitvault-git-transport = { path = "../../adapters/gitvault-git-transport" }
+russh = { version = "0.66", default-features = false, features = ["ring", "cipher-aes-ctr", "cipher-aes-gcm", "kex-ecdh", "key-ecdsa", "key-rsa"] }
+ring = "0.17"
+tokio = { version = "1", features = ["rt", "sync", "macros", "io-util", "time", "net", "fs"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "process"] }
+tempfile = "3"
