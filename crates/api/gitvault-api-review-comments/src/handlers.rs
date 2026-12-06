@@ -240,6 +240,98 @@ fn with_link(mut res: Response, link: Option<HeaderValue>) -> Response {
     res
 }
 
+/// pulls/list-comments-for-review (pull_request_reviews.rb:303-325): the
+/// review's comments, pending ones included (a pending review is its
+/// author's only), as `pull_request_review_comment_without_positioning_hash`
+/// (no `line`/`side` fields; `position` defaults to 1).
+pub async fn list_for_review<B: ReviewCommentsBackend>(
+    State(b): State<Arc<B>>,
+    authed: Authed,
+    headers: HeaderMap,
+    Path((id, number, review_id)): Path<(String, String, String)>,
+    Query(q): Query<HashMap<String, String>>,
+    RawQuery(raw): RawQuery,
+) -> Response {
+    const KEYS: [&str; 20] = [
+        "id",
+        "node_id",
+        "url",
+        "pull_request_review_id",
+        "diff_hunk",
+        "path",
+        "position",
+        "original_position",
+        "commit_id",
+        "user",
+        "body",
+        "created_at",
+        "updated_at",
+        "html_url",
+        "pull_request_url",
+        "author_association",
+        "_links",
+        "original_commit_id",
+        "reactions",
+        "in_reply_to_id",
+    ];
+    run(&*b, async {
+        let api = b.api();
+        let p = principal(&authed, api.authn(), &headers)?;
+        let repo = find_repo(api, &id).await?;
+        let pull = find_pull(&*b, &repo, &number).await?;
+        if !can_read(api, &p, &repo) {
+            return Err(denied(api, &p, &repo, |u| can_read(api, u, &repo)));
+        }
+        let review_id: u64 = int_id(&review_id).ok_or_else(Fail::not_found)?;
+        let reviews = b.pulls().reviews(pull.id).await.map_err(storage)?;
+        let review = reviews
+            .iter()
+            .find(|r| r.id.0 == review_id)
+            .ok_or_else(Fail::not_found)?;
+        if review.state == gitvault_pulls::reviews::ReviewState::Pending
+            && viewer(&p) != Some(review.user)
+        {
+            return Err(Fail::not_found());
+        }
+        let all = b.comments().pull_comments(pull.id).await.map_err(storage)?;
+        let mine: Vec<Comment> = all
+            .into_iter()
+            .filter(|c| c.review == review.id && !c.hidden_from(viewer(&p)))
+            .collect();
+        let sorted = filter_and_sort(mine, &q)?;
+        let url = format!(
+            "{}/repositories/{}/pulls/{}/reviews/{review_id}/comments",
+            api.config().api_base,
+            repo.id.get(),
+            pull.number.0
+        );
+        let (page, link) = paginate(&sorted, &q, url, raw.as_deref());
+        let rendered = render(&*b, &repo, &p, &page).await?;
+        let body: Vec<Value> = rendered
+            .into_iter()
+            .map(|j| {
+                let Ok(Value::Object(m)) = serde_json::to_value(j) else {
+                    return Value::Null;
+                };
+                let mut out = serde_json::Map::new();
+                for k in KEYS {
+                    if let Some(v) = m.get(k) {
+                        let v = match (k, v) {
+                            ("position" | "original_position", Value::Null) => Value::from(1),
+                            ("diff_hunk", Value::Null) => Value::from(""),
+                            _ => v.clone(),
+                        };
+                        out.insert(k.to_owned(), v);
+                    }
+                }
+                Value::Object(out)
+            })
+            .collect();
+        Ok(with_link(respond(StatusCode::OK, &body), link))
+    })
+    .await
+}
+
 /// P:13-27: `control_access :list_pull_requests` (everyone on a public
 /// repository, else a reader), submitted comments only.
 pub async fn list_for_repo<B: ReviewCommentsBackend>(
@@ -387,7 +479,7 @@ fn side(v: Option<&Value>) -> Side {
 /// `original_create_pull_request_review_comment` (P:344-413): a line or
 /// range when `line` is given or `subject_type` is `file`, else the
 /// deprecated diff position.
-fn request(data: &Value) -> Request {
+pub fn request(data: &Value) -> Request {
     let path = data.get("path").and_then(Value::as_str).map(str::to_owned);
     let subject_type = data.get("subject_type").and_then(Value::as_str).unwrap_or("line");
     let has_line = data.get("line").is_some();

@@ -230,6 +230,131 @@ where
     Ok(saved)
 }
 
+impl NewComment {
+    /// Adds this comment as a new thread of an existing review: the
+    /// `comments` of pulls/create-review (pull_request_reviews.rb:29,
+    /// `build_review_comments`).
+    ///
+    /// # Parameters:
+    /// - `store`: the review comment store.
+    /// - `diffs`: git reads for placing the thread.
+    /// - `pull`: the pull request.
+    /// - `review`: the review, already saved.
+    ///
+    /// # Note
+    /// The comment is pending while the review is (published by
+    /// [`Comment::submit_pending`]), submitted otherwise. Validations are the
+    /// comment's and the thread's; the review was validated when it was
+    /// built. Replies are not part of create-review.
+    ///
+    /// # Returns
+    /// Ok() and the saved thread and comment on success, Err() otherwise.
+    ///
+    /// # Errors
+    /// `Invalid` when the comment or its place is invalid, `CommitNotInPull`
+    /// for a commit outside the pull request, `NotFound` for a reply target,
+    /// and storage or git failures.
+    pub async fn add_to_review<C, D>(
+        self,
+        store: &C,
+        diffs: &D,
+        pull: &PullRequest,
+        review: &Review,
+    ) -> Result<(Thread, Comment), ReviewCommentError>
+    where
+        C: CommentStore,
+        D: DiffSource,
+    {
+        let n = self;
+        let Target::New(req) = &n.target else { return Err(ReviewCommentError::NotFound) };
+        let repo = pull.repo;
+        let end = n.commit_id.clone().unwrap_or_else(|| review.head_sha.clone());
+        if end != pull.head.sha && !diffs.commits(repo, &pull.base.sha, &pull.head.sha).await?.contains(&end) {
+            return Err(ReviewCommentError::CommitNotInPull);
+        }
+        let merge_base = diffs.merge_base(repo, &pull.base.sha, &end).await?.ok_or(ReviewCommentError::CommitNotInPull)?;
+        let diff = diffs.diff(repo, &merge_base, &end).await?;
+        let (placement, thread_errors) = match place(&diff, req) {
+            Ok(p) => (p, Vec::new()),
+            Err(e) => (Default::default(), e),
+        };
+        first_failing([comment_errors(&n, None), thread_errors, Vec::new()])?;
+        let line = placement.line;
+        let thread = Thread {
+            id: ReviewThreadId(0),
+            repo,
+            pull: pull.id,
+            pull_number: pull.number,
+            review: Some(review.id),
+            subject_type: placement.subject_type,
+            path: placement.path,
+            commit_id: end.clone(),
+            original_commit_id: end,
+            position: placement.position,
+            original_position: placement.position,
+            diff_hunk: placement.diff_hunk,
+            left_blob: placement.left_blob,
+            line,
+            original_line: line,
+            start_line: placement.start_line,
+            original_start_line: placement.start_line,
+            start_side: placement.start_side,
+            start_position_offset: placement.start_position_offset,
+            resolved: false,
+            outdated: false,
+        };
+        let state = if review.state == ReviewState::Pending { CommentState::Pending } else { CommentState::Submitted };
+        let comment = Comment {
+            id: ReviewCommentId(0),
+            repo,
+            pull: pull.id,
+            thread: ReviewThreadId(0),
+            review: review.id,
+            user: n.actor.user,
+            body: n.body,
+            state,
+            reply_to: None,
+            created_at: n.now,
+            updated_at: n.now,
+            user_hidden: false,
+        };
+        Ok(store.create(Some(thread), comment).await?)
+    }
+}
+
+impl Comment {
+    /// Publishes a review's pending comments when the review is submitted
+    /// (`PullRequestReview#submit` → `comments.each(&:submit)`).
+    ///
+    /// # Parameters:
+    /// - `store`: the review comment store.
+    /// - `pull`: the pull request.
+    /// - `review`: the submitted review.
+    /// - `now`: the new timestamps of the published comments.
+    ///
+    /// # Returns
+    /// Ok() and how many comments were published on success, Err() otherwise.
+    ///
+    /// # Errors
+    /// When the store fails.
+    pub async fn submit_pending<C: CommentStore>(
+        store: &C,
+        pull: &PullRequest,
+        review: &Review,
+        now: UnixTime,
+    ) -> Result<usize, ReviewCommentError> {
+        let mut n = 0;
+        for mut c in store.pull_comments(pull.id).await?.into_iter().filter(|c| c.review == review.id && c.is_pending()) {
+            c.state = CommentState::Submitted;
+            c.created_at = now;
+            c.updated_at = now;
+            store.update_comment(c).await?;
+            n += 1;
+        }
+        Ok(n)
+    }
+}
+
 /// `update_body` with the update validations (body presence and size).
 /// `updated_at` moves only when the body changes.
 pub async fn update_body<C: CommentStore>(

@@ -61,12 +61,25 @@ fn storage<E: std::fmt::Debug>(e: E) -> StorageError {
     StorageError::Other(format!("issue store: {e:?}"))
 }
 
+/// ActiveModel `full_message`: the humanized attribute and the message,
+/// or the message alone for `base`.
+fn full_message(attribute: &str, message: &str) -> String {
+    if attribute == "base" {
+        return message.to_owned();
+    }
+    let human = attribute.strip_suffix("_id").unwrap_or(attribute).replace('_', " ");
+    let mut cs = human.chars();
+    let human = cs.next().map(|c| c.to_uppercase().chain(cs).collect::<String>()).unwrap_or_default();
+    format!("{human} {message}")
+}
+
 /// The issue store as the pull requests' [`IssueBacking`]. The backing
 /// issue's creation records no event (the pull request's insert does);
 /// the close of a merge records `issue.event` closed.
 pub struct IssueBacked {
     pub issues: Arc<MemIssueStore>,
     pub outbox: Arc<Outbox>,
+    pub recorder: Recorder,
 }
 
 impl IssueBacking for IssueBacked {
@@ -394,6 +407,59 @@ impl PullsBackend for Full {
     }
     fn review_policy(&self, repo: RepoId, base_ref: &str) -> ReviewPolicyLookup {
         review_policy(self, repo, base_ref)
+    }
+
+    /// New threads on the review in the review comment store
+    /// (`gitvault_review_comments::service::NewComment::add_to_review`). Validated
+    /// one by one; on the first invalid comment the ones already added
+    /// are removed and its messages returned.
+    async fn add_review_comments<'a>(
+        &'a self,
+        viewer: &'a Principal,
+        pull: &'a PullRequest,
+        review: &'a Review,
+        comments: &'a [Value],
+    ) -> Result<usize, Vec<String>> {
+        use gitvault_review_comments::ports::CommentStore as _;
+        use gitvault_review_comments::service::{Actor, NewComment, Target};
+        use gitvault_review_comments::ReviewCommentError;
+        let store = &self.collab.review_comments;
+        let user = viewer.actor_id().ok_or_else(|| vec!["Must be signed in".to_owned()])?;
+        let can_push = gitvault_api::shared::request::allowed(self, viewer, gitvault_core::auth::Action::WriteRef, pull.repo);
+        let locked = now_or_never(self.collab.issues.issue_by_id(pull.issue_id))
+            .and_then(Result::ok)
+            .flatten()
+            .is_some_and(|i| i.locked);
+        let mut added = Vec::new();
+        for data in comments {
+            let body = data.get("body").and_then(Value::as_str).unwrap_or_default().to_owned();
+            let n = NewComment {
+                actor: Actor { user: UserId(user), can_push, blocked: false },
+                body,
+                commit_id: None,
+                target: Target::New(gitvault_api_review_comments::placement_request(data)),
+                conversation_locked: locked,
+                now: Full::now(self),
+            };
+            match n.add_to_review(store, self, pull, review).await {
+                Ok((_, c)) => added.push(c.id),
+                Err(e) => {
+                    for id in added {
+                        let _ = store.delete_comment(id).await;
+                    }
+                    return Err(match e {
+                        ReviewCommentError::Invalid(list) => list.into_iter().map(|i| full_message(i.attribute, &i.message)).collect(),
+                        ReviewCommentError::CommitNotInPull => vec!["commit_id is not part of the pull request".to_owned()],
+                        other => vec![format!("{other:?}")],
+                    });
+                }
+            }
+        }
+        Ok(added.len())
+    }
+
+    async fn submit_review_comments<'a>(&'a self, pull: &'a PullRequest, review: &'a Review) {
+        let _ = gitvault_review_comments::model::Comment::submit_pending(&self.collab.review_comments, pull, review, Full::now(self)).await;
     }
 
     /// Issue comments (spammy authors' hidden except from themselves,

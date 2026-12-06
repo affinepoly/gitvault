@@ -169,8 +169,11 @@ pub async fn get_one<B: PullsBackend>(
 }
 
 /// pulls/create-review (pull_request_reviews.rb:29). Without `event` the
-/// review stays pending. Inline `comments`/`threads` are not supported yet
-/// (review comments are not stored by the pulls domain) and are refused.
+/// review stays pending. Inline `comments` become threads of the review
+/// ([`PullsBackend::add_review_comments`]), pending until it is submitted;
+/// when the submission or a comment is invalid nothing is saved (legacy
+/// builds them in one transaction). `threads` (the GraphQL-shaped
+/// alternative) is refused.
 pub async fn create<B: PullsBackend>(
     State(b): State<Arc<B>>,
     Path((id, number)): Path<(String, String)>,
@@ -189,11 +192,11 @@ pub async fn create<B: PullsBackend>(
             Some(e) if e == "PENDING" => None,
             Some(e) => Some(parse_event(&e).ok_or_else(|| invalid_event(&e))?),
         };
-        for key in ["comments", "threads"] {
-            if data.get(key).and_then(|v| v.as_array()).is_some_and(|a| !a.is_empty()) {
-                return Ok(graphql_error(&cfg, vec![format!("{key} are not supported")]));
-            }
+        if data.get("threads").and_then(|v| v.as_array()).is_some_and(|a| !a.is_empty()) {
+            return Ok(graphql_error(&cfg, vec!["threads are not supported".to_owned()]));
         }
+        let comments: Vec<serde_json::Value> =
+            data.get("comments").and_then(|v| v.as_array()).cloned().unwrap_or_default();
         let head_sha = match opt_string(&data, "commit_id")? {
             Some(s) => Oid::new(&s).ok_or_else(|| {
                 ApiError::validation(format!("Invalid request.\n\n{s:?} is not a valid commit oid."))
@@ -224,9 +227,22 @@ pub async fn create<B: PullsBackend>(
             }
         }
         b.pulls().save_review(&review).await.map_err(storage)?;
+        if !comments.is_empty() {
+            match b.add_review_comments(&p, &pull, &review, &comments).await {
+                Ok(n) => {
+                    review.comment_count = n;
+                    b.pulls().save_review(&review).await.map_err(storage)?;
+                }
+                Err(errors) => {
+                    b.pulls().delete_review(review.id).await.map_err(storage)?;
+                    return Ok(graphql_error(&cfg, errors));
+                }
+            }
+        }
         if review.state != ReviewState::Pending {
             b.pulls().set_review_submitted_at(review.id, b.clock().now_unix()).await.map_err(storage)?;
             fulfil_requests(&*b, &pull, &review).await?;
+            b.submit_review_comments(&pull, &review).await;
         }
         review_response(&*b, &p, &repo, &pull, &review).await
     })
@@ -321,6 +337,7 @@ pub async fn submit<B: PullsBackend>(
         b.pulls().save_review(&r).await.map_err(storage)?;
         b.pulls().set_review_submitted_at(r.id, b.clock().now_unix()).await.map_err(storage)?;
         fulfil_requests(&*b, &pull, &r).await?;
+        b.submit_review_comments(&pull, &r).await;
         review_response(&*b, &p, &repo, &pull, &r).await
     })
     .await

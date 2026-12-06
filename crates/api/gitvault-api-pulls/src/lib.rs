@@ -212,6 +212,47 @@ pub trait PullsBackend: BranchesBackend {
         serial::default_association(self, repo, author)
     }
 
+    /// Adds the `comments` of pulls/create-review to a review as new
+    /// threads (`build_review_comments`).
+    ///
+    /// # Parameters:
+    /// - `viewer`: the review's author.
+    /// - `pull`: the pull request.
+    /// - `review`: the saved review; comments are pending while it is.
+    /// - `comments`: the request's comment objects.
+    ///
+    /// # Returns
+    /// Ok() and the number of comments added on success, Err() otherwise.
+    ///
+    /// # Errors
+    /// The messages of the 422 when a comment is invalid (none is kept).
+    /// The default refuses every comment as unsupported.
+    fn add_review_comments<'a>(
+        &'a self,
+        _viewer: &'a Principal,
+        _pull: &'a PullRequest,
+        _review: &'a gitvault_pulls::reviews::Review,
+        _comments: &'a [serde_json::Value],
+    ) -> impl Future<Output = std::result::Result<usize, Vec<String>>> + Send + 'a {
+        std::future::ready(Err(vec!["comments are not supported".to_owned()]))
+    }
+
+    /// Publishes a review's pending comments when it is submitted.
+    ///
+    /// # Parameters:
+    /// - `pull`: the pull request.
+    /// - `review`: the submitted review.
+    ///
+    /// # Note
+    /// The default has none to publish.
+    fn submit_review_comments<'a>(
+        &'a self,
+        _pull: &'a PullRequest,
+        _review: &'a gitvault_pulls::reviews::Review,
+    ) -> impl Future<Output = ()> + Send + 'a {
+        std::future::ready(())
+    }
+
     /// Legacy web committer for merge and squash commits.
     fn web_committer(&self) -> (String, String) {
         ("GitVault".into(), "noreply@gitvault.com".into())

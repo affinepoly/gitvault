@@ -18,7 +18,7 @@ mod handlers;
 pub mod memory;
 pub mod serial;
 
-pub use handlers::ThreadTimeline;
+pub use handlers::{request as placement_request, ThreadTimeline};
 
 use std::sync::Arc;
 
@@ -97,4 +97,6 @@ pub fn routes<B: ReviewCommentsBackend>() -> Router<Arc<B>> {
         .route("/repositories/{id}/pulls/{pull_number}/comments", get(list_for_pull::<B>).post(create::<B>))
         // pulls/create-reply-for-review-comment
         .route("/repositories/{id}/pulls/{pull_number}/comments/{in_reply_to_id}/replies", post(reply::<B>))
+        // pulls/list-comments-for-review (pull_request_reviews.rb:303)
+        .route("/repositories/{id}/pulls/{pull_number}/reviews/{review_id}/comments", get(list_for_review::<B>))
 }
