@@ -1,5 +1,6 @@
 //! [`app`]: every router over [`Full`], and the dispatchers for paths more
-//! than one crate serves.
+//! than one crate serves. The avatar routes ([`crate::avatars`]) are merged
+//! outside the API middleware.
 //!
 //! Each path has one owner in this router; where legacy defines several
 //! routes under one splat (Sinatra tries them in definition order, the
@@ -29,11 +30,13 @@ use axum::http::{HeaderMap, Method};
 use axum::response::Response;
 use axum::routing::get;
 use axum::Router;
+use tower::Layer;
 
 use gitvault_api::app::{app_with, core_routes, AppOptions, StateKeys};
 use gitvault_api::response::ApiError;
 use gitvault_api::shared::request::Authed;
 
+use crate::avatars;
 use crate::headers;
 use crate::mount;
 use crate::state::Full;
@@ -56,7 +59,14 @@ fn build(full: Arc<Full>, write_exempt: fn(&Method, &str) -> bool) -> Router {
     let keys = Arc::new(StateKeys(full.core.clone()));
     let opts = AppOptions { keys, skip_auth, extra_serves_get_commit: true, write_exempt, extra_serves_core: true };
     let tls = headers::Tls::for_api_base(&full.api_config().api_base);
-    app_with(full.core.clone(), routes(full), opts)
+    let avatars_host = Arc::new(avatars::configured_host(&full));
+    // Avatars sit outside the API middleware (see `avatars`). The host form
+    // rewrites the path, so it wraps the router (a `Router::layer` would
+    // run after routing).
+    let inner = app_with(full.core.clone(), routes(full.clone()), opts).merge(avatars::routes(full));
+    let by_host = axum::middleware::map_request_with_state(avatars_host, avatars::host_to_path).layer(inner);
+    Router::new()
+        .fallback_service(by_host)
         .layer(axum::middleware::map_response_with_state(tls, headers::add))
 }
 

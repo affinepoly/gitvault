@@ -9,6 +9,7 @@
 //! - [`state`]: [`Full`] and the `gitvault-api` backend impls.
 //! - [`mount`]: one module per endpoint crate (its stores, its backend impl
 //!   for [`Full`], its routes).
+//! - [`avatars`]: identicon avatars at the URLs `avatar_url` renders.
 //! - [`headers`]: baseline security headers (legacy `secure_headers`).
 //! - [`routes`]: [`app`], and the dispatchers for paths that several crates
 //!   share (`branches/*`, `commits/*`, collaborators).
@@ -16,6 +17,7 @@
 //! Not mounted (see `mount` docs): `gitvault-api-security` and
 //! `gitvault-git-http`.
 
+pub mod avatars;
 pub mod headers;
 pub mod hooks;
 pub mod mount;

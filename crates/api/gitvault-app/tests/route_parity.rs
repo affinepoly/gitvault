@@ -8,7 +8,8 @@
 //!   calls are read from the sources of every endpoint crate and of
 //!   `gitvault-app`. A call whose path or verbs cannot be read fails the
 //!   test. Only routes the assembled router really serves count: each one
-//!   is probed against `gitvault_app::routes` with a marker fallback (and a
+//!   is probed against `gitvault_app::routes` plus the avatar routes
+//!   (`gitvault_app::avatars::routes`) with a marker fallback (and a
 //!   marker for 405), so routers a crate defines but the app does not mount
 //!   are skipped.
 //!
@@ -50,6 +51,16 @@ const NOT_MOUNTED: &[&str] = &["gitvault-api-security"];
 
 /// Served routes legacy does not have: `(verb, axum path, reason)`.
 const EXTRAS: &[(&str, &str, &str)] = &[
+    (
+        "GET",
+        "/avatars/u/{id}",
+        "avatar host in path form: legacy serves avatars from alambic, outside the API; avatar_url renders {avatars_base}/u/{id}",
+    ),
+    (
+        "GET",
+        "/avatars/{login}",
+        "avatar host in path form: alambic's /avatars/{login} (app/api/enterprise/avatars.rb:51 proxies it)",
+    ),
     (
         "PUT",
         "/repositories/{id}/branches/{*rest}",
@@ -495,7 +506,11 @@ struct Probe {
 impl Probe {
     fn new() -> Self {
         let world = common::world();
-        let router = gitvault_app::routes::routes(world.full.clone()).fallback(unmatched).method_not_allowed_fallback(unmatched);
+        // `gitvault_app::app` serves the avatar routes beside the API router.
+        let router = gitvault_app::routes::routes(world.full.clone())
+            .merge(gitvault_app::avatars::routes(world.full.clone()))
+            .fallback(unmatched)
+            .method_not_allowed_fallback(unmatched);
         Probe { router, _world: world }
     }
 

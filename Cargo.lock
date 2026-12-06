@@ -1028,6 +1028,8 @@ name = "gitvault-app"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "crc32fast",
+ "flate2",
  "gitvault-activity",
  "gitvault-api",
  "gitvault-api-accounts",
