@@ -390,7 +390,16 @@ async fn list_commits_pages_and_filters() {
     let r = get(&w, "/repositories/42/commits?per_page=1&page=2", Some("reader"), None).await;
     assert_eq!(r.json()[0]["sha"], w.c0);
     let link = r.header("link").unwrap();
-    assert!(link.contains("page=1>; rel=\"first\"") && link.contains("rel=\"prev\""), "{link}");
+    // The last page is full, yet legacy links no next or last page
+    // (`set_pagination_headers`, app/api/app/pagination_dependency.rb).
+    assert_eq!(
+        link,
+        format!("<{API}/repositories/42/commits?per_page=1&page=1>; rel=\"first\", <{API}/repositories/42/commits?per_page=1&page=1>; rel=\"prev\"")
+    );
+    // One full page holding everything: no Link header at all.
+    let r = get(&w, "/repositories/42/commits?per_page=2", Some("reader"), None).await;
+    assert_eq!(r.json().as_array().unwrap().len(), 2);
+    assert!(r.header("link").is_none(), "{:?}", r.header("link"));
 
     let r = get(&w, "/repositories/42/commits?path=dir", Some("reader"), None).await;
     assert_eq!(r.json().as_array().unwrap().len(), 1);

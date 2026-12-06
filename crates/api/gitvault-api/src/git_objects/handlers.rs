@@ -382,11 +382,21 @@ pub async fn list_commits<B: ObjectsBackend>(
 
         let mut rels: Vec<(&str, usize)> = Vec::new();
         if !legacy_cursor {
+            // A full page may still be the last one: like
+            // `set_pagination_headers` (app/api/app/pagination_dependency.rb),
+            // next and last appear only before the last page.
             if commits.len() == per_page {
-                rels.push(("next", page + 1));
                 let total = b.objects().count(repo.id, &start_oid, &LogQuery { skip: 0, max_count: 0, ..q.clone() }).await;
-                if let Ok(total) = total {
-                    rels.push(("last", (total as usize).div_ceil(per_page)));
+                match total {
+                    Ok(total) => {
+                        let last = (total as usize).div_ceil(per_page).max(1);
+                        if page < last {
+                            rels.push(("next", page + 1));
+                            rels.push(("last", last));
+                        }
+                    }
+                    // Unknown total: the full page suggests more.
+                    Err(_) => rels.push(("next", page + 1)),
                 }
             }
             if page > 1 {
