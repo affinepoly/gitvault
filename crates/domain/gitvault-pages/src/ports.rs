@@ -43,13 +43,18 @@ pub struct CoreMappedPagesAuthorizer<A>(pub A);
 
 impl<A: Authorizer> PagesAuthorizer for CoreMappedPagesAuthorizer<A> {
     fn decide(&self, p: &Principal, ability: PagesAbility, repo: RepoId) -> Decision {
-        let action = match ability {
-            PagesAbility::Read => Action::ReadRefs,
-            PagesAbility::Write => Action::WriteRef,
-            PagesAbility::Admin => Action::AdminRepo,
-        };
-        self.0.decide(p, action, repo)
+        decide_with_core(&self.0, p, ability, repo)
     }
+}
+
+/// The mapping of [`CoreMappedPagesAuthorizer`] over a borrowed authorizer.
+pub fn decide_with_core<A: Authorizer + ?Sized>(a: &A, p: &Principal, ability: PagesAbility, repo: RepoId) -> Decision {
+    let action = match ability {
+        PagesAbility::Read => Action::ReadRefs,
+        PagesAbility::Write => Action::WriteRef,
+        PagesAbility::Admin => Action::AdminRepo,
+    };
+    a.decide(p, action, repo)
 }
 
 impl<A: PagesAuthorizer + ?Sized> PagesAuthorizer for &A {
