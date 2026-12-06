@@ -1,0 +1,152 @@
+/* Legacy blackbird-search page (pages/Search.module.css two-column layout,
+   FacetsPane.module.css for the "Filter by" pane, SearchSubHeader.module.css
+   for the header row). */
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-large (min-width: 63.25rem);
+
+.page {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--base-size-24);
+  padding: var(--base-size-16);
+  background-color: var(--bgColor-default);
+}
+
+@media (--viewportRange-regular) {
+  .page {
+    padding-inline: var(--base-size-24);
+  }
+}
+
+.facets {
+  display: none;
+  flex-shrink: 0;
+  width: 296px;
+  border-right: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+@media (--viewportRange-large) {
+  .facets {
+    display: block;
+  }
+}
+
+.filtersTitle {
+  margin: 0;
+  padding-inline: var(--base-size-16);
+  padding-block-start: var(--base-size-16);
+  padding-block-end: var(--base-size-8);
+  font-size: var(--text-body-size-large);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.facetsContainer {
+  display: flex;
+  flex-direction: column;
+  padding-block-start: var(--base-size-4);
+  padding-inline: var(--base-size-8);
+  font-size: var(--text-body-size-medium);
+}
+
+.divider {
+  margin-inline: var(--base-size-8);
+  margin-block: var(--base-size-8);
+}
+
+.groupTitle {
+  margin: 0;
+  padding: var(--base-size-6, 6px) var(--base-size-8);
+  color: var(--fgColor-muted);
+  font-size: var(--text-body-size-small);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.languageDot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: 50%;
+}
+
+.qualifiers {
+  margin: 0;
+  padding: 0 var(--base-size-8) var(--base-size-16);
+  list-style: none;
+  color: var(--fgColor-muted);
+  font-size: var(--text-body-size-small);
+}
+
+.qualifiers li {
+  padding-block: var(--base-size-4);
+}
+
+.qualifiers code {
+  padding: 0.2em 0.4em;
+  color: var(--fgColor-default);
+  background-color: var(--bgColor-neutral-muted);
+  border-radius: var(--borderRadius-medium);
+}
+
+.main {
+  display: flex;
+  flex: 2;
+  flex-direction: column;
+  min-width: 0;
+  padding-top: var(--base-size-16);
+}
+
+.searchForm {
+  margin-bottom: var(--base-size-16);
+}
+
+.subHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--stack-gap-condensed, var(--base-size-8));
+  margin-bottom: var(--base-size-8);
+}
+
+.count {
+  flex: 2;
+  margin: 0;
+  font-size: var(--text-title-size-small);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.ms {
+  color: var(--fgColor-muted);
+  font-weight: var(--base-text-weight-normal);
+}
+
+.controls {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--base-size-8);
+}
+
+.results {
+  min-width: 0;
+}
+
+.loading {
+  display: flex;
+  justify-content: center;
+  padding-block: var(--base-size-40);
+}
+
+.box {
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.pagination {
+  padding-block: var(--base-size-16);
+}
+
+@media (--viewportRange-regular) {
+  .pagination {
+    padding-block: var(--base-size-24);
+  }
+}
