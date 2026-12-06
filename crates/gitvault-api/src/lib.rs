@@ -6,8 +6,10 @@
 //! that rewrite is not part of this crate yet.
 
 pub mod auth;
+pub mod branches;
 pub mod encode;
 pub mod git_objects;
+pub mod releases;
 pub mod repos;
 mod extract_ref;
 pub mod platform;

@@ -71,6 +71,7 @@ const SCRUBBED_ENV: &[&str] = &[
     "GIT_CEILING_DIRECTORIES",
 ];
 
+pub mod compare;
 pub mod hooks;
 pub mod objects;
 
