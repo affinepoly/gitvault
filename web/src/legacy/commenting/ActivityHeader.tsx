@@ -1,7 +1,8 @@
 /*
  * Legacy source: packages/commenting/components/ActivityHeader.tsx.
  * Changed: no hovercards, sponsors/spammy/pinned badges, automated-reviewer identities or edit
- * history (the REST comment has no edit history); `issue_inline_avatars` is off.
+ * history (the REST comment has no edit history); `issue_inline_avatars` is off, but review
+ * thread comments pass `forceInlineAvatar` like legacy ReviewThreadComment does.
  * The markup and class names are unchanged.
  */
 import {DotFillIcon} from '@primer/octicons-react'
@@ -52,6 +53,7 @@ type ActivityHeaderProps = {
   headingAs?: 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
   id?: string
   noContainerStyles?: boolean
+  forceInlineAvatar?: boolean
 }
 
 const authorLabel = (isBot: boolean) => (isBot ? 'bot' : 'mannequin')
@@ -75,6 +77,7 @@ export function ActivityHeader({
   headingAs: HeadingElement = 'h3',
   id,
   noContainerStyles = false,
+  forceInlineAvatar = false,
 }: ActivityHeaderProps) {
   const showContainerStyles = !noContainerStyles && !isReply
   const commentHidden = !!comment.minimizedReason || comment.isHidden
@@ -115,16 +118,17 @@ export function ActivityHeader({
         showContainerStyles && styles.containerBase,
         showContainerStyles && viewerDidAuthor && styles.containerViewerDidAuthor,
         showContainerStyles && isMinimized && styles.containerMinimized,
+        showContainerStyles && forceInlineAvatar && styles.containerForceInlineAvatarPadding,
       )}
     >
-      <div className={clsx(styles.activityHeader, styles.ActivityHeaderGridLayout, !lastEditedByMessage && styles.gridLayoutPaddingBottom)}>
+      <div className={clsx(styles.activityHeader, styles.ActivityHeaderGridLayout, !lastEditedByMessage && !forceInlineAvatar && styles.gridLayoutPaddingBottom)}>
         <HeadingElement className="sr-only">
           {commentAuthorLogin} {isReply ? 'replied' : 'commented'}{' '}
           <RelativeTime date={createdAt}>
             on {createdAt.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'})}{' '}
           </RelativeTime>
         </HeadingElement>
-        <div className={clsx(avatarStyles.avatarInner, styles.AvatarContainer, styles.avatarHiddenOnMedium)}>
+        <div className={clsx(!forceInlineAvatar && avatarStyles.avatarInner, styles.AvatarContainer, !forceInlineAvatar && styles.avatarHiddenOnMedium)}>
           <Link href={profileHref} className={profileHref ? avatarStyles.avatarLink : avatarStyles.avatarWithoutLink} aria-label={`@${commentAuthorLogin}'s profile`}>
             <GitVaultAvatar
               src={avatarUrl}

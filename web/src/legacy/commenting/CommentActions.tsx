@@ -1,10 +1,11 @@
 /*
  * Legacy source: packages/commenting/components/CommentActions.tsx.
- * Kept: the kebab menu with Copy link, Copy Markdown, Quote reply and Edit.
- * Dropped (no REST endpoints in the Rust backend yet): hide/unhide, pin/unpin, delete, report,
+ * Kept: the kebab menu with Copy link, Copy Markdown, Quote reply, Edit and (review comments,
+ * `onDelete`) Delete.
+ * Dropped (no REST endpoints in the Rust backend yet): hide/unhide, pin/unpin, report,
  * block, "Reference in a new issue".
  */
-import {KebabHorizontalIcon, LinkIcon, MarkdownIcon, PencilIcon, QuoteIcon} from '@primer/octicons-react'
+import {KebabHorizontalIcon, LinkIcon, MarkdownIcon, PencilIcon, QuoteIcon, TrashIcon} from '@primer/octicons-react'
 import {ActionList, ActionMenu, IconButton} from '@primer/react'
 
 import styles from './CommentActions.module.css'
@@ -16,6 +17,7 @@ export type CommentActionsProps = {
   viewerCanUpdate: boolean
   onReplySelect?: (quotedText: string) => void
   onEdit?: () => void
+  onDelete?: () => void
   isDisabled?: boolean
   label?: string
 }
@@ -24,7 +26,7 @@ const copyToClipboard = (text: string) => {
   void navigator.clipboard?.writeText(text).catch(() => undefined)
 }
 
-export function CommentActions({url, body, viewerCanUpdate, onReplySelect, onEdit, isDisabled, label = 'Comment actions'}: CommentActionsProps) {
+export function CommentActions({url, body, viewerCanUpdate, onReplySelect, onEdit, onDelete, isDisabled, label = 'Comment actions'}: CommentActionsProps) {
   return (
     <ActionMenu>
       <ActionMenu.Anchor data-testid="comment-header-hamburger">
@@ -70,6 +72,14 @@ export function CommentActions({url, body, viewerCanUpdate, onReplySelect, onEdi
                 </ActionList.LeadingVisual>
                 Edit
               </ActionList.Item>
+              {onDelete && (
+                <ActionList.Item variant="danger" onSelect={onDelete}>
+                  <ActionList.LeadingVisual>
+                    <TrashIcon />
+                  </ActionList.LeadingVisual>
+                  Delete
+                </ActionList.Item>
+              )}
             </>
           )}
         </ActionList>

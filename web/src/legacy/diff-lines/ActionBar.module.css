@@ -1,0 +1,84 @@
+/* Legacy source: packages/diff-lines/components/grid-cells/ActionBar.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.action-bar-position {
+  position: absolute;
+  /* stylelint-disable-next-line primer/spacing */
+  top: var(--diff-action-bar-position);
+  right: 0;
+  z-index: 2;
+}
+
+.addCommentButton {
+  position: absolute;
+  /* stylelint-disable-next-line primer/spacing */
+  top: var(--diff-action-bar-position);
+  z-index: 2;
+  /* Negative -11px here so that the icon button aligns with blue line selection border. */
+  /* stylelint-disable-next-line primer/spacing */
+  left: -11px;
+}
+
+.addCommentButtonDraftCompact {
+  padding-left: var(--base-size-2);
+  padding-right: var(--base-size-2);
+}
+
+.addCommentButtonDraftRelaxed {
+  /* stylelint-disable-next-line primer/spacing */
+  padding-left: 1px;
+  /* stylelint-disable-next-line primer/spacing */
+  padding-right: 1px;
+}
+
+.addCommentButtonNew {
+  outline-color: var(--fgColor-onEmphasis);
+  justify-content: center;
+}
+
+/* this is always the sizing of the ActionBar buttons regardless of compact or relaxed line spacing
+   this is because on hover, the ActionBar should increase in size to make it easier to click */
+.actionBarArrowSizing {
+  height: 24px;
+  width: 24px;
+  /* stylelint-disable-next-line primer/spacing */
+  padding: 3px;
+}
+
+.actionBarHeight {
+  height: 24px;
+}
+
+.actionBarStartCommentWidth {
+  width: 24px;
+}
+
+/*
+  this is a style workaround for when the first condition in the button group evalutes to false
+  when this happens we end up with an empty div that causes the second button to be missing a border radius
+*/
+.action-bar-button-group {
+  /* `.action-bar-button-group--no-leading` is set by the component when the optional
+     leading button is not rendered (leaving an empty first ButtonGroup slot),
+     replacing `:has(div:first-child:empty)` to avoid WebKit `:has()` invalidation. */
+  &.action-bar-button-group--no-leading {
+    /* stylelint-disable-next-line selector-max-type */
+    > div:nth-child(2) {
+      /* stylelint-disable-next-line selector-max-type */
+      button, a {
+        border-top-left-radius: var(--borderRadius-medium);
+        border-bottom-left-radius: var(--borderRadius-medium);
+      }
+    }
+  }
+}
+
+[data-add-comment-button] + [popover] {
+  opacity: 0;
+  display: none;
+}

@@ -1,0 +1,30 @@
+/* Legacy source: packages/pull-requests/components/toolbar/ReviewMenuButton.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.ReviewMenuButton {
+  [data-component="trailing-icon"] {
+    margin-left: calc(var(--base-size-4) * -1);
+    margin-right: calc(var(--base-size-4) * -1);
+  }
+}
+
+.submitTextFull {
+  display: inline;
+
+  @container (max-width: 767px) {
+    display: none;
+  }
+}
+
+.submitTextShort {
+  display: none;
+
+  @container (max-width: 767px) {
+    display: inline;
+  }
+}

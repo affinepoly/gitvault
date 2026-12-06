@@ -1,0 +1,61 @@
+/* Legacy source: packages/diff-lines/components/conversations/AddCommentEditor.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.AddCommentEditor {
+  /* this fixes the flash errors being displayed to the left of the text box in the same row */
+  display: flex;
+  flex-direction: column;
+
+  /* This is here to prevent this component from being rendered with overflow off screen due to the MarkdownEditor
+  having styling issues with its use of a `<fieldset>` element and the parent `<tr>` and `<td>` elements. */
+  /* stylelint-disable-next-line selector-max-type */
+  fieldset {
+    min-width: 0;
+    width: 100%;
+  }
+}
+
+.ConversationCommentBox {
+  /* stylelint-disable-next-line selector-max-type */
+  footer {
+    justify-content: space-between;
+  }
+}
+
+/* Hide the MarkdownEditor's "Markdown supported" footer when the form is condensed or replying */
+.hideMarkdownFooter {
+  /* stylelint-disable-next-line selector-max-type */
+  footer > div:first-child {
+    display: none;
+  }
+}
+
+.showMarkdownFooter {
+  /* stylelint-disable-next-line selector-max-type */
+  footer > div:first-child {
+    display: flex;
+  }
+}
+
+/* When replying, align footer content to the end */
+.isReplying {
+  /* stylelint-disable-next-line selector-max-type */
+  footer {
+    justify-content: end;
+  }
+}
+
+/* Stack the markdown actions when the form is condensed */
+.condensed {
+  /* stylelint-disable-next-line selector-max-type */
+  footer > div:last-child {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+  }
+}

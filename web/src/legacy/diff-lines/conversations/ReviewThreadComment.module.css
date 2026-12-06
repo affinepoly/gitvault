@@ -1,0 +1,110 @@
+/* Legacy source: packages/diff-lines/components/conversations/ReviewThreadComment.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.ReviewThreadContainer {
+  &:target,
+  &:focus {
+    outline: 2px solid;
+    outline-color: var(--fgColor-accent);
+    outline-offset: -2px;
+    box-shadow: none;
+  }
+}
+
+.isReply {
+  background-color: var(--bgColor-inset);
+
+  /* stylelint-disable-next-line selector-max-type */
+  pre {
+    background-color: var(--bgColor-neutral-muted);
+  }
+}
+
+.anchorable {
+  /* 120px is the approximately size of the PR/commits sticky header + diff header */
+  scroll-margin-top: 120px;
+}
+
+.ReviewThreadWrapper {
+  padding-left: 0;
+  display: flex;
+}
+
+.ReviewThreadBox {
+  margin-left: var(--base-size-24);
+  height: 8px;
+  border-left: var(--borderWidth-thin) solid;
+  border-color: var(--borderColor-default);
+}
+
+.ReviewThreadInnerContainer {
+  &:where([data-is-nested-reply='true']) {
+    padding-top: 0;
+  }
+
+  &:where([data-is-nested-reply='false']) {
+    padding-top: var(--base-size-8);
+  }
+
+  padding-left: var(--base-size-12);
+  padding-right: var(--base-size-12);
+  padding-bottom: 0;
+}
+
+.ReplyWrapper {
+  margin-left: var(--base-size-24);
+  margin-right: var(--base-size-4);
+  padding-left: var(--base-size-16);
+  border-left: var(--borderWidth-thin) solid;
+  border-color: var(--borderColor-default);
+
+  &:where([data-is-last-child='true']) {
+    /* stylelint-disable-next-line primer/borders */
+    border-image: linear-gradient(to bottom, var(--borderColor-default, var(--color-border-default)), rgba(0, 0, 0, 0)) 1 100%
+  }
+}
+
+.SafeHTMLBox {
+  margin-top: var(--base-size-4);
+  font-size: var(--text-body-size-medium);
+}
+
+.SafeHTMLBoxWrapped {
+  [class~="js-suggested-changes-blob"] {
+    [class~="blob-code-inner"] {
+      white-space: pre-wrap;
+      overflow-wrap: break-word;
+    }
+
+    [class~="blob-num"] {
+      vertical-align: top;
+    }
+  }
+}
+
+.ReactionViewerContainer {
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--base-size-16);
+}
+
+.BodyHTMLContainer {
+  &:where([data-is-reply='true']) {
+    padding-bottom: var(--base-size-8);
+    padding-right: var(--base-size-8);
+    overflow-x: auto;
+    width: 100%;
+  }
+
+  &:where([data-is-reply='false']) {
+    padding-left: var(--base-size-12);
+    padding-right: var(--base-size-12);
+    padding-bottom: var(--base-size-8);
+    width: 100%;
+  }
+}

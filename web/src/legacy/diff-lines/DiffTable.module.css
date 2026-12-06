@@ -18,6 +18,16 @@
     height: var(--diff-line-minimum-height, 20px);
   }
 
+  /* Inline review threads sit inside the code cell but read as normal UI text (legacy Rails
+     stylesheets set the monospace font on the code text only). */
+  [data-inline-markers] {
+    font-family: var(--fontStack-sansSerif);
+    font-size: var(--text-body-size-medium);
+    line-height: var(--text-body-lineHeight-medium);
+    white-space: normal;
+    cursor: auto;
+  }
+
   :global(.new-diff-line-number) {
     padding: 0 var(--base-size-8) 0 var(--base-size-8);
     color: var(--fgColor-default);

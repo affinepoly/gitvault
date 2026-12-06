@@ -8,9 +8,10 @@
  * (Conversation, Commits, Checks, Files changed with counters).
  *
  * Changed: plain props instead of route query data; title editing inline (legacy
- * PullRequestEditTitleForm) with a Save/Cancel pair; the Code button, review menu, merge
- * status button, banners, stacks, change-base selector and processing indicator are not
- * ported. The description row's `gap-2` spacing lives in PullRequestHeaderDescription.module.css.
+ * PullRequestEditTitleForm) with a Save/Cancel pair; the review menu sits in the Files changed
+ * toolbar (review-menu/ReviewMenuButton.tsx, as in legacy PullRequestFilesToolbar); the Code
+ * button, merge status button, banners, stacks, change-base selector and processing indicator are
+ * not ported. The description row's `gap-2` spacing lives in PullRequestHeaderDescription.module.css.
  */
 import {
   ChecklistIcon,

@@ -1,0 +1,30 @@
+/* Legacy source: packages/commenting/components/CompactCommentButton.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.CompactCommentInputContainer {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: left;
+  font-weight: var(--base-text-weight-normal);
+  color: var(--fgColor-muted);
+  width: 100%;
+  background-color: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid;
+  border-color: var(--borderColor-default);
+  cursor: text;
+  border-radius: var(--borderRadius-medium);
+  height: var(--control-medium-size);
+  line-height: var(--text-body-lineHeight-medium);
+  padding-left: var(--base-size-8);
+  padding-right: var(--base-size-8);
+
+  &:active {
+    outline: var(--focus-outline) !important;
+  }
+}

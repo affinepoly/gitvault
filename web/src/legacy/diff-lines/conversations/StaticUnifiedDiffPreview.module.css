@@ -1,0 +1,31 @@
+/* Legacy source: packages/diff-lines/components/conversations/StaticUnifiedDiffPreview.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.StaticDiffPreview {
+  margin: var(--base-size-16);
+  border: 0;
+  /* stylelint-disable-next-line primer/borders */
+  border-bottom-width: 6px;
+  border-style: solid;
+  border-color: var(--borderColor-muted);
+  border-bottom-left-radius: var(--borderRadius-medium);
+  border-bottom-right-radius: var(--borderRadius-medium);
+}
+
+.HeaderContainer {
+  border-width: var(--borderWidth-thin);
+  border-style: solid;
+  border-top-left-radius: var(--borderRadius-medium);
+  border-top-right-radius: var(--borderRadius-medium);
+  border-color: var(--borderColor-muted);
+  color: var(--fgColor-muted);
+  padding-left: var(--base-size-8);
+  padding-right: var(--base-size-8);
+  padding-top: var(--base-size-4);
+  padding-bottom: var(--base-size-4);
+}

@@ -1,0 +1,42 @@
+/* Legacy source: packages/pull-requests/components/comments/CommentLayout.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.container {
+  border: var(--border-default);
+  border-radius: var(--borderRadius-medium);
+  overflow: hidden;
+  animation: fadein var(--base-duration-500) var(--base-easing-easeInOut);
+
+  &:focus-visible {
+    outline: var(--focus-outline);
+  }
+}
+
+.header {
+  padding: var(--base-size-6) var(--base-size-12);
+  background: var(--bgColor-muted);
+}
+
+.body {
+  border-top: var(--border-default);
+  padding: var(--base-size-12);
+
+  &.flushBody {
+    padding: 0;
+  }
+}
+
+@keyframes fadein {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
