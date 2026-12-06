@@ -64,7 +64,7 @@ export default function TypeGroup({
         // If we only show the "More" button when there are more than "defaultItemsVisible" items,
         // We will end up in a case where we have 7 items, but only show 6, and the "More" button
         // Which is annoying for users since the more button takes up just as much space as the 7th item
-        <ActionList.Item onClick={() => setUserExpanded(true)} onSelect={() => setUserExpanded(true)}>
+        <ActionList.Item onSelect={() => setUserExpanded(true)}>
           <ActionList.LeadingVisual>
             <ChevronDownIcon />
           </ActionList.LeadingVisual>

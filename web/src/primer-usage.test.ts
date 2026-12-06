@@ -49,3 +49,27 @@ test('ActionList.GroupHeading has a heading level outside menus', () => {
   }
   assert.deepEqual(bad, [], `GroupHeading without \`as\` in a plain list:\n${bad.join('\n')}`);
 });
+
+test('ActionList.Item never gets onClick next to onSelect (it replaces Primer\'s click handler)', () => {
+  const bad: string[] = [];
+  for (const file of files(src)) {
+    const text = fs.readFileSync(file, 'utf8');
+    for (const m of text.matchAll(/<ActionList\.Item\b/g)) {
+      // The opening tag: up to the first `>` that closes it at brace depth 0.
+      let depth = 0;
+      let end = m.index ?? 0;
+      for (let i = end; i < text.length; i++) {
+        const ch = text[i];
+        if (ch === '{') depth++;
+        else if (ch === '}') depth--;
+        else if (ch === '>' && depth === 0 && text[i - 1] !== '=') {
+          end = i;
+          break;
+        }
+      }
+      const tag = text.slice(m.index, end);
+      if (/\bonSelect=/.test(tag) && /\sonClick=/.test(tag)) bad.push(`${path.relative(src, file)}:${text.slice(0, m.index).split('\n').length}`);
+    }
+  }
+  assert.deepEqual(bad, [], `ActionList.Item with both onSelect and onClick:\n${bad.join('\n')}`);
+});

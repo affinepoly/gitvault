@@ -1,8 +1,9 @@
 /*
  * Imported from the legacy frontend: packages/ref-selector/RefItem.tsx
  * (+ RefItem.module.css, unchanged). Changes: `@gitvault-ui/use-navigate` -> react-router
- * `useNavigate` (client-side navigation; `isUIService` / `reloadDocument` dropped) and only
- * `onSelect` navigates, so a click does not navigate twice; `sx` -> `style`.
+ * `useNavigate` (client-side navigation; `isUIService` / `reloadDocument` dropped); `onClick` runs
+ * from Primer's `onSelect` (passing it to ActionList.Item overrode Primer's click handler, so a
+ * mouse click was ignored) and navigation happens once; `sx` -> `style`.
  */
 import { CheckIcon } from '@primer/octicons-react';
 import { ActionList, Label } from '@primer/react';
@@ -48,11 +49,13 @@ export const RefItem = React.memo(function RefItemInner({
       aria-setsize={shouldSetAsDiv ? undefined : ariaSetSize}
       aria-checked={isCurrent}
       style={{ minWidth: 0 }}
+      // Primer calls onSelect for a click and for Enter/Space. An `onClick` prop here would replace
+      // Primer's own click handler (a mouse click was then ignored), so `onClick` runs from onSelect.
       onSelect={() => {
         onSelect?.(gitRef);
+        onClick?.(gitRef);
         if (href) void navigate(href);
       }}
-      onClick={() => onClick?.(gitRef)}
     >
       <RefItemContent gitRef={gitRef} isDefault={isDefault} isCurrent={isCurrent} filterText={filterText} isPendingTag={isPendingTag} />
       {isPendingTag && <ActionList.TrailingVisual className="fg-muted mr-1">Created on publish</ActionList.TrailingVisual>}
