@@ -181,8 +181,14 @@ pub async fn create_for_user<B: ReposBackend>(
     respond(&cfg, async {
         let principal = authenticate(&*b, &auth, &headers)?;
         // control_access :create_repo, challenge: true
-        let Some(actor) = principal.actor_id() else {
-            return Err(RError::status(401));
+        // Only a user (session or user token) may create a repo for itself;
+        // an installation acting as its bot may not.
+        let actor = match &principal {
+            Principal::Actor { id, .. } => *id,
+            Principal::Installation { .. } => {
+                return Err(RError::new(403, "Resource not accessible by integration"))
+            }
+            Principal::Anonymous => return Err(RError::status(401)),
         };
         let owner = b.accounts().by_id(actor).ok_or_else(RError::not_found)?;
         // receive_with_schema(..., expected_type: Hash)
