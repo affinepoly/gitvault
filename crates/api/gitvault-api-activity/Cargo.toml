@@ -1,0 +1,20 @@
+[package]
+name = "gitvault-api-activity"
+description = "REST events endpoints (public, repository, network, organization, user and received timelines) ported from app/api/events.rb."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-api = { path = "../gitvault-api" }
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-activity = { path = "../../domain/gitvault-activity" }
+axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio"] }
+sha2 = "0.11"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+serde_json = "1"
