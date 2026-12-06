@@ -1,0 +1,23 @@
+[package]
+name = "gitvault-api-timeline"
+description = "REST endpoints for issue comments, reactions, issue events and the issue timeline."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-api = { path = "../gitvault-api" }
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-authz = { path = "../../domain/gitvault-authz" }
+gitvault-issues = { path = "../../domain/gitvault-issues" }
+gitvault-timeline = { path = "../../domain/gitvault-timeline" }
+axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
