@@ -1,4 +1,4 @@
-import { ApiError, decodeBlob, type Blob, type Client, type Commit, type Tree, type TreeEntry } from '../api';
+import { ApiError, decodeBlob, repoBase, type Blob, type Client, type Commit, type Tree, type TreeEntry } from '../api';
 import { splitRefPath, type RepoLoc } from '../app/paths';
 import { loadRefs, refNames, type RepoRefs } from '../repos/use-refs';
 
@@ -20,14 +20,33 @@ export interface CodePayload {
 export const sortEntries = (entries: TreeEntry[]) =>
   [...entries].sort((a, b) => (a.type === b.type ? a.path.localeCompare(b.path) : a.type === 'tree' ? -1 : b.type === 'tree' ? 1 : a.path.localeCompare(b.path)));
 
-/** Resolve `{ref}/{path}` from the URL splat and walk the git trees down to the path. */
+/**
+ * Resolve `{ref}/{path}` from the URL splat and walk the git trees down to the path.
+ * To keep the request chain short, the commit and the root tree (`git/trees/{ref}`) are fetched
+ * for a guessed ref (the default branch, or the first path segment) at the same time as the
+ * branch/tag list; only a ref with slashes needs a second round. The latest-commit lookup for
+ * the path is started here too, so the LatestCommit component finds it in the client cache.
+ */
 export async function loadCode(api: Client, loc: RepoLoc, splat: string, defaultBranch: string): Promise<CodePayload> {
+  const clean = splat.replace(/^\/+|\/+$/g, '');
+  const guess = clean ? (clean.split('/')[0] ?? defaultBranch) : defaultBranch;
+  const fetchRoot = async (ref: string): Promise<[Commit, Tree]> => {
+    const [commit, tree] = await Promise.all([api.commit(loc, ref), api.tree(loc, ref).catch(() => null)]);
+    // The backend answers `git/trees/{ref}` with the commit SHA in `sha`; accept either and use the tree SHA.
+    if (!tree || (tree.sha !== commit.commit.tree.sha && tree.sha !== commit.sha)) return [commit, await api.tree(loc, commit.commit.tree.sha)];
+    const root = { ...tree, sha: commit.commit.tree.sha };
+    api.prime(`${repoBase(loc)}/git/trees/${root.sha}`, root);
+    return [commit, root];
+  };
+  const early = fetchRoot(guess);
+  early.catch(() => {});
   const refs = await loadRefs(api, loc);
-  const { ref, path } = splat ? splitRefPath(splat, refNames(refs)) : { ref: defaultBranch, path: '' };
+  const { ref, path } = clean ? splitRefPath(clean, refNames(refs)) : { ref: defaultBranch, path: '' };
+  void api.commits(loc, { sha: ref, path: path || undefined, perPage: 1 }).catch(() => {});
   const refType = refs.branches.some((b) => b.name === ref) ? 'branch' : refs.tags.some((t) => t.name === ref) ? 'tag' : 'tree';
-  const commit = await api.commit(loc, ref);
+  const [commit, rootTree] = await (ref === guess ? early : fetchRoot(ref));
   const parts = path.split('/').filter(Boolean);
-  let tree = await api.tree(loc, commit.commit.tree.sha);
+  let tree: Tree = rootTree;
   let blob: CodePayload['blob'] = null;
   for (let i = 0; i < parts.length; i++) {
     const entry = tree.tree.find((e) => e.path === parts[i]);

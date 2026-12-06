@@ -18,6 +18,7 @@ import { Async, useAsync } from '../components/common';
 import { useShellHeader, type LocalNavTab, type ShellHeader } from '../shell/ShellContext';
 import type { Repo } from '../api';
 import { RepoCtx } from './RepoContext';
+import { loadRefs } from './use-refs';
 
 /**
  * Repository tabs, in the legacy order (repository `localNavigation` payload). Tabs without a
@@ -47,7 +48,11 @@ export function RepoLayout() {
   const { owner = '', repo: name = '' } = useParams();
   const loc = useMemo(() => ({ owner, repo: name }), [owner, name]);
   const { api } = useApi();
-  const state = useAsync(() => api.repo(loc), [api, loc]);
+  const state = useAsync(() => {
+    // Branches and tags are needed by every code page: load them alongside the repository.
+    void loadRefs(api, loc).catch(() => {});
+    return api.repo(loc);
+  }, [api, loc]);
   return (
     <Async state={state} label="Loading repository…">
       {(repo) => <RepoFrame loc={loc} repo={repo} />}
