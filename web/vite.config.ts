@@ -21,7 +21,9 @@ export default defineConfig({
     transformer: 'lightningcss',
     // `grid: false`: keep grid-template-areas / grid-area names global. Lightning CSS hashes them per
     // module by default, which breaks legacy components whose areas span modules (list-view ListItem).
-    lightningcss: { drafts: { customMedia: true }, cssModules: { grid: false } },
+    // `container: false`: same for `@container` names (the issue viewer declares `issueViewerContainer`
+    // in one module and queries it from the timeline, comment and header modules).
+    lightningcss: { drafts: { customMedia: true }, cssModules: { grid: false, container: false } },
   },
   server: { host: '127.0.0.1', port: 5173, strictPort: true, proxy },
   preview: { host: '127.0.0.1', port: 4173, proxy },
