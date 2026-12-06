@@ -1,0 +1,23 @@
+[package]
+name = "gitvault-api-contents"
+description = "Git write endpoints: contents create/update/delete, git data (blobs, trees, commits, tags) and the merges API. Refs move only through gitvault-core's UpdateRefService."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-api = { path = "../gitvault-api" }
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-git = { path = "../../adapters/gitvault-git" }
+gitvault-git-write = { path = "../../adapters/gitvault-git-write" }
+axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio"] }
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+tempfile = "3"
