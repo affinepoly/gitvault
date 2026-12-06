@@ -53,6 +53,11 @@ Domain logic ported from legacy packages, each with ports and in-memory adapters
 
 - `gitvault-api`: HTTP API (axum). Ref endpoints (all 8 from `git_refs.rb`), git objects and contents, repositories, branches and compare, releases, auth headers and token revocation, and `platform` middleware (media types, versioning, rate limits, ETags, pagination). Only the ref endpoints are mounted in `router()` so far; the other modules expose `routes()` and are not wired in yet. **Writes are not safe to expose yet** (see below).
 
+## Out of scope
+
+- Copilot and the AI/model features (`copilot*`, `github_models`, `spark*` packages and their endpoints): not ported.
+- The legacy web frontend: not reused.
+
 ## Not yet built
 
 - Wiring all API modules and the `platform` middleware into one router, with authentication ahead of the middleware.
