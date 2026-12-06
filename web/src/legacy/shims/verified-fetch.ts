@@ -9,3 +9,4 @@ const notAvailable = () => Promise.resolve(new Response(null, { status: 404, sta
 export const verifiedFetch = (_url: string, _init?: RequestInit): Promise<Response> => notAvailable();
 export const verifiedFetchJSON = (_url: string, _init?: RequestInit): Promise<Response> => notAvailable();
 export const reactFetchJSON = (_url: string, _init?: RequestInit): Promise<Response> => notAvailable();
+export const reactFetch = (_url: string, _init?: RequestInit): Promise<Response> => notAvailable();

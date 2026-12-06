@@ -1,0 +1,20 @@
+/* Legacy source: packages/blackbird-search/components/search-result/Result.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.Result {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: var(--borderRadius-medium);
+  border-color: var(--borderColor-default);
+  border-width: var(--borderWidth-thin);
+  border-style: solid;
+  padding: var(--base-size-16);
+  width: 100%;
+  max-width: 100%;
+}

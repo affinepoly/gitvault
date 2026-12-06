@@ -1,0 +1,28 @@
+/* Legacy source: packages/blackbird-search/components/search-result/Footer.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: var(--base-size-4);
+}
+
+.spacer {
+  margin-left: var(--base-size-8);
+  margin-right: var(--base-size-8);
+  color: var(--fgColor-muted);
+}
+
+.footerItem {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+}

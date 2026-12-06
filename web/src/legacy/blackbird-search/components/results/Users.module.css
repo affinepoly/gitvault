@@ -1,0 +1,70 @@
+/* Legacy source: packages/blackbird-search/components/results/Users.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.avatar {
+  margin-right: var(--base-size-12);
+  margin-top: var(--base-size-4);
+}
+
+.sponsorButton {
+  margin-left: var(--base-size-8);
+}
+
+.resultRow {
+  display: flex;
+  flex-direction: row;
+}
+
+.leftColumn {
+  display: flex;
+  flex-direction: row;
+  max-width: 544px;
+}
+
+.avatarWrapper {
+  flex-shrink: 0;
+}
+
+.contentColumn {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  border-top-color: var(--borderColor-default);
+  min-width: 0;
+}
+
+.footerIcon {
+  color: var(--fgColor-muted);
+  margin-right: var(--base-size-6);
+}
+
+.rightColumn {
+  flex: 1;
+  display: flex;
+  justify-content: flex-end;
+  flex-basis: auto;
+}
+
+.titleName {
+  font-size: var(--text-body-size-large);
+  font-weight: var(--base-text-weight-medium);
+}
+
+.titleLogin {
+  color: var(--fgColor-muted);
+  font-weight: var(--base-text-weight-normal);
+}
+
+.titleLoginSpaced {
+  margin-left: var(--base-size-4);
+}
+
+.titleLoginText {
+  font-size: var(--text-body-size-large);
+  font-weight: var(--base-text-weight-light);
+}

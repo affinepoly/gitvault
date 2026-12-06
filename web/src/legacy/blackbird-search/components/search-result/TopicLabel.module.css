@@ -1,0 +1,32 @@
+/* Legacy source: packages/blackbird-search/components/search-result/TopicLabel.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.topicLabel {
+  font-size: var(--text-body-size-small);
+  display: inline-block;
+  /* stylelint-disable-next-line primer/spacing */
+  padding-left: 10px;
+  /* stylelint-disable-next-line primer/spacing */
+  padding-right: 10px;
+  padding-top: 0;
+  padding-bottom: 0;
+  font-weight: var(--base-text-weight-medium);
+  /* stylelint-disable-next-line primer/borders */
+  border-radius: 2em;
+  /* stylelint-disable-next-line primer/typography */
+  line-height: 22px;
+  color: var(--fgColor-accent);
+  background: var(--bgColor-accent-muted);
+  white-space: nowrap;
+}
+
+.topicLabel:hover {
+  background: var(--bgColor-accent-emphasis);
+  color: var(--fgColor-onEmphasis);
+  text-decoration: none;
+}

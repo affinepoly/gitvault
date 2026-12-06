@@ -1,0 +1,25 @@
+/* Legacy source: packages/blackbird-search/components/results/Issues.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.avatar {
+  margin-right: var(--base-size-8);
+}
+
+.issueIcon {
+  margin-right: var(--base-size-8);
+  display: flex;
+}
+
+.commentIcon {
+  margin-right: var(--base-size-4);
+  display: flex;
+}
+
+.issueNumberLink {
+  color: var(--fgColor-muted);
+}

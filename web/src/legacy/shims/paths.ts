@@ -36,6 +36,7 @@ export const commitPath = ({ owner, repo, sha }: { owner: string; repo: string; 
 export const treePath = ({ owner, repo, ref }: { owner: string; repo: string; ref: string }) => `${repositoryPath({ owner, repo })}/tree/${ref.split('/').map(enc).join('/')}`;
 export const releasePath = ({ owner, repo, tag }: { owner: string; repo: string; tag: string }) => `${repositoryPath({ owner, repo })}/releases/tag/${enc(tag)}`;
 export const compareRefsPath = ({ owner, repo, base, head }: { owner: string; repo: string; base: string; head: string }) => `${repositoryPath({ owner, repo })}/compare/${enc(base)}...${enc(head)}`;
+export const topicPath = ({ topicName }: { topicName: string }) => searchPath({ q: `topic:${topicName}`, type: 'repositories' });
 export const orgTopicReposPath = ({ topic, org }: { topic: string; org: string }) => searchPath({ q: `topic:${topic} org:${org}`, type: 'repositories' });
 export const newRepoPath = (_o: { org?: string } = {}) => '#/new';
 
