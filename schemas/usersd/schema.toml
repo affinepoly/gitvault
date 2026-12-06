@@ -1,0 +1,6 @@
+# Fundamental 03: one schema domain, one keyspace, one owner.
+owner = "users"
+keyspace = "usersd"
+sharding_key = "none"   # legacy keyspace is unsharded (db/topology, db/vschema)
+source = "db/structure.sql"
+tables = ["users", "user_emails", "teams", "businesses", "business_organization_memberships", "public_org_members", "organization_invitations", "team_invitations", "enterprise_teams", "enterprise_team_memberships", "organization_orchestrations", "organization_membership_entries", "followers"]

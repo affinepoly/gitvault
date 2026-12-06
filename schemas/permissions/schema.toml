@@ -1,0 +1,6 @@
+# Fundamental 03: one schema domain, one keyspace, one owner.
+owner = "apps"
+keyspace = "permissions"
+sharding_key = "none"   # legacy keyspace is unsharded (db/topology, db/vschema)
+source = "db/permissions-structure.sql"
+tables = ["organization_programmatic_access_grant_requests", "organization_programmatic_access_grants", "permissions", "user_programmatic_access_grant_requests", "user_programmatic_access_grants", "user_programmatic_accesses"]

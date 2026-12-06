@@ -1,0 +1,6 @@
+# Fundamental 03: one schema domain, one keyspace, one owner.
+owner = "roles_and_permissions"
+keyspace = "iam_abilities"
+sharding_key = "none"   # legacy keyspace is unsharded (db/topology, db/vschema)
+source = "db/abilities-structure.sql"
+tables = ["abilities", "roles", "role_permissions", "user_roles", "apps_key_values"]
