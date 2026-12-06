@@ -264,10 +264,11 @@ impl ProjectStore for MemProjects {
         project: ProjectId,
         grant: Collaborator,
     ) -> impl Future<Output = Result<(), ProjectError>> + Send + 'a {
-        ready(Ok(self.with(|s| {
+        self.with(|s| {
             s.collaborators.retain(|(p, c)| !(*p == project && c.actor == grant.actor));
             s.collaborators.push((project, grant));
-        })))
+        });
+        ready(Ok(()))
     }
 
     fn remove_collaborator<'a>(
