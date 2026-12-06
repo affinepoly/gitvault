@@ -1,10 +1,5 @@
 //! Setup against MySQL. `#[ignore]`d: needs `GITVAULT_TEST_MYSQL_URL`
 //! pointing at a disposable MySQL 8 database (every table in it is dropped).
-//!
-//! `email_roles` and `reserved_logins` are not in `schemas/` yet but the
-//! MySQL users adapter needs them; the test creates them from legacy
-//! db/structure.sql and db/ballast-structure.sql, as the accounts adapter
-//! tests do.
 
 use std::path::Path;
 
@@ -20,38 +15,13 @@ use gitvault_store_mysql::accounts::{MysqlOrgStore, MysqlUserStore, OrgPools, Us
 use gitvault_users::UserStore;
 use sqlx::MySqlPool;
 
-const EMAIL_ROLES: &str = "CREATE TABLE IF NOT EXISTS `email_roles` (
-  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` bigint unsigned NOT NULL,
-  `email_id` bigint unsigned NOT NULL,
-  `role` varchar(255) NOT NULL,
-  `public` tinyint(1) DEFAULT '1',
-  `created_at` datetime NOT NULL,
-  `updated_at` datetime NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `index_email_roles_on_email_id_and_role` (`email_id`,`role`),
-  KEY `index_email_roles_on_user_id_and_role_and_email_id` (`user_id`,`role`,`email_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3";
-
-const RESERVED_LOGINS: &str = "CREATE TABLE IF NOT EXISTS `reserved_logins` (
-  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-  `login` varchar(40) NOT NULL,
-  `created_at` datetime NOT NULL,
-  `updated_at` datetime NOT NULL,
-  `expires_at` datetime(6) DEFAULT NULL,
-  `kind` tinyint NOT NULL DEFAULT '0',
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `index_reserved_logins_on_login` (`login`),
-  KEY `index_reserved_logins_on_kind_and_login` (`kind`,`login`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3";
-
 async fn pool() -> MySqlPool {
     let url = std::env::var("GITVAULT_TEST_MYSQL_URL").expect("GITVAULT_TEST_MYSQL_URL");
     MySqlPool::connect(&url).await.expect("connect")
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs GITVAULT_TEST_MYSQL_URL"]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn migrate_and_setup_are_idempotent_on_mysql() {
     let pool = pool().await;
     let migrations = MysqlMigrations::single(pool.clone());
@@ -63,8 +33,6 @@ async fn migrate_and_setup_are_idempotent_on_mysql() {
     assert!(first.iter().all(|r| r.outcome == Outcome::Created), "{first:?}");
     let second = migrate::migrate(&migrations, &domains).await.unwrap();
     assert!(second.iter().all(|r| r.outcome == Outcome::Unchanged), "{second:?}");
-    sqlx::raw_sql(EMAIL_ROLES).execute(&pool).await.unwrap();
-    sqlx::raw_sql(RESERVED_LOGINS).execute(&pool).await.unwrap();
 
     let users = MysqlUserStore::new(UserPools { users: pool.clone(), ballast: pool.clone() });
     let orgs = MysqlOrgStore::new(OrgPools { users: pool.clone(), abilities: pool.clone(), repositories: pool.clone() });

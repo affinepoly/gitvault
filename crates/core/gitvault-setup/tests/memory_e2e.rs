@@ -188,7 +188,7 @@ async fn migrations_apply_once_and_detect_edits() {
     let domains = migrate::load_schemas(&schemas_dir()).unwrap();
     let first = migrate::migrate(&store, &domains).await.unwrap();
     assert!(first.iter().all(|r| r.outcome == Outcome::Created));
-    assert_eq!(store.applied_files("repositories"), ["repositories/0001_baseline.sql", "rulesets/0001_baseline.sql"]);
+    assert_eq!(store.applied_files("repositories"), ["repositories/0001_baseline.sql", "repositories/0002_required_deployments.sql", "rulesets/0001_baseline.sql"]);
     let second = migrate::migrate(&store, &domains).await.unwrap();
     assert!(second.iter().all(|r| r.outcome == Outcome::Unchanged));
 

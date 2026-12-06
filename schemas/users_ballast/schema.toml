@@ -1,0 +1,7 @@
+# Fundamental 03: one schema domain, one keyspace, one owner.
+# Only the tables the rewrite reads; the rest of the legacy keyspace is not ported.
+owner = "users"
+keyspace = "users_ballast"
+sharding_key = "none"   # legacy keyspace is unsharded (db/topology, db/vschema)
+source = "db/ballast-structure.sql"
+tables = ["reserved_logins", "retired_namespaces"]

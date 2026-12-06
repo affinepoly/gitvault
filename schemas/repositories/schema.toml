@@ -3,4 +3,4 @@ owner = "repos_platform"
 keyspace = "repositories"
 sharding_key = "none"   # legacy keyspace is unsharded (db/topology, db/vschema)
 source = "db/repositories-structure.sql"
-tables = ["repositories", "repository_networks", "repository_redirects", "repository_invitations", "repository_transfers", "repository_wikis", "repository_sequences", "repository_auth_versions", "repositories_key_values", "internal_repositories", "network_privileges", "protected_branches", "branch_actor_allowances", "required_status_checks", "review_dismissal_allowances", "repository_orchestrations", "mirrors"]
+tables = ["repositories", "repository_networks", "repository_redirects", "repository_invitations", "repository_transfers", "repository_wikis", "repository_sequences", "repository_auth_versions", "repositories_key_values", "internal_repositories", "network_privileges", "protected_branches", "branch_actor_allowances", "required_status_checks", "review_dismissal_allowances", "repository_orchestrations", "mirrors", "required_deployments"]

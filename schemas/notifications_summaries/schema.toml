@@ -1,0 +1,6 @@
+# Fundamental 03: one schema domain, one keyspace, one owner.
+owner = "notifications"
+keyspace = "notifications_summaries"
+sharding_key = "none"   # legacy keyspace is unsharded (db/topology, db/vschema)
+source = "db/notifications-summaries-structure.sql"
+tables = ["notification_summaries"]

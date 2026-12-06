@@ -1,0 +1,6 @@
+# Fundamental 03: one schema domain, one keyspace, one owner.
+owner = "notifications"
+keyspace = "notifications_entries"
+sharding_key = "user_id"   # legacy keyspace is sharded by hash(user_id) (db/vschema/notifications-entries.json)
+source = "db/notifications-entries-structure.sql"
+tables = ["notification_entries"]

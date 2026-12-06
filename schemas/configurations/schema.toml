@@ -1,0 +1,6 @@
+# Fundamental 03: one schema domain, one keyspace, one owner.
+owner = "configurations"
+keyspace = "configurations"
+sharding_key = "none"   # legacy keyspace is unsharded (db/topology, db/vschema)
+source = "db/configurations-structure.sql"
+tables = ["configuration_entries"]
