@@ -154,8 +154,10 @@ pub fn routes_beside_git_objects<B: CommitCommentsBackend>() -> Router<Arc<B>> {
     common::<B>().route("/repositories/{id}/commits/{*commit_ref}", post(handlers::commit_splat_create::<B>))
 }
 
-/// The routes without the per-commit catch-all. Legacy operation ids in comments.
-fn common<B: CommitCommentsBackend>() -> Router<Arc<B>> {
+/// The routes without the per-commit catch-all, for an application whose
+/// own `commits/{*rest}` dispatcher calls [`list_for_commit`] and
+/// [`create_for_commit`]. Legacy operation ids in comments.
+pub fn common<B: CommitCommentsBackend>() -> Router<Arc<B>> {
     use handlers::*;
     Router::new()
         // repos/list-commit-comments-for-repo (C:10), deprecated create (C:74)

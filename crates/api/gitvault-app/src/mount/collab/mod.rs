@@ -5,6 +5,7 @@
 //! repository route of the group passes first.
 
 pub mod access;
+mod commit_comments;
 mod discussions;
 mod issues;
 pub mod pulls;
@@ -28,6 +29,8 @@ use gitvault_api::app::RepoAbilities;
 use gitvault_api::auth::AuthOutcome;
 use gitvault_api::response::ApiError;
 use gitvault_api::shared::request::Authed;
+use gitvault_api_commit_comments::gitvault_commit_comments::memory::MemCommitComments;
+use gitvault_api_commit_comments::CommitCommentSettings;
 use gitvault_api_discussions::gitvault_discussions::{DiscussionService, IssueSequence, MemDiscussionStore};
 use gitvault_api_discussions::DiscussionsConfig;
 use gitvault_api_issues::gitvault_issues::MemIssueStore;
@@ -41,7 +44,6 @@ use crate::state::{Core, Full};
 use access::Perm;
 
 // Crates of this group not mounted yet (remove each line when mounting).
-use gitvault_api_commit_comments as _;
 use gitvault_api_notify as _;
 use gitvault_api_activity as _;
 use gitvault_api_search as _;
@@ -64,6 +66,8 @@ pub struct Stores {
     pub timeline: timeline::Stores,
     /// Pull request review comments (pull requests are `pulls`).
     pub review_comments: ReviewComments,
+    pub commit_comments: MemCommitComments,
+    pub commit_comment_settings: CommitCommentSettings,
 }
 
 impl Stores {
@@ -78,6 +82,8 @@ impl Stores {
             discussions_config: discussions::config(core),
             timeline: timeline::Stores::default(),
             review_comments: review_comments::store(),
+            commit_comments: MemCommitComments::default(),
+            commit_comment_settings: commit_comments::settings(core),
             issues,
         }
     }
@@ -92,6 +98,7 @@ const REPO_SEGMENTS: &[(&str, Perm)] = &[
     ("assignees", Perm::Issues),
     ("pulls", Perm::PullRequests),
     ("discussions", Perm::Discussions),
+    ("comments", Perm::Contents),
 ];
 
 /// The routes. Repository routes go through [`dispatch`], which applies
@@ -121,6 +128,7 @@ fn repo_router() -> Router<Arc<Full>> {
                 .merge(gitvault_api_discussions::routes::<Full>())
                 .merge(gitvault_api_timeline::routes::<Full>())
                 .merge(gitvault_api_review_comments::routes::<Full>())
+                .merge(gitvault_api_commit_comments::common::<Full>())
                 .fallback(|State(full): State<Arc<Full>>| async move { ApiError::not_found().render(full.api_config()) })
         })
         .clone()
@@ -171,29 +179,47 @@ pub fn write_exempt(_method: &Method, _path: &str) -> bool {
     false
 }
 
+/// The credential layer for a commit comment route reached from the
+/// commits splat.
+fn commit_comment_check(full: &Full, authed: &Authed, headers: &HeaderMap, id: &str, write: bool) -> Result<(), Response> {
+    let Some(repo) = id.parse::<u64>().ok().and_then(RepoId::new) else { return Ok(()) };
+    let has_header = headers.contains_key(header::AUTHORIZATION);
+    access::credential_check(full, authed.0.as_ref(), has_header, repo, Perm::Contents, write)
+}
+
 /// `GET /repositories/{id}/commits/{rev}/comments`; `rev` is the splat
 /// without the `/comments` suffix.
 pub async fn commit_comments_list(
     full: Arc<Full>,
-    _authed: Authed,
-    _headers: HeaderMap,
-    _id: String,
-    _rev: String,
-    _raw_query: Option<String>,
+    authed: Authed,
+    headers: HeaderMap,
+    id: String,
+    rev: String,
+    raw_query: Option<String>,
 ) -> Response {
-    ApiError::not_found().render(full.api_config())
+    if let Err(res) = commit_comment_check(&full, &authed, &headers, &id, false) {
+        return res;
+    }
+    gitvault_api_commit_comments::list_for_commit(full, authed, headers, id, rev, raw_query).await
 }
 
 /// `POST /repositories/{id}/commits/{*rest}`; `rest` is the whole splat.
+/// Only `<ref>/comments` is a route (`repository_commit_comments.rb:96`).
 pub async fn commit_comments_create(
     full: Arc<Full>,
-    _authed: Authed,
-    _headers: HeaderMap,
-    _id: String,
-    _rest: String,
-    _body: Bytes,
+    authed: Authed,
+    headers: HeaderMap,
+    id: String,
+    rest: String,
+    body: Bytes,
 ) -> Response {
-    ApiError::not_found().render(full.api_config())
+    let Some(rev) = rest.strip_suffix("/comments").filter(|r| !r.is_empty()).map(str::to_owned) else {
+        return ApiError::not_found().render(full.api_config());
+    };
+    if let Err(res) = commit_comment_check(&full, &authed, &headers, &id, true) {
+        return res;
+    }
+    gitvault_api_commit_comments::create_for_commit(full, authed, headers, id, rev, body).await
 }
 
 // ------------------------------------------------------------- helpers

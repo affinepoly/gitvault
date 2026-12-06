@@ -237,3 +237,34 @@ async fn review_comments_are_served() {
     let r = w.send("GET", "/repos/octo/hello/pulls/comments", None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
 }
+
+/// Commit comments: per-commit list and create through the commits splat,
+/// the rest through the crate's own routes.
+#[tokio::test]
+async fn commit_comments_are_served() {
+    let mut weak = String::new();
+    let w = world_with(|full| weak = token_for(full, 3, OCTO, &["user"]));
+    let r = w.send("POST", "/repos/octo/hello/commits/main/comments", Some(json!({"body": "Great"}))).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    assert_eq!(r.body["commit_id"], w.main_sha);
+    let id = r.body["id"].as_u64().unwrap();
+    let r = w.send("GET", "/repos/octo/hello/commits/main/comments", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body.as_array().map(Vec::len), Some(1));
+    let r = w.send("GET", "/repos/octo/hello/comments", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    let r = w.send("GET", &format!("/repos/octo/hello/comments/{id}"), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body["body"], "Great");
+    // A splat POST that is not `<ref>/comments` is no route.
+    let r = w.send("POST", "/repos/octo/hello/commits/main", Some(json!({"body": "x"}))).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+    // A token without `public_repo` cannot comment (`repo_contents_reader`
+    // needs `oauth_allows_access?`), but can read.
+    let r = w
+        .send_as("POST", "/repos/octo/hello/commits/main/comments", Some(&weak), Some(json!({"body": "x"})))
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+    let r = w.send_as("GET", "/repos/octo/hello/commits/main/comments", Some(&weak), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+}
