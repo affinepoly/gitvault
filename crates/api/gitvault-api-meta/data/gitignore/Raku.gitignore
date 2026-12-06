@@ -1,0 +1,7 @@
+# Gitignore for Raku (https://raku.org)
+# As part of https://gitvault.com/gitvault/gitignore
+
+# precompiled files
+.precomp
+lib/.precomp
+
