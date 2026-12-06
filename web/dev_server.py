@@ -8,10 +8,17 @@ Serves `web/dist` when it exists (the Vite build output), otherwise `web/`
 `--root DIR` overrides the directory.
 
 `/api/repositories/1` is forwarded as `/repositories/1`. Standard library only.
+
+Static files are gzip-compressed when the client accepts it (compressed once
+and kept in memory), hashed files under /assets/ are cached for a year,
+index.html is always revalidated, and connections are kept alive.
 """
 import argparse
+import email.utils
+import gzip
 import http.server
 import os
+import threading
 import urllib.error
 import urllib.request
 
@@ -20,11 +27,27 @@ DIST = os.path.join(HERE, "dist")
 ROOT = DIST if os.path.isfile(os.path.join(DIST, "index.html")) else HERE
 FORWARD_REQ = ("Authorization", "Accept", "If-None-Match", "Content-Type", "X-GitVault-Api-Version")
 DROP_RESP = {"transfer-encoding", "connection", "content-encoding", "content-length"}
+COMPRESSIBLE = {".js", ".css", ".html", ".svg", ".json", ".map", ".txt", ".webmanifest"}
+_gz_cache = {}  # (path, mtime_ns, size) -> gzip bytes
+_gz_lock = threading.Lock()
+
+
+def _gzipped(path, st):
+    key = (path, st.st_mtime_ns, st.st_size)
+    with _gz_lock:
+        hit = _gz_cache.get(key)
+    if hit is None:
+        with open(path, "rb") as f:
+            hit = gzip.compress(f.read(), compresslevel=6)
+        with _gz_lock:
+            _gz_cache[key] = hit
+    return hit
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     upstream = "http://127.0.0.1:8080"
     root = ROOT
+    protocol_version = "HTTP/1.1"  # keep-alive; every response sets Content-Length
 
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=self.root, **kw)
@@ -32,7 +55,50 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/api/"):
             return self.proxy()
+        if self.serve_static():
+            return
         return super().do_GET()
+
+    def end_headers(self):
+        # Caching for responses produced by SimpleHTTPRequestHandler itself.
+        if not self.path.startswith("/api/") and not getattr(self, "_cache_sent", False):
+            self.send_header("Cache-Control", self.cache_policy())
+        super().end_headers()
+
+    def cache_policy(self):
+        path = self.path.split("?", 1)[0]
+        if path.startswith("/assets/"):
+            return "public, max-age=31536000, immutable"  # file names carry a content hash
+        return "no-cache"
+
+    def serve_static(self):
+        """Serve a compressible file gzip-encoded; False lets the default handler run."""
+        if "gzip" not in self.headers.get("Accept-Encoding", ""):
+            return False
+        path = self.translate_path(self.path)
+        if os.path.isdir(path):
+            path = os.path.join(path, "index.html")
+        if os.path.splitext(path)[1].lower() not in COMPRESSIBLE or not os.path.isfile(path):
+            return False
+        st = os.stat(path)
+        etag = '"%x-%x"' % (st.st_mtime_ns, st.st_size)
+        if self.headers.get("If-None-Match") == etag:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return True
+        body = _gzipped(path, st)
+        self.send_response(200)
+        self.send_header("Content-Type", self.guess_type(path))
+        self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
+        self.send_header("ETag", etag)
+        self.send_header("Last-Modified", email.utils.formatdate(st.st_mtime, usegmt=True))
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        return True
 
     def do_HEAD(self):
         if self.path.startswith("/api/"):
