@@ -89,11 +89,12 @@ flattened):
   normal-weight heading, content stack gap)
 - `packages/repos-branches/components/BranchesTable.module.css` (32px cells,
   bordered counts)
-- `packages/repos-branches/components/AheadBehindCount.module.css` (kept for the
-  later ahead/behind bars)
-- `packages/diff-file-header/DiffFileHeader.module.css` (file header bar)
-- `packages/repos-file-tree-view/components/ReposFileTreePane.module.css`
-  (pane paddings, used for the code layout)
+- `packages/diff-file-header/DiffFileHeader.module.css` (file header bar,
+  `file-path-section`, `hide-on-mobile`)
+
+Recoverable but not ported yet: `packages/repos-branches/components/AheadBehindCount.module.css`
+(ahead/behind bars) and `packages/repos-file-tree-view/components/ReposFileTreePane.module.css`
+(tree pane), for the next round.
 
 ## Icons
 
