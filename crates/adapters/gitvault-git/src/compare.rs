@@ -200,41 +200,42 @@ impl<L: RepoLocator> GitCli<L> {
         let git_dir = self.repo_path(repo)?;
         let spec = format!("{rev}^{{commit}}");
         let out = self
-            .run(&git_dir, ["rev-parse", "--verify", "--quiet", "--end-of-options", spec.as_str()])
+            .read(&git_dir, ["rev-parse", "--verify", "--quiet", "--end-of-options", spec.as_str()])
             .await?;
-        if !out.success {
+        if !out.success() {
             return Ok(None);
         }
-        Ok(Oid::new(out.stdout.trim()))
+        Ok(Oid::new(out.text().trim()))
     }
 
     async fn cmp_merge_base(&self, repo: RepoId, base: &Oid, head: &Oid) -> Result<Option<Oid>, GitError> {
         let git_dir = self.repo_path(repo)?;
-        let out = self.run(&git_dir, ["merge-base", base.as_str(), head.as_str()]).await?;
-        if !out.success {
+        let out = self.read(&git_dir, ["merge-base", base.as_str(), head.as_str()]).await?;
+        if !out.success() {
             // Exit 1 with no output: no common ancestor.
             if out.stderr.is_empty() {
                 return Ok(None);
             }
             return Err(GitError::Protocol(out.stderr));
         }
-        Ok(Oid::new(out.stdout.trim()))
+        Ok(Oid::new(out.text().trim()))
     }
 
     async fn cmp_ahead_behind(&self, repo: RepoId, base: &Oid, head: &Oid) -> Result<(u64, u64), GitError> {
         let git_dir = self.repo_path(repo)?;
         let range = format!("{}...{}", base.as_str(), head.as_str());
         let out = self
-            .run(&git_dir, ["rev-list", "--left-right", "--count", "--end-of-options", range.as_str()])
+            .read(&git_dir, ["rev-list", "--left-right", "--count", "--end-of-options", range.as_str()])
             .await?;
-        if !out.success {
+        if !out.success() {
             return Err(GitError::Protocol(out.stderr));
         }
-        let mut it = out.stdout.split_whitespace().map(str::parse::<u64>);
+        let text = out.text();
+        let mut it = text.split_whitespace().map(str::parse::<u64>);
         match (it.next(), it.next()) {
             // Left side is base-only (behind), right side head-only (ahead).
             (Some(Ok(behind)), Some(Ok(ahead))) => Ok((ahead, behind)),
-            _ => Err(GitError::Protocol(format!("unexpected rev-list --count output: {:?}", out.stdout))),
+            _ => Err(GitError::Protocol(format!("unexpected rev-list --count output: {:?}", out.text()))),
         }
     }
 
@@ -242,12 +243,12 @@ impl<L: RepoLocator> GitCli<L> {
         let git_dir = self.repo_path(repo)?;
         let exclude = format!("^{}", base.as_str());
         let out = self
-            .run(&git_dir, ["rev-list", "--reverse", "--end-of-options", head.as_str(), exclude.as_str()])
+            .read(&git_dir, ["rev-list", "--reverse", "--end-of-options", head.as_str(), exclude.as_str()])
             .await?;
-        if !out.success {
+        if !out.success() {
             return Err(GitError::Protocol(out.stderr));
         }
-        Ok(out.stdout.lines().filter_map(|l| Oid::new(l.trim())).collect())
+        Ok(out.text().lines().filter_map(|l| Oid::new(l.trim())).collect())
     }
 
     async fn cmp_summaries(&self, repo: RepoId, oids: &[Oid]) -> Result<Vec<CommitSummary>, GitError> {
@@ -292,60 +293,29 @@ impl<L: RepoLocator> GitCli<L> {
 
     /// `git cat-file --batch` with `input` on stdin.
     async fn cat_file_batch(&self, git_dir: &std::path::Path, input: &[u8]) -> Result<Vec<u8>, GitError> {
-        use std::process::Stdio;
-        use tokio::io::AsyncWriteExt;
-        let mut cmd = tokio::process::Command::new(&self.git);
-        cmd.arg("--git-dir")
-            .arg(git_dir)
-            .args(["cat-file", "--batch"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("LC_ALL", "C")
-            .kill_on_drop(true);
-        for var in crate::SCRUBBED_ENV {
-            cmd.env_remove(var);
-        }
-        let mut child = cmd.spawn().map_err(|e| GitError::Other(format!("failed to run git: {e}")))?;
-        let mut pipe = child.stdin.take().expect("stdin is piped");
-        let input = input.to_vec();
-        // Write concurrently with reading so large outputs cannot deadlock.
-        tokio::spawn(async move {
-            let _ = pipe.write_all(&input).await;
-        });
-        let out = child
-            .wait_with_output()
-            .await
-            .map_err(|e| GitError::Other(format!("failed to run git: {e}")))?;
-        if !out.status.success() {
-            return Err(GitError::Protocol(String::from_utf8_lossy(&out.stderr).trim().to_owned()));
-        }
-        Ok(out.stdout)
+        Ok(self.runner.cmd(git_dir).args(["cat-file", "--batch"]).stdin(input).run().await?.ok()?.stdout)
     }
 
     async fn cmp_diff(&self, repo: RepoId, from: &Oid, to: &Oid, max_files: usize) -> Result<Vec<FileChange>, GitError> {
         let git_dir = self.repo_path(repo)?;
         let (a, b) = (from.as_str(), to.as_str());
         let raw = self
-            .run(&git_dir, ["diff-tree", "-r", "-z", "-M", "--no-commit-id", "--abbrev=40", "--raw", a, b])
+            .read(&git_dir, ["diff-tree", "-r", "-z", "-M", "--no-commit-id", "--abbrev=40", "--raw", a, b])
             .await?;
-        if !raw.success {
+        if !raw.success() {
             return Err(GitError::Protocol(raw.stderr));
         }
-        let num = self.run(&git_dir, ["diff-tree", "-r", "-z", "-M", "--no-commit-id", "--numstat", a, b]).await?;
-        if !num.success {
+        let num = self.read(&git_dir, ["diff-tree", "-r", "-z", "-M", "--no-commit-id", "--numstat", a, b]).await?;
+        if !num.success() {
             return Err(GitError::Protocol(num.stderr));
         }
-        let patch = self.run(&git_dir, ["diff-tree", "-r", "-M", "--no-commit-id", "-p", "--no-color", a, b]).await?;
-        if !patch.success {
+        let patch = self.read(&git_dir, ["diff-tree", "-r", "-M", "--no-commit-id", "-p", "--no-color", a, b]).await?;
+        if !patch.success() {
             return Err(GitError::Protocol(patch.stderr));
         }
-        let mut files = parse_raw_z(&raw.stdout)?;
-        let stats = parse_numstat_z(&num.stdout)?;
-        let patches = split_patches(&patch.stdout);
+        let mut files = parse_raw_z(&raw.text())?;
+        let stats = parse_numstat_z(&num.text())?;
+        let patches = split_patches(&patch.text());
         for (i, f) in files.iter_mut().enumerate() {
             if let Some(&(add, del)) = stats.get(i) {
                 f.additions = add.unwrap_or(0);

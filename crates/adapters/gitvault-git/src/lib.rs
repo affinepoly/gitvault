@@ -17,13 +17,11 @@
 use std::ffi::OsStr;
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 use gitvault_core::error::GitError;
 use gitvault_core::ids::RepoId;
 use gitvault_core::ports::{CommitInfo, RefEntry, RefReader, RefStore};
 use gitvault_core::refs::{ObjectType, Oid, RefName, UpdateRef};
-use tokio::process::Command;
 
 /// Finds the bare repository for a `RepoId` on this host.
 pub trait RepoLocator: Send + Sync {
@@ -59,32 +57,17 @@ impl RepoLocator for FlatLocator {
 /// Message recorded in the ref log for every update made by this adapter.
 const REFLOG_MESSAGE: &str = "gitvault: update-ref";
 
-/// Environment variables that would point git at another repository or object
-/// store. They are removed so the `--git-dir` argument is the only input.
-const SCRUBBED_ENV: &[&str] = &[
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_NAMESPACE",
-    "GIT_CEILING_DIRECTORIES",
-];
-
 pub mod compare;
 pub mod hooks;
 pub mod merge;
 pub mod objects;
+pub mod runner;
+
+use runner::{Cancel, GitRunner, Output};
 
 pub struct GitCli<L> {
-    git: PathBuf,
+    runner: GitRunner,
     locator: L,
-}
-
-struct Output {
-    success: bool,
-    stdout: String,
-    stderr: String,
 }
 
 impl<L: RepoLocator> GitCli<L> {
@@ -94,51 +77,39 @@ impl<L: RepoLocator> GitCli<L> {
     }
 
     pub fn with_binary(git: impl Into<PathBuf>, locator: L) -> Self {
-        Self { git: git.into(), locator }
+        Self { runner: GitRunner::new(git), locator }
     }
 
     fn repo_path(&self, repo: RepoId) -> Result<PathBuf, GitError> {
         self.locator.locate(repo).ok_or(GitError::RepoNotFound)
     }
 
+    /// Runs a ref command. It is never killed once started, because a started
+    /// ref update must finish (fundamental 05); reads share the path.
     async fn run<I, S>(&self, git_dir: &Path, args: I) -> Result<Output, GitError>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
     {
-        let mut cmd = Command::new(&self.git);
-        cmd.arg("--git-dir")
-            .arg(git_dir)
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            // Ignore system and user config so behavior depends only on the repository.
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("LC_ALL", "C")
-            .kill_on_drop(false); // a started ref update must finish (fundamental 05)
-        for var in SCRUBBED_ENV {
-            cmd.env_remove(var);
-        }
-        let out = cmd
-            .output()
-            .await
-            .map_err(|e| GitError::Other(format!("failed to run git: {e}")))?;
-        Ok(Output {
-            success: out.status.success(),
-            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
-        })
+        self.runner.cmd(git_dir).args(args).cancel(Cancel::Finish).run().await
+    }
+
+    /// Runs a read-only command; dropping the request may stop it.
+    async fn read<I, S>(&self, git_dir: &Path, args: I) -> Result<Output, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
+        self.runner.cmd(git_dir).args(args).run().await
     }
 
     async fn read_ref(&self, git_dir: &Path, name: &RefName) -> Result<Option<Oid>, GitError> {
         // `show-ref --verify` matches the full name exactly; `for-each-ref` would
         // also match `refs/heads/main/...` when `main` itself does not exist.
         let out = self.run(git_dir, ["show-ref", "--verify", "--hash", name.as_str()]).await?;
-        if out.success {
-            let raw = out.stdout.trim();
+        if out.success() {
+            let raw = out.text();
+            let raw = raw.trim();
             return Oid::new(raw)
                 .map(Some)
                 .ok_or_else(|| GitError::Protocol(format!("unexpected show-ref output: {raw:?}")));
@@ -162,7 +133,7 @@ impl<L: RepoLocator> GitCli<L> {
             )
             .await?
         };
-        if out.success {
+        if out.success() {
             return Ok(());
         }
 
@@ -190,13 +161,13 @@ impl<L: RepoLocator> GitCli<L> {
         // git's patterns match whole path components, while the legacy API
         // matches a plain string prefix.
         let out = self
-            .run(&git_dir, ["for-each-ref", "--format=%(objectname)%00%(objecttype)%00%(refname)"])
+            .read(&git_dir, ["for-each-ref", "--format=%(objectname)%00%(objecttype)%00%(refname)"])
             .await?;
-        if !out.success {
+        if !out.success() {
             return Err(GitError::Protocol(out.stderr));
         }
         let mut refs = Vec::new();
-        for line in out.stdout.lines() {
+        for line in out.text().lines() {
             let mut parts = line.split('\0');
             let (Some(oid), Some(ty), Some(name)) = (parts.next(), parts.next(), parts.next()) else {
                 return Err(GitError::Protocol(format!("unexpected for-each-ref line: {line:?}")));
@@ -217,11 +188,11 @@ impl<L: RepoLocator> GitCli<L> {
 
     async fn type_of(&self, repo: RepoId, oid: &Oid) -> Result<Option<ObjectType>, GitError> {
         let git_dir = self.repo_path(repo)?;
-        let out = self.run(&git_dir, ["cat-file", "-t", oid.as_str()]).await?;
-        if out.success {
-            return ObjectType::parse(out.stdout.trim())
+        let out = self.read(&git_dir, ["cat-file", "-t", oid.as_str()]).await?;
+        if out.success() {
+            return ObjectType::parse(out.text().trim())
                 .map(Some)
-                .ok_or_else(|| GitError::Protocol(format!("unexpected cat-file type: {:?}", out.stdout.trim())));
+                .ok_or_else(|| GitError::Protocol(format!("unexpected cat-file type: {:?}", out.text().trim())));
         }
         // `cat-file -t` exits non-zero for a missing object.
         Ok(None)
@@ -235,11 +206,11 @@ impl<L: RepoLocator> GitCli<L> {
         }
         // `--end-of-options` keeps the revisions from being read as options.
         args.insert(3, "--end-of-options".into());
-        let out = self.run(&git_dir, &args).await?;
-        if !out.success {
+        let out = self.read(&git_dir, &args).await?;
+        if !out.success() {
             return Err(GitError::Protocol(out.stderr));
         }
-        Ok(!out.stdout.trim().is_empty())
+        Ok(!out.text().trim().is_empty())
     }
 
     /// `git cat-file commit <oid>`: the tree and parent headers. A missing
@@ -256,11 +227,11 @@ impl<L: RepoLocator> GitCli<L> {
     async fn ancestor(&self, repo: RepoId, ancestor: &Oid, descendant: &Oid) -> Result<bool, GitError> {
         let git_dir = self.repo_path(repo)?;
         let out = self
-            .run(&git_dir, ["merge-base", "--is-ancestor", ancestor.as_str(), descendant.as_str()])
+            .read(&git_dir, ["merge-base", "--is-ancestor", ancestor.as_str(), descendant.as_str()])
             .await?;
         // Exit 0: ancestor. Exit 1: not an ancestor. Other failures (missing or
         // non-commit objects) also mean "not a fast-forward".
-        Ok(out.success)
+        Ok(out.success())
     }
 
     /// Legacy `read_tree_diff(null_oid, peeled, paths: dirs)` keeps the new
@@ -270,19 +241,19 @@ impl<L: RepoLocator> GitCli<L> {
         // Peel to a tree (`safe_peel_to_commit`): a blob or a missing object
         // yields nothing, as legacy diffs against the null oid then.
         let peeled = format!("{}^{{tree}}", commitish.as_str());
-        let out = self.run(&git_dir, ["rev-parse", "--verify", "-q", "--end-of-options", &peeled]).await?;
-        if !out.success {
+        let out = self.read(&git_dir, ["rev-parse", "--verify", "-q", "--end-of-options", &peeled]).await?;
+        if !out.success() {
             return Ok(Vec::new());
         }
-        let tree = out.stdout.trim().to_owned();
+        let tree = out.text().trim().to_owned();
         let mut args = vec!["ls-tree".to_owned(), "-r".into(), "-z".into(), "--full-tree".into(), tree, "--".into()];
         args.extend(dirs.iter().map(|d| d.to_string()));
-        let out = self.run(&git_dir, &args).await?;
-        if !out.success {
+        let out = self.read(&git_dir, &args).await?;
+        if !out.success() {
             return Err(GitError::Protocol(out.stderr));
         }
         let mut files = Vec::new();
-        for entry in out.stdout.split('\0').filter(|e| !e.is_empty()) {
+        for entry in out.text().split('\0').filter(|e| !e.is_empty()) {
             // `<mode> SP <type> SP <oid> TAB <path>`
             let Some((meta, path)) = entry.split_once('\t') else {
                 return Err(GitError::Protocol(format!("unexpected ls-tree entry: {entry:?}")));
@@ -304,9 +275,9 @@ impl<L: RepoLocator> GitCli<L> {
     async fn blob(&self, repo: RepoId, commitish: &Oid, path: &str) -> Result<Option<Oid>, GitError> {
         let git_dir = self.repo_path(repo)?;
         let spec = format!("{}:{}", commitish.as_str(), path);
-        let out = self.run(&git_dir, ["rev-parse", "--verify", "-q", "--end-of-options", &spec]).await?;
+        let out = self.read(&git_dir, ["rev-parse", "--verify", "-q", "--end-of-options", &spec]).await?;
         // Missing paths and objects are skipped (`read_blob_oids(skip_bad: true)`).
-        Ok(if out.success { Oid::new(out.stdout.trim()) } else { None })
+        Ok(if out.success() { Oid::new(out.text().trim()) } else { None })
     }
 }
 

@@ -17,15 +17,13 @@ pub mod parse;
 
 use std::future::Future;
 use std::path::Path;
-use std::process::Stdio;
 
 use gitvault_core::error::GitError;
 use gitvault_core::ids::RepoId;
 use gitvault_core::refs::{ObjectType, Oid};
-use tokio::io::AsyncWriteExt;
-use tokio::process::Command;
 
-use crate::{GitCli, RepoLocator, SCRUBBED_ENV};
+use crate::runner::Output;
+use crate::{GitCli, RepoLocator};
 
 /// Legacy `Api::GitTrees::MAX_TREE_LIMIT` (7 MB of `ls-tree` output) for
 /// recursive tree listings.
@@ -280,53 +278,16 @@ pub fn normalize_path(path: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-struct Bytes {
-    success: bool,
-    stdout: Vec<u8>,
-    stderr: String,
-}
-
 const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 impl<L: RepoLocator> GitCli<L> {
-    async fn run_bytes(&self, git_dir: &Path, args: &[&str], stdin: Option<&[u8]>) -> Result<Bytes, GitError> {
-        let mut cmd = Command::new(&self.git);
-        cmd.arg("--git-dir")
-            .arg(git_dir)
-            .arg("--literal-pathspecs")
-            .args(args)
-            .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("LC_ALL", "C")
-            // Reads have no side effects, so a dropped request may stop git.
-            .kill_on_drop(true);
-        for var in SCRUBBED_ENV {
-            cmd.env_remove(var);
-        }
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| GitError::Other(format!("failed to run git: {e}")))?;
+    /// Runs a read with `--literal-pathspecs`; dropping the request stops git.
+    async fn run_bytes(&self, git_dir: &Path, args: &[&str], stdin: Option<&[u8]>) -> Result<Output, GitError> {
+        let mut cmd = self.runner.cmd(git_dir).literal_pathspecs().args(args);
         if let Some(input) = stdin {
-            let mut pipe = child.stdin.take().expect("stdin is piped");
-            let input = input.to_vec();
-            // Write concurrently with reading so large outputs cannot deadlock.
-            tokio::spawn(async move {
-                let _ = pipe.write_all(&input).await;
-            });
+            cmd = cmd.stdin(input);
         }
-        let out = child
-            .wait_with_output()
-            .await
-            .map_err(|e| GitError::Other(format!("failed to run git: {e}")))?;
-        Ok(Bytes {
-            success: out.status.success(),
-            stdout: out.stdout,
-            stderr: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
-        })
+        cmd.run().await
     }
 
     /// `cat-file --batch` for the given object names. Each result is
@@ -338,7 +299,7 @@ impl<L: RepoLocator> GitCli<L> {
             input.push(b'\n');
         }
         let out = self.run_bytes(git_dir, &["cat-file", "--batch"], Some(&input)).await?;
-        if !out.success {
+        if !out.success() {
             return Err(GitError::Protocol(out.stderr));
         }
         let mut res = Vec::with_capacity(names.len());
@@ -374,7 +335,7 @@ impl<L: RepoLocator> GitCli<L> {
         let out = self
             .run_bytes(git_dir, &["cat-file", "--batch-check"], Some(format!("{name}\n").as_bytes()))
             .await?;
-        if !out.success {
+        if !out.success() {
             return Err(GitError::Protocol(out.stderr));
         }
         let line = String::from_utf8_lossy(&out.stdout).into_owned();
@@ -394,7 +355,7 @@ impl<L: RepoLocator> GitCli<L> {
         let out = self
             .run_bytes(&git_dir, &["rev-parse", "--verify", "--quiet", "--end-of-options", &spec], None)
             .await?;
-        if !out.success {
+        if !out.success() {
             return Ok(None);
         }
         Ok(Oid::new(String::from_utf8_lossy(&out.stdout).trim()))
@@ -485,7 +446,7 @@ impl<L: RepoLocator> GitCli<L> {
         }
         args.extend(["--end-of-options", &spec]);
         let out = self.run_bytes(&git_dir, &args, None).await?;
-        if !out.success {
+        if !out.success() {
             return Err(GitError::Protocol(out.stderr));
         }
         Ok(Lookup::Found(listing(&out.stdout, recursive)))
@@ -499,7 +460,7 @@ impl<L: RepoLocator> GitCli<L> {
                 .run_bytes(&git_dir, &["rev-parse", "--verify", "--quiet", "--end-of-options", &spec], None)
                 .await?;
             let oid = out
-                .success
+                .success()
                 .then(|| Oid::new(String::from_utf8_lossy(&out.stdout).trim()))
                 .flatten();
             return Ok(oid.map(|oid| TreeEntry {
@@ -520,7 +481,7 @@ impl<L: RepoLocator> GitCli<L> {
         let out = self
             .run_bytes(&git_dir, &["ls-tree", "-l", "-z", "--end-of-options", &spec], None)
             .await?;
-        if !out.success {
+        if !out.success() {
             // The directory does not exist or is not a tree.
             return Ok(None);
         }
@@ -576,7 +537,7 @@ impl<L: RepoLocator> GitCli<L> {
         let args = Self::log_args(start, q, false);
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
         let out = self.run_bytes(&git_dir, &refs, None).await?;
-        if !out.success {
+        if !out.success() {
             return Err(GitError::Protocol(out.stderr));
         }
         Ok(String::from_utf8_lossy(&out.stdout).lines().filter_map(Oid::new).collect())
@@ -587,7 +548,7 @@ impl<L: RepoLocator> GitCli<L> {
         let args = Self::log_args(start, q, true);
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
         let out = self.run_bytes(&git_dir, &refs, None).await?;
-        if !out.success {
+        if !out.success() {
             return Err(GitError::Protocol(out.stderr));
         }
         String::from_utf8_lossy(&out.stdout)
@@ -607,7 +568,7 @@ impl<L: RepoLocator> GitCli<L> {
                 None,
             )
             .await?;
-        if !raw.success {
+        if !raw.success() {
             return Err(GitError::Protocol(raw.stderr));
         }
         let mut entries = parse::parse_diff_raw_numstat(&raw.stdout);
@@ -618,7 +579,7 @@ impl<L: RepoLocator> GitCli<L> {
                 None,
             )
             .await?;
-        if !patch.success {
+        if !patch.success() {
             return Err(GitError::Protocol(patch.stderr));
         }
         let patches = parse::split_patches(&String::from_utf8_lossy(&patch.stdout));

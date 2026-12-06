@@ -108,19 +108,10 @@ impl<L: RepoLocator> ScriptHooks<L> {
         if let Some(id) = principal.actor_id() {
             command.env("GITVAULT_ACTOR_ID", id.to_string());
         }
-        // ETXTBSY: a concurrently forked process can briefly hold a just-written
-        // hook open for writing. Retry a few times before giving up.
-        let mut attempt = 0;
-        let mut child = loop {
-            match command.spawn() {
-                Ok(child) => break child,
-                Err(e) if e.raw_os_error() == Some(26) && attempt < 5 => {
-                    attempt += 1;
-                    tokio::time::sleep(Duration::from_millis(10 * attempt)).await;
-                }
-                Err(e) => return Err(GitError::Other(format!("cannot start hook: {e}"))),
-            }
-        };
+        // Retries ETXTBSY: a just-written hook can briefly be held open for
+        // writing by a concurrently forked process.
+        let mut child =
+            crate::runner::spawn(&mut command).await.map_err(|e| GitError::Other(format!("cannot start hook: {e}")))?;
 
         let mut stdin = child.stdin.take().expect("piped stdin");
         let mut stdout = child.stdout.take().expect("piped stdout");

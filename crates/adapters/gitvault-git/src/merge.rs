@@ -22,13 +22,11 @@
 //! base repository (shared network storage or a fetched `refs/pull/N/head`).
 
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 use gitvault_core::error::GitError;
 use gitvault_core::ids::RepoId;
 use gitvault_core::refs::Oid;
-use tokio::process::Command;
-
+use crate::runner::{Cancel, GitRunner, Output};
 use crate::RepoLocator;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,31 +65,9 @@ pub enum MergeResult {
 }
 
 pub struct GitMerger<L> {
-    git: PathBuf,
+    runner: GitRunner,
     locator: L,
 }
-
-struct Out {
-    code: Option<i32>,
-    stdout: String,
-    stderr: String,
-}
-
-const SCRUBBED_ENV: &[&str] = &[
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_NAMESPACE",
-    "GIT_CEILING_DIRECTORIES",
-    "GIT_AUTHOR_NAME",
-    "GIT_AUTHOR_EMAIL",
-    "GIT_AUTHOR_DATE",
-    "GIT_COMMITTER_NAME",
-    "GIT_COMMITTER_EMAIL",
-    "GIT_COMMITTER_DATE",
-];
 
 impl<L: RepoLocator> GitMerger<L> {
     pub fn new(locator: L) -> Self {
@@ -100,7 +76,7 @@ impl<L: RepoLocator> GitMerger<L> {
 
     pub fn with_binary(git: impl Into<PathBuf>, locator: L) -> Self {
         Self {
-            git: git.into(),
+            runner: GitRunner::new(git),
             locator,
         }
     }
@@ -303,7 +279,8 @@ impl<L: RepoLocator> GitMerger<L> {
                 &[],
             )
             .await?;
-        let mut lines = out.stdout.lines();
+        let stdout = out.text();
+        let mut lines = stdout.lines();
         match out.code {
             Some(0) => {
                 let tree = lines.next().unwrap_or_default().trim().to_owned();
@@ -357,41 +334,17 @@ impl<L: RepoLocator> GitMerger<L> {
         args: &[&str],
         env: &[(&str, &str)],
     ) -> Result<String, GitError> {
-        let out = self.run(dir, args, env).await?;
-        if out.code == Some(0) {
-            Ok(out.stdout)
-        } else {
-            Err(GitError::Protocol(out.stderr))
-        }
+        Ok(self.run(dir, args, env).await?.ok()?.text())
     }
 
-    async fn run(&self, dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<Out, GitError> {
-        let mut cmd = Command::new(&self.git);
-        cmd.arg("--git-dir")
-            .arg(dir)
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("LC_ALL", "C");
-        for var in SCRUBBED_ENV {
-            cmd.env_remove(var);
-        }
+    /// Merges only write objects, which are harmless if orphaned, but the
+    /// previous runner let git finish, so this keeps doing so.
+    async fn run(&self, dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<Output, GitError> {
+        let mut cmd = self.runner.cmd(dir).args(args).cancel(Cancel::Finish);
         for (k, v) in env {
-            cmd.env(k, v);
+            cmd = cmd.env(k, v);
         }
-        let out = cmd
-            .output()
-            .await
-            .map_err(|e| GitError::Other(format!("failed to run git: {e}")))?;
-        Ok(Out {
-            code: out.status.code(),
-            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
-        })
+        cmd.run().await
     }
 }
 
@@ -400,6 +353,7 @@ mod tests {
     use super::*;
     use crate::FlatLocator;
     use std::process::Command as StdCommand;
+    use std::process::Stdio;
 
     fn git(dir: &Path, args: &[&str], stdin: Option<&str>) -> String {
         use std::io::Write;
