@@ -1,0 +1,47 @@
+/* Dashboard feed (legacy server-rendered feed look). */
+.feed {
+  display: flex;
+  flex-direction: column;
+}
+
+.item + .item {
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.card {
+  background-color: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  box-shadow: var(--shadow-resting-small);
+}
+
+.excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.link {
+  color: var(--fgColor-default);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.link:hover {
+  color: var(--fgColor-accent);
+}
+
+.mutedLink {
+  color: var(--fgColor-muted);
+}
+
+.mutedLink:hover {
+  color: var(--fgColor-accent);
+}
+
+.truncate {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
