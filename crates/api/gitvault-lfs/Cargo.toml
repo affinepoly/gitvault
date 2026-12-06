@@ -1,0 +1,27 @@
+[package]
+name = "gitvault-lfs"
+description = "Git LFS: the batch API (app/api/lfs.rb), basic transfer to the blob store, and the file locking API."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-api = { path = "../gitvault-api" }
+gitvault-auth = { path = "../../domain/gitvault-auth" }
+gitvault-blobs = { path = "../../domain/gitvault-blobs" }
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-git-http = { path = "../gitvault-git-http" }
+axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio"] }
+base64 = "0.22"
+bytes = "1"
+hex = "0.4"
+http-body-util = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
+tempfile = "3"
