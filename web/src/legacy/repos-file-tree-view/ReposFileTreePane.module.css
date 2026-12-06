@@ -1,93 +1,174 @@
-/*
- * Pane layout after legacy packages/repos-file-tree-view/components/ReposFileTreePane.module.css
- * (Pane: min-width 0, hidden on narrow viewports); the TreeView rows are re-written
- * because they came from Primer's TreeView.
- */
+@custom-media --viewportRange-landscape (orientation: landscape);
 @custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
 .Pane {
   min-width: 0;
-  font-size: var(--text-body-size-medium);
 
-  @media (--viewportRange-narrow) {
+  @media screen and (min-width: 768px) {
+    height: 100vh;
+    max-height: 100vh !important;
+  }
+}
+
+.HidePane {
+  @media print, screen and (max-width: 1011px) and (min-width: 768px) {
     display: none;
   }
 }
 
-.Title {
-  margin: 0 0 var(--base-size-8);
-  font-size: var(--text-body-size-medium);
-  font-weight: var(--base-text-weight-semibold);
-}
-
-.List {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-
-  & & {
-    padding-left: var(--base-size-16);
+.HidePaneWithTreeOverlay {
+  /* 1349 is TreeOverlayBreakpoint - 1 */
+  @media print, screen and (max-width: 1349px) and (min-width: 768px) {
+    display: none;
   }
 }
 
-.Item {
-  margin: 0;
+.Overlay {
+  /* stylelint-disable-next-line primer/responsive-widths */
+  width: 440px;
+  height: 100vh;
+  max-height: 100vh;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
 }
 
-.Row {
+.HideTree {
+  display: none;
+}
+
+.Box_1 {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: var(--base-size-4);
-  min-height: 28px;
-  padding: 0 var(--base-size-4);
-  border-radius: var(--borderRadius-medium);
+  padding-left: var(--base-size-16);
+  padding-right: var(--base-size-16);
+  padding-bottom: var(--base-size-8);
+  padding-top: var(--base-size-16);
+}
 
-  &:hover {
-    background: var(--bgColor-muted);
+.Box_2 {
+  margin-left: var(--base-size-24);
+  margin-right: var(--base-size-24);
+  display: flex;
+  width: 100%;
+}
+
+.Box_3 {
+  flex-grow: 1;
+}
+
+.Box_4 {
+  margin-left: var(--base-size-8);
+  white-space: nowrap;
+
+  /* stylelint-disable-next-line selector-max-type */
+  &:hover button:not(:hover) {
+    border-left-color: var(--button-default-borderColor-hover, var(--color-btn-hover-border));
   }
 }
 
-.Current {
-  background: var(--bgColor-neutral-muted);
-}
-
-.Link {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--fgColor-default);
-}
-
-.Toggle {
-  height: 20px;
-  width: 20px;
-  padding: 0;
-  justify-content: center;
-  background: transparent;
-  border: 0;
-  box-shadow: none;
+.IconButton {
   color: var(--fgColor-muted);
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  border-right: 0;
 }
 
-.ChevronOpen {
-  display: inline-flex;
-  transform: rotate(90deg);
+.FileResultsList {
+  margin-left: var(--base-size-16) !important;
+  margin-right: var(--base-size-16) !important;
+  margin-bottom: var(--base-size-12);
 }
 
-.Spacer {
-  display: inline-block;
-  width: 20px;
-  flex: none;
+.Box_5 {
+  flex-grow: 1;
+  max-height: 100% !important;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
-.Loading,
-.Error {
-  margin: var(--base-size-4) 0;
-  padding-left: var(--base-size-24);
-  color: var(--fgColor-muted);
-  font-size: var(--text-body-size-small);
-}
-
-.Error {
+.Box_6 {
+  margin-top: var(--base-size-8);
+  margin-left: var(--base-size-24);
+  margin-right: var(--base-size-24);
+  margin-bottom: var(--base-size-12);
+  font-size: var(--text-body-size-medium);
+  align-items: center;
   color: var(--fgColor-danger);
+}
+
+.Box_7 {
+  position: absolute;
+  padding: var(--base-size-16);
+  display: none;
+
+  @media screen and (min-width: 1360px) {
+    display: block;
+  }
+}
+
+.Box_8 {
+  border-bottom: var(--borderWidth-thin) solid;
+  border-color: var(--borderColor-default);
+  /* stylelint-disable-next-line primer/box-shadow */
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.3);
+}
+
+.FullWidthButtonGroup {
+  width: 100%;
+}
+
+/* Allow the last child (the ref selector wrapper) to grow;
+needed because the ButtonGroup adds extra `<div>`s in the markup */
+.FullWidthButtonGroup > *:last-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Primer's ButtonGroup fully rounds every button when it detects a trailing empty
+`<div>` via `:has(div:last-child:empty)` (a legacy workaround for portal-based
+tooltips). The ref selector renders a GlobalCommands `<div class="d-none">` empty
+marker, which trips that heuristic and rounds the leading back button's inner
+corner, breaking the joined appearance. This group always renders exactly two
+joined children (see ReposFileTreePane.tsx), so unconditionally re-square the
+adjacent inner corners of each control's button (the button is the first child
+within its Item wrapper, so this skips the tooltip and marker nodes). The class is
+intentionally doubled purely to raise specificity to (0,4,0) so it beats Primer's
+(0,3,2) rule; it becomes a harmless no-op once that workaround is removed. See
+gitvault/gitvault-ui#17224. */
+.FullWidthButtonGroup.FullWidthButtonGroup > *:first-child > *:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.FullWidthButtonGroup.FullWidthButtonGroup > *:last-child > *:first-child {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.PaneContents {
+  max-height: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+
+  @media screen and (min-width: 768px) {
+    max-height: 100vh;
+    height: 100vh;
+  }
+}
+
+.PaneContentsHiddenOnNarrow {
+  @media screen and (max-width: 768px) {
+    display: none;
+  }
+}
+
+.SearchButtonWithLeftBorder {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
 }

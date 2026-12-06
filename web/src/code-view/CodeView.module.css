@@ -1,63 +1,62 @@
-/* Split layout after legacy CodeViewFileTreeLayout (rules stripped from the dump; re-written). */
-.Layout {
-  display: grid;
-  grid-template-columns: 320px minmax(0, 1fr);
-  min-height: calc(100vh - 120px);
+/*
+ * Split layout of the code view. Legacy sources: packages/code-view/pages/CodeViewFileTreeLayout.module.css
+ * (sidebar, heading, collapsedTreeToggle), components/SharedPageLayout.module.css (content) and
+ * components/headers/CodeViewHeader.module.css (treeToggleWrapper). The dump only kept the
+ * class-name maps, so the rules are re-written with Primer tokens.
+ */
+
+/* The sidebar wrapper must not become its own flex item: the pane stays a direct child of the
+   PageLayout row so `sticky` and the resize handle work. */
+.sidebar {
+  display: contents;
 }
 
-.Pane {
-  position: sticky;
-  top: 0;
-  align-self: start;
-  max-height: 100vh;
-  overflow: auto;
-  padding: var(--base-size-16);
+.pane {
   border-right: var(--borderWidth-thin) solid var(--borderColor-default);
 }
 
-.PaneHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--base-size-8);
-}
-
-.PaneTitle {
-  margin: 0;
-  font-size: var(--text-body-size-large);
+.heading {
+  margin: 0 0 0 var(--base-size-8);
+  font-size: var(--text-title-size-small);
   font-weight: var(--base-text-weight-semibold);
+  line-height: var(--text-title-lineHeight-small);
 }
 
-.PaneRef {
+.content {
+  min-width: 0;
+  padding: 0 var(--base-size-24) var(--base-size-24);
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--base-size-8);
+  min-height: var(--control-medium-size);
+  padding-top: var(--base-size-16);
   margin-bottom: var(--base-size-16);
 }
 
-.RefButton {
-  width: 100%;
-}
-
-.Content {
-  min-width: 0;
-  padding: var(--base-size-16) var(--base-size-24);
-}
-
-.Header {
+.collapsedHeader {
   display: flex;
   align-items: center;
-  min-height: var(--control-medium-size);
-  margin-bottom: var(--base-size-16);
+  gap: var(--base-size-8);
+}
+
+.collapsedTreeToggle {
+  display: flex;
+  align-items: center;
+}
+
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 @media (max-width: 767.98px) {
-  .Layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .Pane {
-    display: none;
-  }
-
-  .Content {
-    padding: var(--base-size-16);
+  .content {
+    padding: 0 var(--base-size-16) var(--base-size-16);
   }
 }
