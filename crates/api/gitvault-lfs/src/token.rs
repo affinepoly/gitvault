@@ -99,9 +99,119 @@ pub fn verify(secret: &[u8], token: &str, repo: RepoId, op: Operation, oid: &str
     Some(TransferGrant { actor_id: (actor != 0).then_some(actor) })
 }
 
+/// Who an SSH key belongs to, as an [`SshBatchToken`] records it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SshSubject {
+    /// A user's key: the token acts as the user.
+    User(u64),
+    /// A deploy key (`public_keys.id`): the token acts as the key, which is
+    /// looked up again on every batch request.
+    DeployKey(u64),
+}
+
+/// The `RemoteAuth` token `git-lfs-authenticate` hands to an SSH client:
+/// it authorizes batch requests (not transfers) on one repository for one
+/// key, until it expires. Access is checked again on every batch request.
+pub struct SshBatchToken;
+
+impl SshBatchToken {
+    fn op(upload: bool) -> &'static str {
+        if upload {
+            "batch-upload"
+        } else {
+            "batch-download"
+        }
+    }
+
+    fn subject(subject: SshSubject) -> (u64, String) {
+        match subject {
+            SshSubject::User(id) => (id, String::new()),
+            SshSubject::DeployKey(id) => (0, format!("dk{id}")),
+        }
+    }
+
+    /// Mints a token.
+    ///
+    /// # Parameters:
+    /// - `secret`: [`crate::LfsSettings::token_secret`].
+    /// - `subject`: the key's owner.
+    /// - `repo`: the repository.
+    /// - `upload`: whether uploads are allowed (downloads always are).
+    /// - `expires_at`: unix time after which the token is refused.
+    ///
+    /// # Returns
+    /// The token, or `None` with an empty secret (tokens are off).
+    pub fn issue(secret: &[u8], subject: SshSubject, repo: RepoId, upload: bool, expires_at: i64) -> Option<String> {
+        if secret.is_empty() {
+            return None;
+        }
+        let (actor, tag) = Self::subject(subject);
+        let p = format!("{actor}|{}|{}|{tag}|{expires_at}", repo.get(), Self::op(upload));
+        Some(format!("{}.{}", URL_SAFE_NO_PAD.encode(&p), hex::encode(hmac(secret, p.as_bytes()))))
+    }
+
+    /// Checks a token for a batch request.
+    ///
+    /// # Parameters:
+    /// - `secret`: [`crate::LfsSettings::token_secret`].
+    /// - `token`: the `RemoteAuth` value.
+    /// - `repo`: the repository of the request.
+    /// - `upload`: whether the batch is an upload.
+    /// - `now`: the current unix time.
+    ///
+    /// # Returns
+    /// The subject, or `None` when the token is not valid for this request.
+    pub fn verify(secret: &[u8], token: &str, repo: RepoId, upload: bool, now: i64) -> Option<SshSubject> {
+        if secret.is_empty() {
+            return None;
+        }
+        let (p64, mac) = token.split_once('.')?;
+        let p = String::from_utf8(URL_SAFE_NO_PAD.decode(p64).ok()?).ok()?;
+        let expected = hex::encode(hmac(secret, p.as_bytes()));
+        if !ct_eq(expected.as_bytes(), mac.as_bytes()) {
+            return None;
+        }
+        let mut parts = p.split('|');
+        let actor: u64 = parts.next()?.parse().ok()?;
+        let token_repo: u64 = parts.next()?.parse().ok()?;
+        let op = parts.next()?;
+        let tag = parts.next()?;
+        let expires_at: i64 = parts.next()?.parse().ok()?;
+        let op_ok = op == Self::op(true) || (!upload && op == Self::op(false));
+        if parts.next().is_some() || token_repo != repo.get() || !op_ok || expires_at < now {
+            return None;
+        }
+        match tag.strip_prefix("dk") {
+            Some(id) if actor == 0 => Some(SshSubject::DeployKey(id.parse().ok().filter(|&i| i != 0)?)),
+            None if tag.is_empty() && actor != 0 => Some(SshSubject::User(actor)),
+            _ => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ssh_batch_tokens_are_scoped() {
+        let repo = RepoId::new(5).unwrap();
+        let t = SshBatchToken::issue(b"k", SshSubject::User(7), repo, false, 100).unwrap();
+        assert_eq!(SshBatchToken::verify(b"k", &t, repo, false, 100), Some(SshSubject::User(7)));
+        assert_eq!(SshBatchToken::verify(b"k", &t, repo, true, 1), None);
+        assert_eq!(SshBatchToken::verify(b"k", &t, repo, false, 101), None);
+        assert_eq!(SshBatchToken::verify(b"k", &t, RepoId::new(6).unwrap(), false, 1), None);
+        assert_eq!(SshBatchToken::verify(b"x", &t, repo, false, 1), None);
+        let u = SshBatchToken::issue(b"k", SshSubject::DeployKey(3), repo, true, 100).unwrap();
+        assert_eq!(SshBatchToken::verify(b"k", &u, repo, true, 1), Some(SshSubject::DeployKey(3)));
+        assert_eq!(SshBatchToken::verify(b"k", &u, repo, false, 1), Some(SshSubject::DeployKey(3)));
+        // Transfer tokens and batch tokens are not interchangeable.
+        let oid = "a".repeat(64);
+        let x = issue(b"k", Some(7), repo, Operation::Upload, &oid, 100).unwrap();
+        assert_eq!(SshBatchToken::verify(b"k", &x, repo, true, 1), None);
+        assert_eq!(verify(b"k", &u, repo, Operation::Upload, "", 1), None);
+        assert_eq!(SshBatchToken::issue(b"", SshSubject::User(1), repo, true, 1), None);
+    }
 
     #[test]
     fn scoped_and_expiring() {

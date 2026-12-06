@@ -271,6 +271,44 @@ async fn authentication_and_access() {
 }
 
 #[tokio::test]
+async fn ssh_batch_tokens_act_as_the_key_owner() {
+    use gitvault_lfs::token::SshSubject;
+    use gitvault_lfs::SshAuthentication;
+    let w = world();
+    let hello = RepoId::new(42).unwrap();
+    let auth = |user, upload| {
+        let doc = SshAuthentication::json(&w.b.settings, "octo", "hello", hello, SshSubject::User(user), upload, NOW).unwrap();
+        let doc: Value = serde_json::from_str(&doc).unwrap();
+        assert_eq!(doc["href"], "https://gitvault.test/octo/hello.git/info/lfs");
+        assert_eq!(doc["expires_in"], if upload { 6 * 3600 } else { 600 });
+        doc["header"]["Authorization"].as_str().unwrap().to_owned()
+    };
+    let up_body = up(HELLO, 5);
+    let down_body = down(HELLO, 5);
+    // The writer's upload token uploads; the reader's download token cannot.
+    assert_eq!(batch(&w, "hello", Some(&auth(1, true)), up_body.clone()).await.status, StatusCode::OK);
+    assert_eq!(batch(&w, "hello", Some(&auth(2, false)), up_body.clone()).await.status, StatusCode::FORBIDDEN);
+    // Access is checked again: an upload token of a reader is still refused.
+    assert_eq!(batch(&w, "hello", Some(&auth(2, true)), up_body).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(batch(&w, "hello", Some(&auth(2, false)), down_body.clone()).await.status, StatusCode::OK);
+    // Another repository, or a forged token, is refused.
+    assert_eq!(batch(&w, "pub", Some(&auth(2, false)), down_body.clone()).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(batch(&w, "hello", Some("RemoteAuth x.y"), down_body).await.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn oversized_batch_bodies_are_refused_before_authentication() {
+    let w = world();
+    let big = Request::builder()
+        .method("POST")
+        .uri("/lfs/octo/hello/objects/batch")
+        .header("accept", LFS)
+        .body(Body::from(vec![b' '; gitvault_lfs::MAX_BATCH_BODY + 1]))
+        .unwrap();
+    assert_eq!(send(&w, big).await.status, StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[tokio::test]
 async fn request_validation() {
     let w = world();
     let wr = basic(&tok('w'));

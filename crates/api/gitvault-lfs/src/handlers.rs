@@ -19,7 +19,7 @@ use gitvault_git_http::access::{self, Credentials, Failure};
 use crate::body::BodySource;
 use crate::schema::{batch_request_errors, ruby_inspect, to_sentence};
 use crate::store::{LfsObject, LfsObjectStore, ObjectState};
-use crate::token::{self, Operation};
+use crate::token::{self, Operation, SshBatchToken};
 use crate::{LfsBackend, LfsQuota, LfsRepo, Sku, BATCH_LIMIT, LFS_MEDIA_TYPE};
 
 /// `LFS_NEED_PUSH` (`lfs.rb:417`).
@@ -150,6 +150,19 @@ pub(crate) fn login<B: LfsBackend>(b: &B, headers: &HeaderMap) -> R<Login> {
     } else {
         return Err(bad_credentials(true));
     };
+    Ok(Login { principal, credentials_present: true, remote_token: None })
+}
+
+/// A `RemoteAuth` token on the batch endpoint must be an SSH batch token
+/// (from `git-lfs-authenticate`) for this repository and operation; it
+/// becomes the key owner's principal, and the batch access rules apply to
+/// that principal as to any other caller.
+async fn ssh_login<B: LfsBackend>(b: &B, login: Login, owner: &str, name: &str, upload: bool) -> R<Login> {
+    let Some(t) = &login.remote_token else { return Ok(login) };
+    let repo = current_repository(b, &Method::POST, owner, name, true).await?;
+    let subject = SshBatchToken::verify(&b.settings().token_secret, t, repo.id(), upload, b.now())
+        .ok_or_else(|| bad_credentials(true))?;
+    let principal = b.ssh_principal(subject).await.ok_or_else(|| bad_credentials(true))?;
     Ok(Login { principal, credentials_present: true, remote_token: None })
 }
 
@@ -430,6 +443,7 @@ pub async fn batch<B: LfsBackend>(
             Some("download") => false,
             _ => return Err(LfsError::validation(format!("Invalid operation: {}", ruby_inspect(&operation)))),
         };
+        let login = ssh_login(&*b, login, &owner, &name, upload).await?;
         let access = if upload { Access::Create } else { Access::Read };
         let repo =
             control_access(&*b, &headers, &Method::POST, &login, &owner, &name, Rule::new(access, LFS_NEED_PUSH)).await?;

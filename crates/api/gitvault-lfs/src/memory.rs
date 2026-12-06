@@ -104,4 +104,11 @@ impl<Z: Authorizer + 'static, N: Authenticator + 'static, S: BlobStore> LfsBacke
     fn login(&self, actor_id: u64) -> impl Future<Output = Option<String>> + Send + '_ {
         std::future::ready(self.logins.lock().unwrap().get(&actor_id).cloned())
     }
+    /// SSH tokens of users act as the user; deploy keys are not modelled.
+    fn ssh_principal(&self, subject: crate::token::SshSubject) -> impl Future<Output = Option<gitvault_core::auth::Principal>> + Send + '_ {
+        std::future::ready(match subject {
+            crate::token::SshSubject::User(id) => Some(gitvault_core::auth::Principal::actor(id)),
+            crate::token::SshSubject::DeployKey(_) => None,
+        })
+    }
 }

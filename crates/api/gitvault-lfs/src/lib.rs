@@ -29,7 +29,11 @@
 //!
 //! Authentication: Basic with a token (the git host's
 //! [`gitvault_git_http::access::parse_credentials`]), `token`/`Bearer`
-//! headers, or a `RemoteAuth` transfer token. Bad credentials are a 403
+//! headers, or a `RemoteAuth` token: a transfer token on the transfer
+//! routes, or on the batch route the token `git-lfs-authenticate` hands
+//! to SSH clients ([`SshAuthentication`], [`token::SshBatchToken`]), which
+//! acts as the key's owner and is checked like any other caller. Batch
+//! bodies over [`MAX_BATCH_BODY`] are refused before authentication. Bad credentials are a 403
 //! "Bad credentials" (`reject_for_bad_credentials!`, `lfs.rb:388`), an
 //! anonymous request that needs credentials a 401 with `LFS-Authenticate`.
 
@@ -48,7 +52,7 @@ use axum::routing::{get, post};
 use axum::Router;
 
 use gitvault_blobs::BlobStore;
-use gitvault_core::auth::{Authenticator, Authorizer};
+use gitvault_core::auth::{Authenticator, Authorizer, Principal};
 use gitvault_core::ids::RepoId;
 use gitvault_git_http::GitRepo;
 
@@ -58,6 +62,8 @@ pub use store::{LfsObject, LfsObjectStore, Lock, LockStore, MemLfsObjects, MemLo
 pub const LFS_MEDIA_TYPE: &str = "application/vnd.git-lfs+json";
 /// `Media::Blob::BATCH_LIMIT` (`packages/data/app/models/media/blob.rb:12`).
 pub const BATCH_LIMIT: usize = 100;
+/// The largest batch request body (100 objects need a few KiB).
+pub const MAX_BATCH_BODY: usize = 1024 * 1024;
 /// `Storage::Uploadable::MAX_ASSET_SIZE` (`uploadable.rb:265`), the default
 /// `max_blob_size` (`media/blob.rb:1042`).
 pub const MAX_ASSET_SIZE: u64 = 5 * 1024 * 1024 * 1024;
@@ -169,13 +175,82 @@ pub trait LfsBackend: Send + Sync + 'static {
 
     /// Display login of a user, for lock owners.
     fn login(&self, actor_id: u64) -> impl Future<Output = Option<String>> + Send + '_;
+
+    /// The principal an SSH key acts as when its [`token::SshBatchToken`]
+    /// is presented to the batch API: the key's owner, looked up again so
+    /// that removed keys and suspended users stop working.
+    ///
+    /// # Parameters:
+    /// - `subject`: the subject recorded in the token.
+    ///
+    /// # Returns
+    /// The principal, or `None` to refuse (the default: no SSH tokens).
+    fn ssh_principal(&self, _subject: token::SshSubject) -> impl Future<Output = Option<Principal>> + Send + '_ {
+        std::future::ready(None)
+    }
+}
+
+/// The answer to `git-lfs-authenticate` over SSH (legacy
+/// `GitAuth::GitLFS`): where the LFS API is, and a `RemoteAuth` header for
+/// its batch endpoint.
+pub struct SshAuthentication;
+
+impl SshAuthentication {
+    /// Lifetime of an upload grant (legacy: six hours).
+    pub const UPLOAD_TTL: i64 = 6 * 3600;
+    /// Lifetime of a download grant (legacy: ten minutes).
+    pub const DOWNLOAD_TTL: i64 = 600;
+
+    /// The JSON document git-lfs reads from the command's output.
+    ///
+    /// # Parameters:
+    /// - `settings`: the LFS settings (URL and token secret).
+    /// - `owner`, `name`: the repository path as the client wrote it.
+    /// - `repo`: the repository.
+    /// - `subject`: the authenticated key's owner.
+    /// - `upload`: `upload` (else `download`).
+    /// - `now`: the current unix time.
+    ///
+    /// # Returns
+    /// The document, or `None` when LFS is disabled or tokens are off.
+    pub fn json(
+        settings: &LfsSettings,
+        owner: &str,
+        name: &str,
+        repo: RepoId,
+        subject: token::SshSubject,
+        upload: bool,
+        now: i64,
+    ) -> Option<String> {
+        if !settings.enabled {
+            return None;
+        }
+        let ttl = if upload { Self::UPLOAD_TTL } else { Self::DOWNLOAD_TTL };
+        let token = token::SshBatchToken::issue(&settings.token_secret, subject, repo, upload, now + ttl)?;
+        let mut header = serde_json::Map::new();
+        header.insert("Authorization".into(), format!("RemoteAuth {token}").into());
+        if let token::SshSubject::DeployKey(id) = subject {
+            header.insert("Gitvault-Deploy-Key".into(), id.to_string().into());
+        }
+        let doc = serde_json::json!({
+            "href": format!("{}/{owner}/{name}.git/info/lfs", settings.server_url.trim_end_matches('/')),
+            "header": header,
+            "expires_at": gitvault_api::shared::time::xmlschema(now + ttl),
+            "expires_in": ttl,
+        });
+        Some(doc.to_string())
+    }
 }
 
 /// The routes.
 pub fn routes<B: LfsBackend>() -> Router<Arc<B>> {
     use handlers::*;
     Router::new()
-        .route("/lfs/{owner}/{repo}/objects/batch", post(batch::<B>))
+        .route(
+            "/lfs/{owner}/{repo}/objects/batch",
+            // Refused before any credential is looked at.
+            post(batch::<B>).layer(axum::extract::DefaultBodyLimit::max(MAX_BATCH_BODY)),
+        )
         .route("/lfs/{owner}/{repo}/_ping", get(ping))
         .route("/lfs/{owner}/{repo}/objects/{oid}", get(download::<B>).put(upload::<B>))
         .route("/lfs/{owner}/{repo}/objects/{oid}/verify", post(verify::<B>))
