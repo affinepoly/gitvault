@@ -1,0 +1,18 @@
+[package]
+name = "gitvault-audit"
+description = "Audit log domain: entries and context fields, the event catalogue, the search phrase language, retention, redaction, the recorder port and the outbox consumer. Ported from lib/audit*, packages/admin audit_log* and app/api/audit_log."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-auth = { path = "../gitvault-auth" }
+gitvault-search = { path = "../gitvault-search" }
+serde_json = "1"
+base64 = "0.22"
+getrandom = "0.4"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
