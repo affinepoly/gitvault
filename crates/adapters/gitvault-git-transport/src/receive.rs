@@ -199,14 +199,14 @@ impl Report {
         if report_status {
             match &self.unpack {
                 Ok(()) => pkt::write(&mut status, b"unpack ok\n"),
-                Err(e) => pkt::write(&mut status, format!("unpack {}\n", one_line(e)).as_bytes()),
+                Err(e) => pkt::write(&mut status, &status_line(format!("unpack {}", one_line(e)))),
             }
             for (name, st) in &self.refs {
                 let line = match st {
-                    RefStatus::Ok => format!("ok {name}\n"),
-                    RefStatus::Rejected(reason) => format!("ng {name} {}\n", one_line(reason)),
+                    RefStatus::Ok => format!("ok {name}"),
+                    RefStatus::Rejected(reason) => format!("ng {name} {}", one_line(reason)),
                 };
-                pkt::write(&mut status, line.as_bytes());
+                pkt::write(&mut status, &status_line(line));
             }
             pkt::flush(&mut status);
         }
@@ -229,6 +229,22 @@ impl Report {
         pkt::flush(&mut out);
         out
     }
+}
+
+/// One report line with its `\n`, cut (at a character boundary) so that it
+/// fits one packet: a long reason or git error must not make
+/// [`pkt::write`] panic. The ref name comes first and is bounded by the
+/// request's own packet size, so only the reason is lost.
+fn status_line(mut line: String) -> Vec<u8> {
+    if line.len() > pkt::MAX_PAYLOAD - 1 {
+        let mut end = pkt::MAX_PAYLOAD - 1;
+        while !line.is_char_boundary(end) {
+            end -= 1;
+        }
+        line.truncate(end);
+    }
+    line.push('\n');
+    line.into_bytes()
 }
 
 /// A status reason must stay on one line.
@@ -285,6 +301,35 @@ mod tests {
         assert!(matches!(ReceiveRequest::parse(request(&["nonsense"], b"")), Err(ProtocolError::BadCommand(_))));
         let cert = request(&["push-cert\0report-status"], b"");
         assert_eq!(ReceiveRequest::parse(cert), Err(ProtocolError::PushCertNotSupported));
+    }
+
+    /// Found by the gitvault-fuzz `receive_pack` target: a long ref name
+    /// with a rejection reason (or a long unpack error) made a report line
+    /// longer than one packet, and `pkt::write` panicked.
+    #[test]
+    fn long_report_lines_are_cut_to_one_packet() {
+        // The longest name a command packet can carry.
+        let name = format!("refs/heads/{}", "n".repeat(pkt::MAX_PAYLOAD - 82 - 11));
+        let line = format!("{A} {B} {name}");
+        assert_eq!(line.len(), pkt::MAX_PAYLOAD);
+        let req = ReceiveRequest::parse(request(&[&line], b"")).unwrap();
+        let report = Report {
+            unpack: Err(format!("index-pack failed: {}", "e".repeat(70_000))),
+            refs: vec![(req.commands[0].name.clone(), RefStatus::Rejected("protected branch hook declined".into()))],
+            messages: String::new(),
+        };
+        for sideband in [Sideband::None, Sideband::Small, Sideband::Large] {
+            let out = report.encode(true, sideband);
+            assert!(!out.is_empty());
+        }
+        let plain = report.encode(true, Sideband::None);
+        let mut r = PktReader::new(&plain);
+        let Some(Pkt::Data(unpack)) = r.next_pkt().unwrap() else { panic!() };
+        assert_eq!(unpack.len(), pkt::MAX_PAYLOAD);
+        assert!(unpack.starts_with(b"unpack index-pack failed: ") && unpack.ends_with(b"e\n"));
+        let Some(Pkt::Data(ng)) = r.next_pkt().unwrap() else { panic!() };
+        assert!(ng.starts_with(format!("ng {name} protected").as_bytes()) && ng.ends_with(b"\n"));
+        assert!(ng.len() <= pkt::MAX_PAYLOAD);
     }
 
     #[test]
