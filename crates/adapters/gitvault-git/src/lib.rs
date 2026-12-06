@@ -251,6 +251,52 @@ impl<L: RepoLocator> GitCli<L> {
         // non-commit objects) also mean "not a fast-forward".
         Ok(out.success)
     }
+
+    /// Legacy `read_tree_diff(null_oid, peeled, paths: dirs)` keeps the new
+    /// side of each entry: here, every blob of the peeled tree under `dirs`.
+    async fn files(&self, repo: RepoId, commitish: &Oid, dirs: &[&str]) -> Result<Vec<(String, Oid)>, GitError> {
+        let git_dir = self.repo_path(repo)?;
+        // Peel to a tree (`safe_peel_to_commit`): a blob or a missing object
+        // yields nothing, as legacy diffs against the null oid then.
+        let peeled = format!("{}^{{tree}}", commitish.as_str());
+        let out = self.run(&git_dir, ["rev-parse", "--verify", "-q", "--end-of-options", &peeled]).await?;
+        if !out.success {
+            return Ok(Vec::new());
+        }
+        let tree = out.stdout.trim().to_owned();
+        let mut args = vec!["ls-tree".to_owned(), "-r".into(), "-z".into(), "--full-tree".into(), tree, "--".into()];
+        args.extend(dirs.iter().map(|d| d.to_string()));
+        let out = self.run(&git_dir, &args).await?;
+        if !out.success {
+            return Err(GitError::Protocol(out.stderr));
+        }
+        let mut files = Vec::new();
+        for entry in out.stdout.split('\0').filter(|e| !e.is_empty()) {
+            // `<mode> SP <type> SP <oid> TAB <path>`
+            let Some((meta, path)) = entry.split_once('\t') else {
+                return Err(GitError::Protocol(format!("unexpected ls-tree entry: {entry:?}")));
+            };
+            let mut meta = meta.split(' ');
+            let (_, Some("blob"), Some(oid)) = (meta.next(), meta.next(), meta.next()) else { continue };
+            // ls-tree pathspecs match whole components; keep the legacy string prefix test.
+            if !dirs.iter().any(|d| path.starts_with(d)) {
+                continue;
+            }
+            let Some(oid) = Oid::new(oid) else {
+                return Err(GitError::Protocol(format!("unexpected ls-tree oid: {oid:?}")));
+            };
+            files.push((path.to_owned(), oid));
+        }
+        Ok(files)
+    }
+
+    async fn blob(&self, repo: RepoId, commitish: &Oid, path: &str) -> Result<Option<Oid>, GitError> {
+        let git_dir = self.repo_path(repo)?;
+        let spec = format!("{}:{}", commitish.as_str(), path);
+        let out = self.run(&git_dir, ["rev-parse", "--verify", "-q", "--end-of-options", &spec]).await?;
+        // Missing paths and objects are skipped (`read_blob_oids(skip_bad: true)`).
+        Ok(if out.success { Oid::new(out.stdout.trim()) } else { None })
+    }
 }
 
 /// git reports a held ref lock as "Unable to create '<path>.lock': File exists"
@@ -292,6 +338,24 @@ impl<L: RepoLocator> RefReader for GitCli<L> {
         exclude: Option<&'a Oid>,
     ) -> impl Future<Output = Result<bool, GitError>> + Send + 'a {
         self.merges(repo, new, exclude)
+    }
+
+    fn files_under<'a>(
+        &'a self,
+        repo: RepoId,
+        commitish: &'a Oid,
+        dirs: &'a [&'a str],
+    ) -> impl Future<Output = Result<Vec<(String, Oid)>, GitError>> + Send + 'a {
+        self.files(repo, commitish, dirs)
+    }
+
+    fn blob_at<'a>(
+        &'a self,
+        repo: RepoId,
+        commitish: &'a Oid,
+        path: &'a str,
+    ) -> impl Future<Output = Result<Option<Oid>, GitError>> + Send + 'a {
+        self.blob(repo, commitish, path)
     }
 }
 

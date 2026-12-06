@@ -10,7 +10,7 @@ use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::Response;
 use serde::Serialize;
 
-use gitvault_core::auth::{Action, AuthError, Authenticator, Authorizer, Decision, Principal};
+use gitvault_core::auth::{Action, Authenticator, Authorizer, Decision, Principal};
 use gitvault_core::extract::{extract, ExtractError, RefLookup};
 use gitvault_core::ids::RepoId;
 use gitvault_core::ports::{RefEntry, RefReader, RepoDirectory, RepoInfo};
@@ -132,7 +132,7 @@ fn authenticate<B: Backend>(b: &B, headers: &HeaderMap) -> Result<Principal> {
             Some(token.trim().to_owned())
         }
     };
-    b.authn().authenticate(credential.as_deref()).map_err(|AuthError::BadCredentials| bad())
+    b.authn().authenticate(credential.as_deref()).map_err(|e| ApiError::from_auth(&e))
 }
 
 async fn repo_for<B: Backend>(b: &B, principal: &Principal, id: &str) -> Result<RepoInfo> {

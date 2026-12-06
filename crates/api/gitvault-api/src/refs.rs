@@ -14,7 +14,7 @@ use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::Value;
 
-use gitvault_core::auth::{Action, AuthError, Authenticator, Authorizer, Decision, Principal};
+use gitvault_core::auth::{Action, Authenticator, Authorizer, Decision, Principal};
 use gitvault_core::error::{GitError, Rejection, ServiceError};
 use gitvault_core::ids::RepoId;
 use gitvault_core::ports::{RefEntry, RefReader, RepoDirectory, RepoInfo};
@@ -398,6 +398,9 @@ fn write_rejection(cfg: &crate::ApiConfig, r: Rejection) -> ApiError {
             ApiError::validation(format!("Custom Hook Failed:\n\n{output}"))
         }
         Rejection::InvalidName(m) => ApiError::validation(m),
+        // Legacy denies through `control_access` (`workflow_file_edits_rejected`)
+        // with the authorizer's forbidden message.
+        Rejection::WorkflowUpdate { kind, .. } => ApiError::new(403, kind.forbidden_message()),
     }
 }
 
@@ -456,7 +459,7 @@ fn authenticate<B: Backend>(b: &B, headers: &HeaderMap) -> Result<Principal> {
     };
     b.authn()
         .authenticate(credential.as_deref())
-        .map_err(|AuthError::BadCredentials| bad())
+        .map_err(|e| ApiError::from_auth(&e))
 }
 
 /// Finds the repository and checks access. A repository the caller cannot read

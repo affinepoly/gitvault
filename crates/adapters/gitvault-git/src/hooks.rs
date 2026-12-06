@@ -105,7 +105,7 @@ impl<L: RepoLocator> ScriptHooks<L> {
             .stderr(Stdio::piped())
             // Nothing has been written yet, so a cancelled hook can be killed.
             .kill_on_drop(true);
-        if let Principal::Actor { id } = principal {
+        if let Some(id) = principal.actor_id() {
             command.env("GITVAULT_ACTOR_ID", id.to_string());
         }
         // ETXTBSY: a concurrently forked process can briefly hold a just-written

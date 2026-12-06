@@ -9,7 +9,7 @@ use base64::Engine;
 use serde::Serialize;
 use serde_json::Value;
 
-use gitvault_core::auth::{Action, AuthError, Authenticator, Authorizer, Decision, Principal};
+use gitvault_core::auth::{Action, Authenticator, Authorizer, Decision, Principal};
 use gitvault_core::ids::RepoId;
 use gitvault_core::ports::{RepoDirectory, RepoInfo};
 use gitvault_core::service::UpdateRefService;
@@ -54,7 +54,7 @@ pub(crate) fn authenticate<B: Backend>(b: &B, headers: &HeaderMap) -> Result<Pri
     };
     b.authn()
         .authenticate(credential.as_deref())
-        .map_err(|AuthError::BadCredentials| bad())
+        .map_err(|e| ApiError::from_auth(&e))
 }
 
 /// `find_repo!`: an unknown id is a 404.

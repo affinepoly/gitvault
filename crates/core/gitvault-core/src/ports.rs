@@ -99,6 +99,26 @@ pub trait RefReader {
         new: &'a Oid,
         exclude: Option<&'a Oid>,
     ) -> impl Future<Output = Result<bool, GitError>> + Send + 'a;
+
+    /// Blobs `(path, oid)` in the tree of `commitish` whose path starts with
+    /// one of `dirs` (legacy `read_tree_diff(null_oid, peeled, paths: dirs)`).
+    /// `commitish` is peeled to a commit or tree; anything else, or a missing
+    /// object, yields no files.
+    fn files_under<'a>(
+        &'a self,
+        repo: RepoId,
+        commitish: &'a Oid,
+        dirs: &'a [&'a str],
+    ) -> impl Future<Output = Result<Vec<(String, Oid)>, GitError>> + Send + 'a;
+
+    /// The blob at `path` in the tree of `commitish`, or `None` (legacy
+    /// `read_blob_oids(..., skip_bad: true)`).
+    fn blob_at<'a>(
+        &'a self,
+        repo: RepoId,
+        commitish: &'a Oid,
+        path: &'a str,
+    ) -> impl Future<Output = Result<Option<Oid>, GitError>> + Send + 'a;
 }
 
 /// Classic branch protections of a repository. Empty when the repository does

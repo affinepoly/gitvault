@@ -483,7 +483,7 @@ mod tests {
             &store,
             &issues,
             &merger,
-            &Principal::Actor { id: 9 },
+            &Principal::actor(9),
             request(&pull, &settings, MergeMethod::Merge),
         )
         .await
@@ -542,7 +542,7 @@ mod tests {
             &store,
             &issues,
             &merger,
-            &Principal::Actor { id: 9 },
+            &Principal::actor(9),
             request(&pull, &settings, MergeMethod::Squash),
         )
         .await
@@ -582,7 +582,7 @@ mod tests {
             rulesets: &rules,
         };
         let merger = MemMerger::new(oid('d'));
-        let p = Principal::Actor { id: 9 };
+        let p = Principal::actor(9);
 
         let settings = RepoMergeSettings {
             allow_squash: false,

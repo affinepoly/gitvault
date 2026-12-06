@@ -264,3 +264,44 @@ async fn merge_commit_detection_respects_the_excluded_base() {
     // Excluding the merge itself leaves only a linear commit.
     assert!(!f.store.contains_merge_commit(f.repo, &after, Some(&merge)).await.unwrap());
 }
+
+#[tokio::test]
+async fn workflow_files_and_blob_lookup() {
+    use gitvault_core::service::WORKFLOW_DIRS;
+    let f = fixture(0);
+    let d = &f.dir;
+    let wf = git(d, &["hash-object", "-w", "--stdin"], Some("on: push\n"));
+    let lab = git(d, &["hash-object", "-w", "--stdin"], Some("lab\n"));
+    let readme = git(d, &["hash-object", "-w", "--stdin"], Some("hi\n"));
+    let workflows = git(d, &["mktree"], Some(&format!("100644 blob {wf}\tci.yml\n")));
+    let labs = git(d, &["mktree"], Some(&format!("100644 blob {lab}\tx.yml\n")));
+    // `workflowsx` must not match the `workflows/` prefix.
+    let dotdir = git(
+        d,
+        &["mktree"],
+        Some(&format!(
+            "040000 tree {workflows}\tworkflows\n040000 tree {labs}\tworkflows-lab\n040000 tree {labs}\tworkflowsx\n"
+        )),
+    );
+    let root = git(d, &["mktree"], Some(&format!("040000 tree {dotdir}\t.gitvault\n100644 blob {readme}\tREADME\n")));
+    let commit = Oid::new(&git(d, &["commit-tree", &root, "-m", "w"], None)).unwrap();
+
+    let files = f.store.files_under(f.repo, &commit, WORKFLOW_DIRS).await.unwrap();
+    assert_eq!(
+        files,
+        vec![
+            (".gitvault/workflows-lab/x.yml".to_owned(), Oid::new(&lab).unwrap()),
+            (".gitvault/workflows/ci.yml".to_owned(), Oid::new(&wf).unwrap()),
+        ]
+    );
+    // A tree peels to itself; a blob or a missing object has no files.
+    let tree = Oid::new(&root).unwrap();
+    assert_eq!(f.store.files_under(f.repo, &tree, WORKFLOW_DIRS).await.unwrap().len(), 2);
+    let blob = Oid::new(&readme).unwrap();
+    assert!(f.store.files_under(f.repo, &blob, WORKFLOW_DIRS).await.unwrap().is_empty());
+    assert!(f.store.files_under(f.repo, &zero(), WORKFLOW_DIRS).await.unwrap().is_empty());
+
+    let ci = ".gitvault/workflows/ci.yml";
+    assert_eq!(f.store.blob_at(f.repo, &commit, ci).await.unwrap(), Some(Oid::new(&wf).unwrap()));
+    assert_eq!(f.store.blob_at(f.repo, &commit, ".gitvault/workflows/none.yml").await.unwrap(), None);
+}

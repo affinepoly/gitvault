@@ -178,7 +178,7 @@ pub async fn create_for_user<B: ReposBackend>(
     respond(&cfg, async {
         let principal = authenticate(&*b, &headers)?;
         // control_access :create_repo, challenge: true
-        let Principal::Actor { id: actor } = principal else {
+        let Principal::Actor { id: actor, .. } = principal else {
             return Err(RError::status(401));
         };
         let owner = b.accounts().by_id(actor).ok_or_else(RError::not_found)?;

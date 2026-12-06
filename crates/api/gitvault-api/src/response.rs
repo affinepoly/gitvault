@@ -68,6 +68,15 @@ impl ApiError {
         json_response(self.status, &body)
     }
 
+    /// An authentication failure: a bad credential is 401 "Bad credentials";
+    /// a token store outage is 503, never 401 (fundamental 07, decision 2).
+    pub fn from_auth(e: &gitvault_core::auth::AuthError) -> Self {
+        match e {
+            gitvault_core::auth::AuthError::BadCredentials => Self::new(401, "Bad credentials"),
+            gitvault_core::auth::AuthError::Unavailable => Self::status(503),
+        }
+    }
+
     /// Fallback mapping from the error model (fundamental 04) for cases an
     /// endpoint does not translate itself.
     pub fn from_service(e: &ServiceError) -> Self {

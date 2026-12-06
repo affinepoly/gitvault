@@ -2,6 +2,19 @@
 //!
 //! One authenticator turns a credential into a `Principal`. One pure decision
 //! function answers "may this principal do this action on this repository?".
+//!
+//! A principal carries the credential it authenticated with, so authorization
+//! can apply "credentials only narrow" (fundamental 07, decision 5): the
+//! effective permission is the user's ability intersected with the
+//! credential's grant. `CredentialAuthorizer` is that intersection.
+//!
+//! User-layer authorizers (abilities) answer only for `Principal::user_id()`,
+//! which is `None` for a principal carrying a grant. So an authorizer that is
+//! used without `CredentialAuthorizer` around it denies token and app
+//! principals instead of silently ignoring their grant.
+
+use std::fmt;
+use std::sync::Arc;
 
 use crate::ids::RepoId;
 
@@ -9,7 +22,165 @@ use crate::ids::RepoId;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Principal {
     Anonymous,
-    Actor { id: u64 },
+    /// A user, and how they authenticated.
+    Actor { id: u64, credential: Credential },
+    /// A GitVault App installation (server-to-server token). It acts as its
+    /// bot user `bot_id` (legacy `Bot`, whose `ability_delegate` is the
+    /// installation) and is authorized by its grant alone.
+    Installation { installation_id: u64, bot_id: u64, grant: Grant },
+}
+
+impl Principal {
+    /// A user with a credential that does not narrow (a session, or a test).
+    pub fn actor(id: u64) -> Self {
+        Principal::Actor { id, credential: Credential::Full }
+    }
+
+    /// A user authenticated with a narrowing credential.
+    pub fn with_grant(id: u64, grant: Arc<dyn CredentialGrant>) -> Self {
+        Principal::Actor { id, credential: Credential::Grant(Grant(grant)) }
+    }
+
+    /// The acting user id: the user, or the installation's bot. For
+    /// attribution, protection allowances and hooks; never for authorization.
+    pub fn actor_id(&self) -> Option<u64> {
+        match self {
+            Principal::Anonymous => None,
+            Principal::Actor { id, .. } => Some(*id),
+            Principal::Installation { bot_id, .. } => Some(*bot_id),
+        }
+    }
+
+    /// The user id when the principal is a user whose credential does not
+    /// narrow. User-layer authorizers answer only for this.
+    pub fn user_id(&self) -> Option<u64> {
+        match self {
+            Principal::Actor { id, credential: Credential::Full } => Some(*id),
+            _ => None,
+        }
+    }
+
+    /// The narrowing grant, if any.
+    pub fn grant(&self) -> Option<&dyn CredentialGrant> {
+        match self {
+            Principal::Actor { credential: Credential::Grant(g), .. } | Principal::Installation { grant: g, .. } => {
+                Some(&*g.0)
+            }
+            _ => None,
+        }
+    }
+
+    /// The same principal without its credential: the user layer of the
+    /// intersection. `None` for anonymous and installations.
+    fn user_layer(&self) -> Option<Principal> {
+        match self {
+            Principal::Actor { id, .. } => Some(Principal::actor(*id)),
+            _ => None,
+        }
+    }
+}
+
+/// How a user authenticated.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Credential {
+    /// Does not narrow: a browser session, or a test principal.
+    Full,
+    /// A token whose grant narrows the user's abilities.
+    Grant(Grant),
+}
+
+/// A shared credential grant. Equality is identity: two principals are equal
+/// when they share the same grant object.
+#[derive(Clone)]
+pub struct Grant(pub Arc<dyn CredentialGrant>);
+
+impl Grant {
+    pub fn new(g: impl CredentialGrant + 'static) -> Self {
+        Grant(Arc::new(g))
+    }
+}
+
+impl fmt::Debug for Grant {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl PartialEq for Grant {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(Arc::as_ptr(&self.0) as *const (), Arc::as_ptr(&other.0) as *const ())
+    }
+}
+
+impl Eq for Grant {}
+
+/// Which kind of credential carries a grant. Chooses legacy messages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CredentialKind {
+    /// Classic personal access token (scopes).
+    PersonalAccessToken,
+    /// OAuth app token (scopes).
+    OauthApp,
+    /// Fine-grained personal access token (legacy "programmatic access").
+    FineGrainedToken,
+    /// GitVault App: installation token, or user-to-server token.
+    App,
+}
+
+impl CredentialKind {
+    /// The 403 message legacy `control_access` sets when the credential, not
+    /// the user, is what is missing (`server_to_server_authorizer.rb:37`,
+    /// `user_programmatic_access_authorizer.rb:10`).
+    pub fn forbidden_message(self) -> &'static str {
+        match self {
+            CredentialKind::App => "Resource not accessible by integration",
+            CredentialKind::FineGrainedToken | CredentialKind::PersonalAccessToken | CredentialKind::OauthApp => {
+                "Resource not accessible by personal access token"
+            }
+        }
+    }
+
+    /// Legacy `WorkflowUpdatesPolicy#bot_action_prohibited_message`.
+    pub fn workflow_prohibited_message(self, path: &str) -> String {
+        match self {
+            CredentialKind::App => {
+                format!("refusing to allow a GitVault App to create or update workflow `{path}` without `workflows` permission")
+            }
+            CredentialKind::PersonalAccessToken | CredentialKind::FineGrainedToken => {
+                format!("refusing to allow a Personal Access Token to create or update workflow `{path}` without `workflow` scope")
+            }
+            CredentialKind::OauthApp => {
+                format!("refusing to allow an OAuth App to create or update workflow `{path}` without `workflow` scope")
+            }
+        }
+    }
+}
+
+/// Repository facts a grant may need: visibility (public-repo scopes, apps'
+/// public reads) and owner (an installation on "all repositories" reaches
+/// only its target's repositories).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RepoFacts {
+    pub id: RepoId,
+    pub public: bool,
+    pub owner_id: u64,
+    pub owner_is_org: bool,
+}
+
+/// Facts per repository. `None` (unknown repository, or the store is down)
+/// makes a narrowing credential deny.
+pub trait RepoFactsSource: Send + Sync {
+    fn facts(&self, repo: RepoId) -> Option<RepoFacts>;
+}
+
+/// What a credential permits, independent of the user. Implemented by the
+/// domains that own the formats (classic scopes and fine-grained grants in
+/// `gitvault-auth`, installation grants in `gitvault-apps`).
+pub trait CredentialGrant: fmt::Debug + Send + Sync {
+    fn kind(&self) -> CredentialKind;
+    /// Whether the credential permits `action` on the repository. For a user
+    /// token this only narrows; for an installation it is the whole decision.
+    fn permits(&self, action: Action, repo: &RepoFacts) -> bool;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,6 +189,12 @@ pub enum Action {
     ReadRefs,
     /// Create, update, or delete a ref (legacy `:create_ref_v2`, `:update_ref_v2`, `:delete_ref_v2`).
     WriteRef,
+    /// Write a ref whose update creates or changes files under the workflow
+    /// directories (legacy `RefUpdates::WorkflowUpdatesPolicy`, checked by
+    /// `:repo_refs_writer` / `:repo_refs_updater`). For a user this is the
+    /// same ability as `WriteRef`; credentials need `workflow` scope or
+    /// `workflows: write`.
+    WriteWorkflowRef,
     /// Administer the repository.
     AdminRepo,
     /// Bypass branch protection rules whose enforcement level is "non-admins"
@@ -39,14 +216,145 @@ pub trait Authorizer: Send + Sync {
     fn decide(&self, principal: &Principal, action: Action, repo: RepoId) -> Decision;
 }
 
+/// "Credentials only narrow" (fundamental 07, decision 5).
+///
+/// - anonymous and full-credential users: the user authorizer's answer;
+/// - token users: the user authorizer's answer for the bare user, AND the
+///   credential's grant;
+/// - installations: the grant alone (legacy server-to-server authorization
+///   reads the installation's permissions, not a user's abilities).
+pub struct CredentialAuthorizer<U, F> {
+    pub users: U,
+    pub facts: F,
+}
+
+impl<U, F> CredentialAuthorizer<U, F> {
+    pub fn new(users: U, facts: F) -> Self {
+        Self { users, facts }
+    }
+}
+
+impl<U: Authorizer, F: RepoFactsSource> Authorizer for CredentialAuthorizer<U, F> {
+    fn decide(&self, principal: &Principal, action: Action, repo: RepoId) -> Decision {
+        let Some(grant) = principal.grant() else {
+            return self.users.decide(principal, action, repo);
+        };
+        let Some(facts) = self.facts.facts(repo) else { return Decision::Deny };
+        if !grant.permits(action, &facts) {
+            return Decision::Deny;
+        }
+        match principal.user_layer() {
+            Some(user) => self.users.decide(&user, action, repo),
+            None => Decision::Allow,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AuthError {
     /// A credential was sent and is not valid. Legacy: 401 "Bad credentials".
     BadCredentials,
+    /// The credential could not be checked (token store outage). Not the
+    /// caller's fault: 503, never 401.
+    Unavailable,
 }
 
 /// The only code that reads credentials (fundamental 07, decision 4).
 /// `None` means no credential was sent, which yields `Principal::Anonymous`.
 pub trait Authenticator: Send + Sync {
     fn authenticate(&self, credential: Option<&str>) -> Result<Principal, AuthError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug)]
+    struct Only(Action);
+    impl CredentialGrant for Only {
+        fn kind(&self) -> CredentialKind {
+            CredentialKind::FineGrainedToken
+        }
+        fn permits(&self, action: Action, _: &RepoFacts) -> bool {
+            action == self.0
+        }
+    }
+
+    struct Users;
+    impl Authorizer for Users {
+        fn decide(&self, p: &Principal, a: Action, _: RepoId) -> Decision {
+            // User 1 may read and write; nobody may administer.
+            match (p.user_id(), a) {
+                (Some(1), Action::ReadRefs | Action::WriteRef) => Decision::Allow,
+                _ => Decision::Deny,
+            }
+        }
+    }
+
+    struct Facts(bool);
+    impl RepoFactsSource for Facts {
+        fn facts(&self, id: RepoId) -> Option<RepoFacts> {
+            self.0.then_some(RepoFacts { id, public: false, owner_id: 9, owner_is_org: true })
+        }
+    }
+
+    const ALL: [Action; 5] = [
+        Action::ReadRefs,
+        Action::WriteRef,
+        Action::WriteWorkflowRef,
+        Action::AdminRepo,
+        Action::BypassBranchProtection,
+    ];
+
+    #[test]
+    fn credentials_only_narrow() {
+        let repo = RepoId::new(1).unwrap();
+        let a = CredentialAuthorizer::new(Users, Facts(true));
+        for granted in ALL {
+            let p = Principal::with_grant(1, Arc::new(Only(granted)));
+            for act in ALL {
+                let user = a.decide(&Principal::actor(1), act, repo);
+                let tok = a.decide(&p, act, repo);
+                // Never wider than the user, never wider than the grant.
+                assert!(tok == Decision::Deny || user == Decision::Allow, "{granted:?} {act:?}");
+                assert!(tok == Decision::Deny || act == granted, "{granted:?} {act:?}");
+                // Exactly the intersection.
+                let expect = user == Decision::Allow && act == granted;
+                assert_eq!(tok == Decision::Allow, expect);
+            }
+        }
+    }
+
+    #[test]
+    fn grant_principals_fail_closed_without_the_composite() {
+        let repo = RepoId::new(1).unwrap();
+        let p = Principal::with_grant(1, Arc::new(Only(Action::ReadRefs)));
+        assert_eq!(Users.decide(&p, Action::ReadRefs, repo), Decision::Deny);
+        assert_eq!(p.actor_id(), Some(1));
+        assert_eq!(p.user_id(), None);
+    }
+
+    #[test]
+    fn installations_use_the_grant_and_unknown_repos_deny() {
+        let repo = RepoId::new(1).unwrap();
+        let inst = Principal::Installation {
+            installation_id: 5,
+            bot_id: 77,
+            grant: Grant::new(Only(Action::AdminRepo)),
+        };
+        let a = CredentialAuthorizer::new(Users, Facts(true));
+        assert_eq!(a.decide(&inst, Action::AdminRepo, repo), Decision::Allow);
+        assert_eq!(a.decide(&inst, Action::ReadRefs, repo), Decision::Deny);
+        let blind = CredentialAuthorizer::new(Users, Facts(false));
+        assert_eq!(blind.decide(&inst, Action::AdminRepo, repo), Decision::Deny);
+        // Full-credential users do not need facts.
+        assert_eq!(blind.decide(&Principal::actor(1), Action::ReadRefs, repo), Decision::Allow);
+    }
+
+    #[test]
+    fn grant_equality_is_identity() {
+        let g = Grant::new(Only(Action::ReadRefs));
+        assert_eq!(g, g.clone());
+        assert_ne!(g, Grant::new(Only(Action::ReadRefs)));
+    }
 }

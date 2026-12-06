@@ -7,7 +7,7 @@ use std::future::Future;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 
-use crate::auth::{Action, AuthError, Authenticator, Authorizer, Decision, Principal};
+use crate::auth::{Action, AuthError, Authenticator, Authorizer, Decision, Principal, RepoFacts, RepoFactsSource};
 use crate::error::{GitError, StorageError};
 use crate::ids::RepoId;
 use crate::ports::{
@@ -27,6 +27,8 @@ pub struct MemRefs {
     ancestry: Mutex<HashSet<(Oid, Oid)>>,
     /// Commits whose history (as pushed) contains a merge commit.
     merges: Mutex<HashSet<Oid>>,
+    /// Blobs `path -> oid` in the tree of a commit.
+    trees: Mutex<HashMap<Oid, BTreeMap<String, Oid>>>,
     cas_calls: AtomicU32,
 }
 
@@ -50,6 +52,11 @@ impl MemRefs {
     /// Marks `new` as bringing a merge commit into any range it ends.
     pub fn add_merge_tip(&self, new: Oid) {
         self.merges.lock().unwrap().insert(new);
+    }
+
+    /// Sets the blob at `path` in the tree of `commit`.
+    pub fn add_file(&self, commit: Oid, path: &str, blob: Oid) {
+        self.trees.lock().unwrap().entry(commit).or_default().insert(path.to_owned(), blob);
     }
 
     pub fn cas_calls(&self) -> u32 {
@@ -140,6 +147,37 @@ impl RefReader for MemRefs {
         _exclude: Option<&'a Oid>,
     ) -> impl Future<Output = Result<bool, GitError>> + Send + 'a {
         std::future::ready(Ok(self.merges.lock().unwrap().contains(new)))
+    }
+
+    fn files_under<'a>(
+        &'a self,
+        _repo: RepoId,
+        commitish: &'a Oid,
+        dirs: &'a [&'a str],
+    ) -> impl Future<Output = Result<Vec<(String, Oid)>, GitError>> + Send + 'a {
+        let files = self
+            .trees
+            .lock()
+            .unwrap()
+            .get(commitish)
+            .map(|t| {
+                t.iter()
+                    .filter(|(p, _)| dirs.iter().any(|d| p.starts_with(d)))
+                    .map(|(p, o)| (p.clone(), o.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        std::future::ready(Ok(files))
+    }
+
+    fn blob_at<'a>(
+        &'a self,
+        _repo: RepoId,
+        commitish: &'a Oid,
+        path: &'a str,
+    ) -> impl Future<Output = Result<Option<Oid>, GitError>> + Send + 'a {
+        let oid = self.trees.lock().unwrap().get(commitish).and_then(|t| t.get(path).cloned());
+        std::future::ready(Ok(oid))
     }
 }
 
@@ -255,7 +293,7 @@ impl From<Action> for ActionKey {
     fn from(a: Action) -> Self {
         match a {
             Action::ReadRefs => Self::Read,
-            Action::WriteRef => Self::Write,
+            Action::WriteRef | Action::WriteWorkflowRef => Self::Write,
             Action::AdminRepo | Action::BypassBranchProtection => Self::Admin,
         }
     }
@@ -276,15 +314,17 @@ impl Authorizer for MemGrants {
         if action == Action::ReadRefs && self.public.lock().unwrap().contains(&repo) {
             return Decision::Allow;
         }
-        let allowed = match principal {
-            Principal::Anonymous => false,
-            Principal::Actor { id } => {
+        // User layer only: a principal carrying a credential grant is denied
+        // unless `CredentialAuthorizer` strips it (see `auth`).
+        let allowed = match principal.user_id() {
+            None => false,
+            Some(id) => {
                 let grants = self.grants.lock().unwrap();
-                let has = |k: ActionKey| grants.contains(&(*id, k, repo));
+                let has = |k: ActionKey| grants.contains(&(id, k, repo));
                 // Admin implies write; write implies read.
                 match action {
                     Action::ReadRefs => has(ActionKey::Read) || has(ActionKey::Write) || has(ActionKey::Admin),
-                    Action::WriteRef => has(ActionKey::Write) || has(ActionKey::Admin),
+                    Action::WriteRef | Action::WriteWorkflowRef => has(ActionKey::Write) || has(ActionKey::Admin),
                     // The fake treats bypass as part of admin.
                     Action::AdminRepo | Action::BypassBranchProtection => has(ActionKey::Admin),
                 }
@@ -294,15 +334,45 @@ impl Authorizer for MemGrants {
     }
 }
 
-/// Maps literal tokens to actors. A token not in the table is bad credentials.
+/// Maps literal tokens to principals. A token not in the table is bad
+/// credentials; `fail_unavailable` simulates a token store outage.
 #[derive(Default)]
 pub struct MemTokens {
-    tokens: Mutex<HashMap<String, u64>>,
+    tokens: Mutex<HashMap<String, Principal>>,
+    unavailable: std::sync::atomic::AtomicBool,
 }
 
 impl MemTokens {
+    /// A token for `actor` that does not narrow.
     pub fn insert(&self, token: &str, actor: u64) {
-        self.tokens.lock().unwrap().insert(token.to_owned(), actor);
+        self.insert_principal(token, Principal::actor(actor));
+    }
+
+    /// A token resolving to any principal (a grant-carrying user, an installation).
+    pub fn insert_principal(&self, token: &str, principal: Principal) {
+        self.tokens.lock().unwrap().insert(token.to_owned(), principal);
+    }
+
+    pub fn fail_unavailable(&self, on: bool) {
+        self.unavailable.store(on, Ordering::SeqCst);
+    }
+}
+
+/// Repository facts per repository.
+#[derive(Default)]
+pub struct MemRepoFacts {
+    facts: Mutex<HashMap<RepoId, RepoFacts>>,
+}
+
+impl MemRepoFacts {
+    pub fn insert(&self, facts: RepoFacts) {
+        self.facts.lock().unwrap().insert(facts.id, facts);
+    }
+}
+
+impl RepoFactsSource for MemRepoFacts {
+    fn facts(&self, repo: RepoId) -> Option<RepoFacts> {
+        self.facts.lock().unwrap().get(&repo).copied()
     }
 }
 
@@ -310,13 +380,8 @@ impl Authenticator for MemTokens {
     fn authenticate(&self, credential: Option<&str>) -> Result<Principal, AuthError> {
         match credential {
             None => Ok(Principal::Anonymous),
-            Some(token) => self
-                .tokens
-                .lock()
-                .unwrap()
-                .get(token)
-                .map(|&id| Principal::Actor { id })
-                .ok_or(AuthError::BadCredentials),
+            Some(_) if self.unavailable.load(Ordering::SeqCst) => Err(AuthError::Unavailable),
+            Some(token) => self.tokens.lock().unwrap().get(token).cloned().ok_or(AuthError::BadCredentials),
         }
     }
 }

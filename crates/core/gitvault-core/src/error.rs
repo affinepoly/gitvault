@@ -63,6 +63,10 @@ pub enum Rejection {
     HookFailed { output: String },
     /// A name the write path refuses (legacy `Git::Ref::InvalidName`).
     InvalidName(String),
+    /// The credential (token or app installation) lacks `workflow` scope or
+    /// `workflows: write` and the update creates or changes a workflow file
+    /// (legacy `RefUpdates::WorkflowUpdatesPolicy`). `path` is the first such file.
+    WorkflowUpdate { path: String, kind: crate::auth::CredentialKind },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

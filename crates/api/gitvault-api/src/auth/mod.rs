@@ -34,7 +34,7 @@ use base64::Engine;
 use gitvault_auth::format;
 use gitvault_auth::scopes;
 use gitvault_auth::{Clock, TokenAuthenticator, TokenInfo, TokenStore};
-use gitvault_core::auth::Principal;
+use gitvault_core::auth::{Credential, Principal};
 
 use crate::response::ApiError;
 use crate::ApiConfig;
@@ -212,16 +212,17 @@ pub fn authenticate_request<B: AuthBackend>(
         let info = b
             .authenticator()
             .authenticate_token(token)
-            .map_err(|_| bad_credentials())?;
+            .map_err(|e| ApiError::from_auth(&e))?;
         return Ok(AuthOutcome {
-            principal: Principal::Actor { id: info.actor_id },
+            principal: Principal::Actor { id: info.actor_id, credential: Credential::Grant(info.grant.clone()) },
             token: Some(info),
         });
     }
     let login = creds.login.as_deref().unwrap_or_default();
     let password = creds.password.as_deref().unwrap_or_default();
     match b.verify_password(login, password) {
-        Some(id) => Ok(AuthOutcome { principal: Principal::Actor { id }, token: None }),
+        // Password authentication does not narrow (legacy basic auth acts with full access).
+        Some(id) => Ok(AuthOutcome { principal: Principal::actor(id), token: None }),
         None => Err(bad_credentials()),
     }
 }

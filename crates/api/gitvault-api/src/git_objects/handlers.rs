@@ -8,7 +8,7 @@ use axum::http::{header, HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
-use gitvault_core::auth::{Action, AuthError, Authenticator, Authorizer, Decision, Principal};
+use gitvault_core::auth::{Action, Authenticator, Authorizer, Decision, Principal};
 use gitvault_core::error::GitError;
 use gitvault_core::ids::RepoId;
 use gitvault_core::ports::{RefReader, RepoDirectory, RepoInfo};
@@ -121,7 +121,10 @@ fn authenticate<B: ObjectsBackend>(b: &B, headers: &HeaderMap) -> Result<Princip
             Some(token.trim().to_owned())
         }
     };
-    b.authn().authenticate(credential.as_deref()).map_err(|AuthError::BadCredentials| bad())
+    b.authn().authenticate(credential.as_deref()).map_err(|e| match e {
+        gitvault_core::auth::AuthError::BadCredentials => bad(),
+        gitvault_core::auth::AuthError::Unavailable => Fail::status(503),
+    })
 }
 
 /// `find_repo!` + `control_access`. The legacy read actions (`get_commit`,

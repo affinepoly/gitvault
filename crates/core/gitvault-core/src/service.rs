@@ -24,6 +24,9 @@ use crate::protection::{self, Actor, Facts, Outcome, UpdateKind};
 use crate::rulesets::{self, BypassContext, Combined};
 use crate::refs::UpdateRef;
 
+/// Legacy `WorkflowUpdatesPolicy::WORKFLOW_DIRS`.
+pub const WORKFLOW_DIRS: &[&str] = &[".gitvault/workflows/", ".gitvault/workflows-lab/"];
+
 /// Legacy `GitVault::MAX_REF_LENGTH`.
 pub const MAX_REF_LENGTH: usize = 255;
 
@@ -80,6 +83,9 @@ where
         // 1. authorize: no write yet.
         let cmd = authorize(self.authz, principal, cmd)?.into_inner();
 
+        // 1b. workflow files: tokens and apps only (legacy `workflow_scope_missing?`).
+        self.check_workflow_files(principal, &cmd).await?;
+
         // 2. rules: rulesets and classic branch protections.
         self.check_rules(principal, &cmd).await?;
 
@@ -114,10 +120,7 @@ where
         let outbox = [OutboxEnvelope {
             repo: cmd.repo,
             occurred_at: UnixMillis::now(),
-            actor: match principal {
-                Principal::Actor { id } => Some(*id),
-                Principal::Anonymous => None,
-            },
+            actor: principal.actor_id(),
             payload: OutboxPayload::RefUpdated {
                 ref_name: cmd.name.clone(),
                 before: cmd.expected_old.clone(),
@@ -135,6 +138,35 @@ where
                 Err(ServiceError::Storage(e))
             }
         }
+    }
+
+    /// Legacy `RefUpdates::WorkflowUpdatesPolicy#check_ref_update`, as the
+    /// ref API calls it (`git_refs.rb:181`, `:226`): `before_oid` is the null
+    /// oid, so every workflow file in the new tree is considered. Only
+    /// principals carrying a credential grant are checked
+    /// (`workflow_scope_missing?` is false for sessions); a grant with
+    /// `WriteWorkflowRef` skips the diff. Deletions add no files. A file whose
+    /// blob already sits at the same path on any branch is allowed
+    /// (`files_missing_from_branches`).
+    async fn check_workflow_files(&self, principal: &Principal, cmd: &UpdateRef) -> Result<(), ServiceError> {
+        let Some(grant) = principal.grant() else { return Ok(()) };
+        if cmd.is_delete() || self.authz.decide(principal, Action::WriteWorkflowRef, cmd.repo) == Decision::Allow {
+            return Ok(());
+        }
+        let files = self.refs.files_under(cmd.repo, &cmd.new, WORKFLOW_DIRS).await?;
+        if files.is_empty() {
+            return Ok(());
+        }
+        let branches = self.refs.list_refs(cmd.repo, "refs/heads/").await?;
+        'files: for (path, oid) in files {
+            for b in &branches {
+                if self.refs.blob_at(cmd.repo, &b.oid, &path).await?.as_ref() == Some(&oid) {
+                    continue 'files;
+                }
+            }
+            return Err(ServiceError::Rejected(Rejection::WorkflowUpdate { path, kind: grant.kind() }));
+        }
+        Ok(())
     }
 
     /// Legacy `Git::Ref#check_rules` (`ref.rb:1299`): one rule suite with the
@@ -173,10 +205,7 @@ where
             false
         };
         let facts = Facts { kind, fast_forward, contains_merge_commit };
-        let actor_id = match principal {
-            Principal::Actor { id } => Some(*id),
-            Principal::Anonymous => None,
-        };
+        let actor_id = principal.actor_id();
 
         let ruleset_eval = if sets.rulesets.is_empty() {
             rulesets::Evaluation::default()

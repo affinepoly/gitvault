@@ -32,7 +32,7 @@ mod tests {
         let (prot, hooks) = (MemProtections::default(), MemHooks::default());
         let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default() };
 
-        let out = svc.update_ref(&Principal::Actor { id: 7 }, update(A, B)).await.unwrap();
+        let out = svc.update_ref(&Principal::actor(7), update(A, B)).await.unwrap();
 
         assert_eq!(out.after, oid(B));
         assert_eq!(refs.get(repo(), &name()), Some(oid(B)));
@@ -215,5 +215,116 @@ mod tests {
 
         svc.update_ref(&Principal::Anonymous, update(A, B)).await.unwrap();
         assert_eq!(refs.get(repo(), &name()), Some(oid(B)));
+    }
+
+    mod workflows {
+        use super::*;
+        use crate::auth::{Action, CredentialAuthorizer, CredentialGrant, CredentialKind, Grant, RepoFacts};
+        use crate::error::Rejection;
+        use crate::memory::{MemGrants, MemRepoFacts};
+        use std::sync::Arc;
+
+        const W1: &str = "3333333333333333333333333333333333333333";
+        const W2: &str = "4444444444444444444444444444444444444444";
+
+        /// Writes refs; `workflows` adds the workflow permission.
+        #[derive(Debug)]
+        struct Tok {
+            workflows: bool,
+            kind: CredentialKind,
+        }
+        impl CredentialGrant for Tok {
+            fn kind(&self) -> CredentialKind {
+                self.kind
+            }
+            fn permits(&self, a: Action, _: &RepoFacts) -> bool {
+                match a {
+                    Action::ReadRefs | Action::WriteRef => true,
+                    Action::WriteWorkflowRef => self.workflows,
+                    _ => false,
+                }
+            }
+        }
+
+        struct Fx {
+            refs: MemRefs,
+            authz: CredentialAuthorizer<MemGrants, MemRepoFacts>,
+        }
+
+        /// `main` at A has `ci.yml` = W1. B changes it to W2 and adds a README.
+        fn fx() -> Fx {
+            let refs = MemRefs::default();
+            refs.set(repo(), &name(), oid(A));
+            refs.add_file(oid(A), ".gitvault/workflows/ci.yml", oid(W1));
+            refs.add_file(oid(B), ".gitvault/workflows/ci.yml", oid(W2));
+            refs.add_file(oid(B), "README", oid(W1));
+            let users = MemGrants::default();
+            users.grant(7, Action::WriteRef, repo());
+            let facts = MemRepoFacts::default();
+            facts.insert(RepoFacts { id: repo(), public: false, owner_id: 1, owner_is_org: false });
+            Fx { refs, authz: CredentialAuthorizer::new(users, facts) }
+        }
+
+        async fn run(f: &Fx, p: &Principal, cmd: UpdateRef) -> Result<(), ServiceError> {
+            let (db, rec, prot, hooks) = (MemDb::default(), MemReconcile::default(), MemProtections::default(), MemHooks::default());
+            let svc = UpdateRefService { refs: &f.refs, tx: &db, reconcile: &rec, authz: &f.authz, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default() };
+            svc.update_ref(p, cmd).await.map(|_| ())
+        }
+
+        fn token(workflows: bool, kind: CredentialKind) -> Principal {
+            Principal::with_grant(7, Arc::new(Tok { workflows, kind }))
+        }
+
+        #[tokio::test]
+        async fn token_without_workflow_scope_cannot_change_workflow_files() {
+            let f = fx();
+            let err = run(&f, &token(false, CredentialKind::PersonalAccessToken), update(A, B)).await.unwrap_err();
+            assert_eq!(
+                err,
+                ServiceError::Rejected(Rejection::WorkflowUpdate {
+                    path: ".gitvault/workflows/ci.yml".into(),
+                    kind: CredentialKind::PersonalAccessToken
+                })
+            );
+            assert_eq!(f.refs.cas_calls(), 0);
+        }
+
+        #[tokio::test]
+        async fn workflow_scope_or_session_may_change_workflow_files() {
+            let f = fx();
+            run(&f, &token(true, CredentialKind::PersonalAccessToken), update(A, B)).await.unwrap();
+            let f = fx();
+            run(&f, &Principal::actor(7), update(A, B)).await.unwrap();
+        }
+
+        #[tokio::test]
+        async fn installation_without_workflows_permission_is_rejected() {
+            let f = fx();
+            let inst = Principal::Installation {
+                installation_id: 1,
+                bot_id: 99,
+                grant: Grant::new(Tok { workflows: false, kind: CredentialKind::App }),
+            };
+            let err = run(&f, &inst, update(A, B)).await.unwrap_err();
+            assert!(matches!(err, ServiceError::Rejected(Rejection::WorkflowUpdate { kind: CredentialKind::App, .. })));
+        }
+
+        #[tokio::test]
+        async fn files_already_on_a_branch_and_deletions_are_allowed() {
+            // B's workflow blob is already on another branch.
+            let f = fx();
+            let other = RefName::new("refs/heads/other").unwrap();
+            f.refs.set(repo(), &other, oid(W2));
+            f.refs.add_file(oid(W2), ".gitvault/workflows/ci.yml", oid(W2));
+            run(&f, &token(false, CredentialKind::FineGrainedToken), update(A, B)).await.unwrap();
+
+            // Unchanged workflow file (still at its `main` blob).
+            let f = fx();
+            f.refs.add_file(oid(B), ".gitvault/workflows/ci.yml", oid(W1));
+            run(&f, &token(false, CredentialKind::FineGrainedToken), update(A, B)).await.unwrap();
+
+            let f = fx();
+            run(&f, &token(false, CredentialKind::FineGrainedToken), update(A, Z)).await.unwrap();
+        }
     }
 }

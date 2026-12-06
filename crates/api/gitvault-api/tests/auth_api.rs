@@ -22,7 +22,6 @@ use gitvault_auth::{
     FineGrantedAccess, FixedClock, MemTokenStore, StoredToken, TokenAccess, TokenAuthenticator,
     TokenKind, TokenStore,
 };
-use gitvault_core::auth::Principal;
 
 const NOW: u64 = 1_700_000_000;
 const ACTOR: u64 = 7;
@@ -95,9 +94,9 @@ fn app(b: Arc<TestBackend>) -> Router {
         .route(
             "/whoami",
             get(|Extension(o): Extension<AuthOutcome>| async move {
-                let id = match o.principal {
-                    Principal::Anonymous => Value::Null,
-                    Principal::Actor { id } => json!(id),
+                let id = match o.principal.actor_id() {
+                    None => Value::Null,
+                    Some(id) => json!(id),
                 };
                 axum::Json(json!({ "id": id }))
             }),

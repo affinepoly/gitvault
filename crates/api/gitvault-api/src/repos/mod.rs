@@ -215,7 +215,10 @@ fn authenticate<B: ReposBackend>(b: &B, headers: &HeaderMap) -> Result<Principal
     };
     b.authn()
         .authenticate(credential.as_deref())
-        .map_err(|AuthError::BadCredentials| bad())
+        .map_err(|e| match e {
+            AuthError::BadCredentials => bad(),
+            AuthError::Unavailable => RError::status(503),
+        })
 }
 
 /// An `AbilityStore` that answers `repo()` for one repository from its row and
@@ -289,19 +292,22 @@ pub(crate) fn access<B: ReposBackend>(
     let public_read = repo.visibility.is_public().then_some(RepoRole::Read);
     match principal {
         Principal::Anonymous => Access { role: public_read, logged_in: false },
-        Principal::Actor { id } => {
+        // Credentials do not narrow here yet (this module is not mounted).
+        Principal::Actor { id, .. } => {
             let eff = gitvault_authz::effective_permission(&overlay, *id, repo.id)
                 .map(|e| e.role)
                 .unwrap_or(None);
             Access { role: eff.max(public_read), logged_in: true }
         }
+        // App installations are not modelled in this module: public read only.
+        Principal::Installation { .. } => Access { role: public_read, logged_in: true },
     }
 }
 
 pub(crate) fn org_role<B: ReposBackend>(b: &B, principal: &Principal, org: u64) -> Option<OrgRole> {
     match principal {
-        Principal::Actor { id } => b.abilities().org_role(*id, org).ok().flatten(),
-        Principal::Anonymous => None,
+        Principal::Actor { id, .. } => b.abilities().org_role(*id, org).ok().flatten(),
+        Principal::Anonymous | Principal::Installation { .. } => None,
     }
 }
 

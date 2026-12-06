@@ -6,7 +6,7 @@
 //! `ProtectedBranch#can_override_protection?` for bots
 //! (packages/branch_protections/app/models/protected_branch.rb:1676-1677).
 
-use gitvault_core::auth::{Action, Decision};
+use gitvault_core::auth::{Action, CredentialGrant, CredentialKind, Decision, Grant, Principal, RepoFacts};
 use gitvault_core::RepoId;
 
 use crate::integration::Account;
@@ -32,9 +32,12 @@ pub fn repository_permission_levels(grant: &AccessGrant, repo: RepoId, repo_owne
 /// if no app permission grants it.
 ///
 /// - `ReadRefs`: `contents: read` (get-ref, list-matching-refs, list-refs).
-/// - `WriteRef`: `contents: write` (create/update/delete-ref). Legacy also
-///   requires `workflows: write` when the update changes files under
-///   `.github/workflows` (`workflow_file_edits_rejected`); see gaps.
+/// - `WriteRef`: `contents: write` (create/update/delete-ref).
+/// - `WriteWorkflowRef`: `workflows: write`, on top of `contents: write`
+///   (`decide` checks both). Legacy `workflow_file_edits_rejected`
+///   (programmatic_access.yaml:11594) and
+///   `WorkflowUpdatesPolicy#auth_via_integration_without_workflow_permission`
+///   (`repository.resources.workflows.writable_by?(installation)`).
 /// - `BypassBranchProtection`: `administration: write` (protected_branch.rb:1676-1677).
 /// - `AdminRepo`: `None`. Legacy `repo.adminable_by?(bot)` resolves through
 ///   abilities, not one fine-grained permission; this port fails closed.
@@ -42,6 +45,7 @@ pub fn required_permission(action: Action) -> Option<(&'static str, Level)> {
     match action {
         Action::ReadRefs => Some(("contents", Level::Read)),
         Action::WriteRef => Some(("contents", Level::Write)),
+        Action::WriteWorkflowRef => Some(("workflows", Level::Write)),
         Action::BypassBranchProtection => Some(("administration", Level::Write)),
         Action::AdminRepo => None,
     }
@@ -63,10 +67,36 @@ pub fn decide(
     let Some((resource, min)) = required_permission(action) else {
         return Decision::Deny;
     };
-    match repository_permission_levels(grant, repo, repo_owner).get(resource) {
-        Some(level) if *level >= min => Decision::Allow,
-        _ => Decision::Deny,
+    let levels = repository_permission_levels(grant, repo, repo_owner);
+    let at_least = |r: &str, min: Level| levels.get(r).is_some_and(|l| *l >= min);
+    let contents_too = action != Action::WriteWorkflowRef || at_least("contents", Level::Write);
+    if at_least(resource, min) && contents_too {
+        Decision::Allow
+    } else {
+        Decision::Deny
     }
+}
+
+/// An installation token's grant as a `gitvault_core::auth::CredentialGrant`,
+/// so `CredentialAuthorizer` can apply `decide` to `Principal::Installation`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstallationGrant(pub AccessGrant);
+
+impl CredentialGrant for InstallationGrant {
+    fn kind(&self) -> CredentialKind {
+        CredentialKind::App
+    }
+
+    fn permits(&self, action: Action, repo: &RepoFacts) -> bool {
+        let owner = if repo.owner_is_org { Account::org(repo.owner_id) } else { Account::user(repo.owner_id) };
+        decide(&self.0, action, repo.id, owner, repo.public) == Decision::Allow
+    }
+}
+
+/// The principal for a server-to-server request with `grant`, acting as
+/// the app's bot user `bot_id` (legacy `Bot#ability_delegate` is the installation).
+pub fn installation_principal(grant: AccessGrant, bot_id: u64) -> Principal {
+    Principal::Installation { installation_id: grant.installation_id.0, bot_id, grant: Grant::new(InstallationGrant(grant)) }
 }
 
 #[cfg(test)]
@@ -111,5 +141,35 @@ mod tests {
         assert_eq!(decide(&read, Action::BypassBranchProtection, r1, owner, false), Decision::Allow);
         // `All` reaches only the target's own repositories.
         assert_eq!(decide(&read, Action::ReadRefs, r1, Account::org(11), false), Decision::Deny);
+    }
+
+    #[test]
+    fn workflow_writes_need_workflows_and_contents() {
+        let r1 = RepoId::new(1).unwrap();
+        let owner = Account::org(10);
+        let sel = || RepositorySelection::Selected([r1].into());
+        let c = grant(&[("contents", Level::Write)], sel());
+        assert_eq!(decide(&c, Action::WriteWorkflowRef, r1, owner, false), Decision::Deny);
+        let w = grant(&[("workflows", Level::Write)], sel());
+        assert_eq!(decide(&w, Action::WriteWorkflowRef, r1, owner, false), Decision::Deny);
+        let both = grant(&[("contents", Level::Write), ("workflows", Level::Write)], sel());
+        assert_eq!(decide(&both, Action::WriteWorkflowRef, r1, owner, false), Decision::Allow);
+    }
+
+    #[test]
+    fn installation_principal_goes_through_the_credential_authorizer() {
+        use gitvault_core::auth::{Authorizer, CredentialAuthorizer};
+        use gitvault_core::memory::{DenyAll, MemRepoFacts};
+        let r1 = RepoId::new(1).unwrap();
+        let facts = MemRepoFacts::default();
+        facts.insert(RepoFacts { id: r1, public: false, owner_id: 10, owner_is_org: true });
+        let p = installation_principal(grant(&[("contents", Level::Write)], RepositorySelection::All), 500);
+        assert_eq!(p.actor_id(), Some(500));
+        assert_eq!(p.user_id(), None);
+        // The user layer is not consulted for installations.
+        let a = CredentialAuthorizer::new(DenyAll, facts);
+        assert_eq!(a.decide(&p, Action::WriteRef, r1), Decision::Allow);
+        assert_eq!(a.decide(&p, Action::WriteWorkflowRef, r1), Decision::Deny);
+        assert_eq!(a.decide(&p, Action::WriteRef, RepoId::new(2).unwrap()), Decision::Deny);
     }
 }

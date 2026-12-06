@@ -59,7 +59,7 @@ async fn hook_receives_the_ref_line_and_environment() {
     let s = setup(Duration::from_secs(5));
     // Rejects with what it saw, so the test can inspect it.
     script(&s.hooks_dir, "10-echo", r#"read line; echo "in=$line actor=$GITVAULT_ACTOR_ID repo=$GITVAULT_REPO_ID"; exit 1"#);
-    let out = s.runner.run(&cmd(), &Principal::Actor { id: 7 }).await.unwrap();
+    let out = s.runner.run(&cmd(), &Principal::actor(7)).await.unwrap();
     assert_eq!(
         out,
         HookOutcome::Rejected { output: format!("in={OLD} {NEW} refs/heads/main actor=7 repo=42\n") }

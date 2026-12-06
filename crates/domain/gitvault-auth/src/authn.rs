@@ -10,7 +10,11 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use gitvault_core::auth::{AuthError, Authenticator, Principal};
+use std::sync::Arc;
+
+use gitvault_core::auth::{AuthError, Authenticator, Credential, Grant, Principal};
+
+use crate::credential::TokenGrant;
 
 use crate::format::{self, TokenKind};
 use crate::scopes;
@@ -63,6 +67,8 @@ pub struct TokenInfo {
     pub fine_grained: Option<FineGrantedAccess>,
     /// Unix seconds.
     pub expires_at: Option<u64>,
+    /// What the token permits; carried on the `Principal`.
+    pub grant: Grant,
 }
 
 impl TokenInfo {
@@ -107,11 +113,12 @@ impl<S: TokenStore, C: Clock> TokenAuthenticator<S, C> {
             return Err(AuthError::BadCredentials);
         }
         let hashed = format::hash_token(raw);
-        // A store failure fails closed (fundamental 07, decision 2).
+        // A store failure fails closed (fundamental 07, decision 2), as a
+        // 503 rather than a 401: the credential may well be valid.
         let token = self
             .store
             .find_by_hash(&hashed)
-            .map_err(|_| AuthError::BadCredentials)?
+            .map_err(|_| AuthError::Unavailable)?
             .ok_or(AuthError::BadCredentials)?;
         if token.kind != kind {
             return Err(AuthError::BadCredentials);
@@ -124,6 +131,7 @@ impl<S: TokenStore, C: Clock> TokenAuthenticator<S, C> {
             // Best effort, as the legacy bump job is.
             let _ = self.store.bump(token.id, now);
         }
+        let grant = TokenGrant::new(kind, &token.access);
         let (scopes, fine_grained) = match &token.access {
             TokenAccess::Scopes(s) => (Some(scopes::access_level_from(s)), None),
             TokenAccess::FineGrained(g) => (None, Some(g.clone())),
@@ -135,6 +143,7 @@ impl<S: TokenStore, C: Clock> TokenAuthenticator<S, C> {
             scopes,
             fine_grained,
             expires_at: token.expires_at,
+            grant: Grant(Arc::new(grant)),
         })
     }
 }
@@ -145,7 +154,7 @@ impl<S: TokenStore, C: Clock> Authenticator for TokenAuthenticator<S, C> {
             None => Ok(Principal::Anonymous),
             Some(raw) => self
                 .authenticate_token(raw)
-                .map(|info| Principal::Actor { id: info.actor_id }),
+                .map(|info| Principal::Actor { id: info.actor_id, credential: Credential::Grant(info.grant) }),
         }
     }
 }
@@ -180,12 +189,37 @@ mod tests {
     #[test]
     fn authenticates_and_bumps() {
         let (a, raw) = setup(Some(2_000));
-        assert_eq!(a.authenticate(Some(&raw)), Ok(Principal::Actor { id: 99 }));
+        let p = a.authenticate(Some(&raw)).unwrap();
+        assert_eq!((p.actor_id(), p.user_id()), (Some(99), None));
+        let g = p.grant().expect("token principals carry their grant");
+        assert_eq!(g.kind(), gitvault_core::auth::CredentialKind::PersonalAccessToken);
         assert_eq!(a.authenticate(None), Ok(Principal::Anonymous));
         let info = a.authenticate_token(&raw).unwrap();
         assert_eq!(info.scopes, Some(vec!["repo".to_string()]));
         assert!(info.has_any_scope(&["public_repo"]));
         assert_eq!(a.store().get(7).unwrap().accessed_at, Some(1_000));
+    }
+
+    #[test]
+    fn store_outage_is_unavailable_not_bad_credentials() {
+        use crate::store::StoreError;
+        struct Down;
+        impl TokenStore for Down {
+            fn find_by_hash(&self, _: &str) -> Result<Option<StoredToken>, StoreError> {
+                Err(StoreError::Unavailable)
+            }
+            fn insert(&self, _: StoredToken) -> Result<(), StoreError> {
+                Ok(())
+            }
+            fn revoke_by_hash(&self, _: &str, _: u64) -> Result<bool, StoreError> {
+                Ok(false)
+            }
+            fn bump(&self, _: u64, _: u64) -> Result<(), StoreError> {
+                Ok(())
+            }
+        }
+        let raw = generate_oauth(TokenKind::ClassicPat).raw;
+        assert_eq!(TokenAuthenticator::new(Down).authenticate(Some(&raw)), Err(AuthError::Unavailable));
     }
 
     #[test]

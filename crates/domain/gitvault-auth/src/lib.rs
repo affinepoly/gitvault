@@ -9,17 +9,20 @@
 //! - [`token`]: the stored token record (expiry, revocation, last use) and the
 //!   fine-grained grant data model.
 //! - [`store`]: the `TokenStore` port and an in-memory adapter.
+//! - [`credential`]: what a token permits (`CredentialGrant`).
 //! - [`authn`]: an implementation of `gitvault_core::auth::Authenticator`.
 //!
 //! Raw tokens are never stored and never logged. `Debug` on types that may
 //! hold a raw token redacts it.
 
 pub mod authn;
+pub mod credential;
 pub mod format;
 pub mod scopes;
 pub mod store;
 pub mod token;
 
+pub use credential::TokenGrant;
 pub use authn::{Clock, FixedClock, SystemClock, TokenAuthenticator, TokenInfo};
 pub use format::{ct_eq, hash_token, TokenKind};
 pub use store::{MemTokenStore, StoreError, TokenStore};

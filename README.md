@@ -65,7 +65,7 @@ Domain logic ported from legacy packages, each with ports and in-memory adapters
 - Wiring all API modules and the `platform` middleware into one router, with authentication ahead of the middleware.
 - Persistent stores for rulesets, releases, issues, pulls, timeline, notifications, checks, webhooks, apps and tokens (only in-memory adapters exist), and a MySQL users adapter.
 - Feeding the required-status-checks evaluator, review policy and "is a pull request merge" into core protection checks (they fail closed today).
-- Credentials on `Principal` (token scopes, app installations), so authorization can narrow by credential.
+- Wiring `CredentialAuthorizer` (user abilities intersected with token and installation grants) and an installation-token authenticator into the production backend; only the in-memory pieces and tests use them so far.
 - Replication (legacy three-phase commit across replicas); `gitvault-git` is single-host.
 - Reconciler: `ReconcileQueue` is only a port.
 - sqlx compile-time query checking needs a database at build time; queries are runtime-checked for now.

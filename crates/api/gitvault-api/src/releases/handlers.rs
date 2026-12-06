@@ -323,9 +323,8 @@ pub async fn create<B: ReleasesBackend>(
 
         let make_latest = handle_make_latest(&data, None);
         let now = b.clock().now_unix();
-        let author_id = match principal {
-            Principal::Actor { id } => id,
-            Principal::Anonymous => return Err(ApiError::not_found()),
+        let Some(author_id) = principal.actor_id() else {
+            return Err(ApiError::not_found());
         };
         let mut r = Release {
             id: 0,

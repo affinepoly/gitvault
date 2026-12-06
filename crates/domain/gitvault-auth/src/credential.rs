@@ -1,0 +1,167 @@
+//! What a token permits, as a `gitvault_core::auth::CredentialGrant`. The
+//! authorizer intersects it with the user's abilities ("credentials only
+//! narrow", fundamental 07, decision 5).
+//!
+//! Legacy:
+//! - Classic scopes: `Api::AccessControl.oauth_allows_access?`
+//!   (`lib/github/egress.rb:15-17`): `public_repo` on public repositories,
+//!   `repo` otherwise. Reads of public repositories need no scope
+//!   (`config/access_control/repos_access.rb:33-62`,
+//!   `access.allow(:everyone) { resource.public? }` for `:get_ref` / `:list_refs`).
+//! - The `workflow` scope and the `workflows: write` permission:
+//!   `RefUpdates::WorkflowUpdatesPolicy#auth_via_pat_without_workflow_scope`,
+//!   `#auth_via_oauth_app_without_workflow_scope` and
+//!   `#auth_via_programmatic_access_without_workflow_permission`
+//!   (`packages/actions/app/models/ref_updates/workflow_updates_policy.rb`).
+//! - Fine-grained refs permissions: `contents: read` / `contents: write`
+//!   (`config/access_control/programmatic_access.yaml:11538-11690`).
+
+use gitvault_core::auth::{Action, CredentialGrant, CredentialKind, RepoFacts};
+
+use crate::format::TokenKind;
+use crate::scopes;
+use crate::token::{FineGrantedAccess, PermissionLevel, Target, TokenAccess};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TokenGrant {
+    /// Classic OAuth scopes (PAT classic, OAuth app, user-to-server).
+    Classic { kind: CredentialKind, scopes: Vec<String> },
+    /// Fine-grained personal access token.
+    FineGrained(FineGrantedAccess),
+}
+
+impl TokenGrant {
+    pub fn new(kind: TokenKind, access: &TokenAccess) -> Self {
+        match access {
+            TokenAccess::Scopes(s) => TokenGrant::Classic { kind: credential_kind(kind), scopes: s.clone() },
+            TokenAccess::FineGrained(g) => TokenGrant::FineGrained(g.clone()),
+        }
+    }
+}
+
+/// The credential kind, for legacy messages. A 40-hex legacy token is an OAuth token.
+pub fn credential_kind(kind: TokenKind) -> CredentialKind {
+    match kind {
+        TokenKind::ClassicPat => CredentialKind::PersonalAccessToken,
+        TokenKind::OAuth | TokenKind::LegacyHex => CredentialKind::OauthApp,
+        TokenKind::UserToServer => CredentialKind::App,
+        TokenKind::FineGrained => CredentialKind::FineGrainedToken,
+    }
+}
+
+fn has(granted: &[String], scope: &str) -> bool {
+    scopes::satisfies_any(granted, &[scope])
+}
+
+/// `oauth_allows_access?(user, repo)`.
+fn oauth_allows_access(granted: &[String], repo: &RepoFacts) -> bool {
+    has(granted, if repo.public { "public_repo" } else { "repo" })
+}
+
+impl CredentialGrant for TokenGrant {
+    fn kind(&self) -> CredentialKind {
+        match self {
+            TokenGrant::Classic { kind, .. } => *kind,
+            TokenGrant::FineGrained(_) => CredentialKind::FineGrainedToken,
+        }
+    }
+
+    fn permits(&self, action: Action, repo: &RepoFacts) -> bool {
+        if action == Action::ReadRefs && repo.public {
+            return true;
+        }
+        match self {
+            TokenGrant::Classic { scopes, .. } => {
+                let base = oauth_allows_access(scopes, repo);
+                match action {
+                    Action::WriteWorkflowRef => base && has(scopes, "workflow"),
+                    Action::ReadRefs | Action::WriteRef | Action::AdminRepo | Action::BypassBranchProtection => base,
+                }
+            }
+            TokenGrant::FineGrained(access) => {
+                let target = if repo.owner_is_org { Target::Organization(repo.owner_id) } else { Target::User(repo.owner_id) };
+                let Some(grant) = access.grant_for(target) else { return false };
+                if !grant.covers_repository(repo.id.get()) {
+                    return false;
+                }
+                match action {
+                    Action::ReadRefs => grant.allows("contents", PermissionLevel::Read),
+                    Action::WriteRef => grant.allows("contents", PermissionLevel::Write),
+                    Action::WriteWorkflowRef => {
+                        grant.allows("contents", PermissionLevel::Write) && grant.allows("workflows", PermissionLevel::Write)
+                    }
+                    Action::BypassBranchProtection => grant.allows("administration", PermissionLevel::Write),
+                    // Repository administration is not one fine-grained
+                    // permission in legacy; fail closed (as gitvault-apps does).
+                    Action::AdminRepo => false,
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::token::{Grant, RepositorySelection};
+    use gitvault_core::RepoId;
+
+    fn repo(public: bool) -> RepoFacts {
+        RepoFacts { id: RepoId::new(5).unwrap(), public, owner_id: 10, owner_is_org: true }
+    }
+    fn classic(s: &[&str]) -> TokenGrant {
+        TokenGrant::Classic { kind: CredentialKind::PersonalAccessToken, scopes: s.iter().map(|x| x.to_string()).collect() }
+    }
+
+    #[test]
+    fn classic_scopes() {
+        let none = classic(&[]);
+        assert!(none.permits(Action::ReadRefs, &repo(true)));
+        assert!(!none.permits(Action::ReadRefs, &repo(false)));
+        assert!(!none.permits(Action::WriteRef, &repo(true)));
+
+        let public = classic(&["public_repo"]);
+        assert!(public.permits(Action::WriteRef, &repo(true)));
+        assert!(!public.permits(Action::WriteRef, &repo(false)));
+        assert!(!public.permits(Action::WriteWorkflowRef, &repo(true)));
+
+        let full = classic(&["repo"]);
+        for a in [Action::ReadRefs, Action::WriteRef, Action::AdminRepo] {
+            assert!(full.permits(a, &repo(false)));
+            assert!(full.permits(a, &repo(true)));
+        }
+        assert!(!full.permits(Action::WriteWorkflowRef, &repo(false)));
+        assert!(classic(&["repo", "workflow"]).permits(Action::WriteWorkflowRef, &repo(false)));
+    }
+
+    #[test]
+    fn fine_grained() {
+        let g = |perms: &[(&str, PermissionLevel)], sel, owner| {
+            TokenGrant::FineGrained(FineGrantedAccess {
+                grants: vec![Grant {
+                    target: owner,
+                    repository_selection: sel,
+                    repository_ids: vec![5],
+                    permissions: perms.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
+                }],
+            })
+        };
+        let w = g(&[("contents", PermissionLevel::Write)], RepositorySelection::Subset, Target::Organization(10));
+        assert!(w.permits(Action::ReadRefs, &repo(false)));
+        assert!(w.permits(Action::WriteRef, &repo(false)));
+        assert!(!w.permits(Action::WriteWorkflowRef, &repo(false)));
+        assert!(!w.permits(Action::AdminRepo, &repo(false)));
+        // Another owner's grant does not reach the repository.
+        let other = g(&[("contents", PermissionLevel::Write)], RepositorySelection::All, Target::User(10));
+        assert!(!other.permits(Action::ReadRefs, &repo(false)));
+        assert!(other.permits(Action::ReadRefs, &repo(true)));
+        let none = g(&[("contents", PermissionLevel::Write)], RepositorySelection::None, Target::Organization(10));
+        assert!(!none.permits(Action::WriteRef, &repo(false)));
+        let wf = g(
+            &[("contents", PermissionLevel::Write), ("workflows", PermissionLevel::Write)],
+            RepositorySelection::All,
+            Target::Organization(10),
+        );
+        assert!(wf.permits(Action::WriteWorkflowRef, &repo(false)));
+    }
+}

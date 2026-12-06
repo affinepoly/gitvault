@@ -16,7 +16,7 @@ fn org_repo(vis: Visibility) -> (AbilityAuthorizer<MemAbilityStore>, RepoId) {
 }
 
 fn who(id: u64) -> Principal {
-    Principal::Actor { id }
+    Principal::actor(id)
 }
 
 fn d(a: &AbilityAuthorizer<MemAbilityStore>, p: &Principal, act: Action, repo: RepoId) -> Decision {
@@ -225,4 +225,39 @@ impl AbilityStore for Broken {
 fn store_error_is_deny() {
     let a = AbilityAuthorizer::new(Broken);
     assert_eq!(a.decide(&Principal::Anonymous, Action::ReadRefs, r(1)), Decision::Deny);
+}
+
+#[test]
+fn token_principals_need_the_credential_layer() {
+    use gitvault_core::auth::{CredentialAuthorizer, CredentialGrant, CredentialKind, RepoFactsSource};
+    use std::sync::Arc;
+    #[derive(Debug)]
+    struct ReadOnly;
+    impl CredentialGrant for ReadOnly {
+        fn kind(&self) -> CredentialKind {
+            CredentialKind::FineGrainedToken
+        }
+        fn permits(&self, a: Action, _: &gitvault_core::auth::RepoFacts) -> bool {
+            a == Action::ReadRefs
+        }
+    }
+    let (a, repo) = org_repo(Visibility::Private);
+    a.store().set_org_role(ALICE, ORG, OrgRole::Owner);
+    let facts = a.facts(repo).unwrap();
+    assert!(facts.owner_is_org && facts.owner_id == ORG && !facts.public);
+    let tok = Principal::with_grant(ALICE, Arc::new(ReadOnly));
+    // Alone, the user layer denies a grant-carrying principal.
+    assert_eq!(a.decide(&tok, Action::ReadRefs, repo), Decision::Deny);
+    assert_eq!(a.decide(&who(ALICE), Action::WriteWorkflowRef, repo), Decision::Allow);
+    let c = CredentialAuthorizer::new(a, MemFacts(facts));
+    assert_eq!(c.decide(&tok, Action::ReadRefs, repo), Decision::Allow);
+    assert_eq!(c.decide(&tok, Action::WriteRef, repo), Decision::Deny);
+    assert_eq!(c.decide(&who(ALICE), Action::WriteRef, repo), Decision::Allow);
+
+    struct MemFacts(gitvault_core::auth::RepoFacts);
+    impl RepoFactsSource for MemFacts {
+        fn facts(&self, _: RepoId) -> Option<gitvault_core::auth::RepoFacts> {
+            Some(self.0)
+        }
+    }
 }

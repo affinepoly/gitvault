@@ -177,8 +177,10 @@ pub fn permit(
     if level == Level::Read && facts.visibility == Visibility::Public {
         return Ok(true);
     }
-    let Principal::Actor { id } = principal else { return Ok(false) };
-    let eff = effective_permission(store, *id, repo)?;
+    // User layer only: token and app principals are narrowed by
+    // `gitvault_core::auth::CredentialAuthorizer`, which asks again for the bare user.
+    let Some(id) = principal.user_id() else { return Ok(false) };
+    let eff = effective_permission(store, id, repo)?;
     Ok(match level {
         Level::Read => eff.at_least(AbilityAction::Read),
         Level::Write => writable && eff.at_least(AbilityAction::Write),
@@ -216,11 +218,26 @@ impl<S: AbilityStore> Authorizer for AbilityAuthorizer<S> {
     fn decide(&self, principal: &Principal, action: Action, repo: RepoId) -> Decision {
         let level = match action {
             Action::ReadRefs => Level::Read,
-            Action::WriteRef => Level::Write,
+            // A user who may write may write workflow files; only credentials
+            // need more (`workflow` scope, `workflows: write`).
+            Action::WriteRef | Action::WriteWorkflowRef => Level::Write,
             Action::AdminRepo => Level::Admin,
             Action::BypassBranchProtection => Level::BypassBranchProtection,
         };
         self.allow(principal, level, repo)
+    }
+}
+
+/// Repository facts for `gitvault_core::auth::CredentialAuthorizer`, read
+/// from the same store. A store error is `None`, which denies.
+impl<S: AbilityStore> gitvault_core::auth::RepoFactsSource for AbilityAuthorizer<S> {
+    fn facts(&self, repo: RepoId) -> Option<gitvault_core::auth::RepoFacts> {
+        let f = self.store.repo(repo).ok()??;
+        let (owner_id, owner_is_org) = match f.owner {
+            Owner::User(id) => (id, false),
+            Owner::Org(id) => (id, true),
+        };
+        Some(gitvault_core::auth::RepoFacts { id: repo, public: f.visibility == Visibility::Public, owner_id, owner_is_org })
     }
 }
 
