@@ -39,11 +39,12 @@ pub struct RepoRef {
     pub public: bool,
 }
 
-/// What the monolith forwards: the validated submission, or with the
-/// `dependency_graph_no_monolith_parsing` flag only the raw body.
+/// What the monolith forwards: the validated submission (with the body it
+/// came from), or with the `dependency_graph_no_monolith_parsing` flag only
+/// the raw body.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SubmissionPayload {
-    Parsed(Box<Submission>),
+    Parsed { submission: Box<Submission>, body: Vec<u8> },
     Raw(Vec<u8>),
 }
 

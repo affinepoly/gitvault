@@ -609,6 +609,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-api-dependency-graph"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64",
+ "gitvault-api",
+ "gitvault-core",
+ "gitvault-dependency-graph",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "gitvault-api-discussions"
 version = "0.1.0"
 dependencies = [

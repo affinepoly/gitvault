@@ -24,6 +24,7 @@ pub struct StoredSnapshot {
     pub repository_id: u64,
     pub created_at: i64,
     pub submission: Submission,
+    /// The submitted body.
     pub payload: String,
 }
 
@@ -173,16 +174,16 @@ impl MemGraph {
 impl SnapshotService for MemGraph {
     async fn create(&self, repo: &RepoRef, payload: SubmissionPayload) -> Result<CreatedSnapshot, ServiceError> {
         self.fail()?;
-        let (submission, raw) = match payload {
-            SubmissionPayload::Parsed(s) => (*s, None),
+        let (submission, body) = match payload {
+            SubmissionPayload::Parsed { submission, body } => (*submission, body),
             SubmissionPayload::Raw(body) => {
                 let s = parse_submission(&body).map_err(|e| ServiceError::Malformed(e.message()))?;
-                (s, Some(String::from_utf8_lossy(&body).into_owned()))
+                (s, body)
             }
         };
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let created_at = self.clock.load(Ordering::SeqCst);
-        let payload = raw.unwrap_or_else(|| submission_json(&submission));
+        let payload = String::from_utf8_lossy(&body).into_owned();
         self.snapshots.lock().unwrap().push(StoredSnapshot { id, repository_id: repo.id, created_at, submission, payload });
         Ok(CreatedSnapshot { id, created_at: Some(created_at), result: "SUCCESS".into(), message: SUCCESS_MESSAGE.into() })
     }
@@ -193,66 +194,6 @@ impl SnapshotService for MemGraph {
         let s = all.iter().find(|s| s.repository_id == repo.id && s.id == snapshot_id).ok_or(ServiceError::NotFound)?;
         Ok(SnapshotRecord { snapshot_id: s.id, repository_id: s.repository_id, payload: s.payload.clone() })
     }
-}
-
-/// The submission as JSON, keys in schema order.
-pub fn submission_json(s: &Submission) -> String {
-    use serde_json::{json, Map, Value};
-    let meta = |m: &[(String, crate::json::Json)]| Value::Object(m.iter().map(|(k, v)| (k.clone(), v.to_value())).collect::<Map<_, _>>());
-    let manifests: Map<String, Value> = s
-        .manifests
-        .iter()
-        .map(|m| {
-            let resolved: Map<String, Value> = m
-                .resolved
-                .iter()
-                .map(|d| {
-                    let mut o = Map::new();
-                    if let Some(p) = &d.package_url {
-                        o.insert("package_url".into(), p.clone().into());
-                    }
-                    if !d.metadata.is_empty() {
-                        o.insert("metadata".into(), meta(&d.metadata));
-                    }
-                    if let Some(r) = d.relationship {
-                        o.insert("relationship".into(), r.as_str().into());
-                    }
-                    if let Some(sc) = d.scope {
-                        o.insert("scope".into(), sc.as_str().into());
-                    }
-                    if !d.dependencies.is_empty() {
-                        o.insert("dependencies".into(), d.dependencies.clone().into());
-                    }
-                    (d.key.clone(), Value::Object(o))
-                })
-                .collect();
-            let mut o = Map::new();
-            o.insert("name".into(), m.name.clone().into());
-            if let Some(loc) = &m.source_location {
-                o.insert("file".into(), json!({ "source_location": loc }));
-            }
-            if !m.metadata.is_empty() {
-                o.insert("metadata".into(), meta(&m.metadata));
-            }
-            o.insert("resolved".into(), Value::Object(resolved));
-            (m.key.clone(), Value::Object(o))
-        })
-        .collect();
-    let mut job = json!({ "id": s.job.id, "correlator": s.job.correlator });
-    if let Some(u) = &s.job.html_url {
-        job["html_url"] = u.clone().into();
-    }
-    json!({
-        "version": s.version,
-        "job": job,
-        "sha": s.sha,
-        "ref": s.git_ref,
-        "detector": { "name": s.detector.name, "version": s.detector.version, "url": s.detector.url },
-        "metadata": meta(&s.metadata),
-        "manifests": manifests,
-        "scanned": s.scanned,
-    })
-    .to_string()
 }
 
 impl DiffSource for MemGraph {
