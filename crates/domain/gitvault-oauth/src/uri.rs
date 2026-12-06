@@ -59,6 +59,15 @@ pub fn default_port(scheme: &str) -> Option<u16> {
     }
 }
 
+/// `ip_based?`: the scheme is a key of addressable's `PORT_MAPPING`
+/// (`uri.rb:89-103`, `:1855`).
+fn ip_based(scheme: &str) -> bool {
+    matches!(
+        scheme.trim().to_ascii_lowercase().as_str(),
+        "http" | "https" | "ftp" | "tftp" | "sftp" | "ssh" | "svn+ssh" | "telnet" | "nntp" | "gopher" | "wais" | "ldap" | "prospero"
+    )
+}
+
 fn valid_scheme(s: &str) -> bool {
     let mut chars = s.chars();
     chars.next().is_some_and(|c| c.is_ascii_alphabetic())
@@ -128,7 +137,7 @@ impl Uri {
                 return Err(InvalidUri("Invalid character in host"));
             }
         }
-        if scheme.is_some() && authority.is_none() && path.is_empty() {
+        if scheme.as_deref().is_some_and(ip_based) && host.as_deref().is_none_or(str::is_empty) && path.is_empty() {
             return Err(InvalidUri("Absolute URI missing hierarchical segment"));
         }
         if authority.is_none() && path.starts_with("//") {
@@ -153,7 +162,11 @@ impl Uri {
         self.userinfo.as_ref().map(|u| normalize_component(u))
     }
 
-    /// `normalized_host`: unescaped, lowercased, one trailing dot dropped.
+    /// `normalized_host`: unescaped, lowercased, one trailing dot dropped,
+    /// then re-escaped with the host character class
+    /// (`normalize_component(result, HOST)`, addressable `uri.rb:1126-1150`).
+    /// Without the re-escaping an escaped `/`, `@`, `?` or `#` would come
+    /// back raw and change what the normalized URL means when parsed again.
     pub fn normalized_host(&self) -> Option<String> {
         self.host.as_ref().map(|h| {
             let mut out = unescape(h.trim()).to_lowercase();
@@ -161,7 +174,7 @@ impl Uri {
             if b.len() >= 2 && b[b.len() - 1] == b'.' && b[b.len() - 2] != b'.' {
                 out.pop();
             }
-            out
+            escape_host(&out)
         })
     }
 
@@ -173,11 +186,21 @@ impl Uri {
         }
     }
 
-    /// `normalized_path`.
+    /// `normalized_path`: an empty result is `/` with an authority, and for
+    /// `http`, `https`, `ftp` and `tftp` (addressable `uri.rb:1552-1555`).
     pub fn normalized_path(&self) -> String {
         let mut p = remove_dot_segments(&normalize_component(&self.path));
-        if p.is_empty() && self.host.is_some() {
+        let slash_scheme = self.normalized_scheme().is_some_and(|s| matches!(s.as_str(), "http" | "https" | "ftp" | "tftp"));
+        if p.is_empty() && (self.host.is_some() || slash_scheme) {
             p = "/".to_owned();
+        }
+        // A relative path whose first segment has a `:` would read back as
+        // a scheme (`./x:y` becomes `x:y`); addressable escapes that colon
+        // (`uri.rb:1538-1541`, which writes `%2F`; `%3A` is the colon).
+        if self.scheme.is_none() && self.host.is_none() {
+            let first = p.find('/').unwrap_or(p.len());
+            let escaped = p[..first].replace(':', "%3A");
+            p.replace_range(..first, &escaped);
         }
         p
     }
@@ -237,8 +260,17 @@ impl std::fmt::Display for Uri {
 }
 
 /// `Addressable::URI.parse(s).normalize.to_s`.
+///
+/// Addressable builds the normalized URI with `URI.new`, which validates it
+/// again: a path that dot-segment removal turned into `//...` without an
+/// authority is refused there, rather than read back as an authority
+/// (`http:%2e///evil.com/` would otherwise become `http://evil.com/`).
 pub fn normalize_str(s: &str) -> Result<String, InvalidUri> {
-    Ok(Uri::parse(s)?.normalize().to_string())
+    let n = Uri::parse(s)?.normalize();
+    if n.host.is_none() && n.path.starts_with("//") {
+        return Err(InvalidUri("Cannot have a path with two leading slashes without an authority set"));
+    }
+    Ok(n.to_string())
 }
 
 fn hex(b: u8) -> Option<u8> {
@@ -313,6 +345,35 @@ pub fn normalize_component(s: &str) -> String {
     out
 }
 
+/// Percent-encodes what may not appear raw in a host: everything but
+/// unreserved characters and sub-delims (addressable's `HOST` class), with
+/// `:`, `[` and `]` kept only in an IP literal (`[...]`; elsewhere a raw `:`
+/// would be read back as a port). Non-ASCII letters and digits stay raw, as
+/// IDNA is not applied (see the module docs).
+fn escape_host(host: &str) -> String {
+    let literal = host.starts_with('[') && host.ends_with(']');
+    let mut out = String::with_capacity(host.len());
+    for c in host.chars() {
+        let raw = if c.is_ascii() {
+            let b = c as u8;
+            unreserved(b)
+                || matches!(b, b'!' | b'$' | b'&' | b'\'' | b'(' | b')' | b'*' | b'+' | b',' | b';' | b'=')
+                || (literal && matches!(b, b':' | b'[' | b']'))
+        } else {
+            c.is_alphanumeric()
+        };
+        if raw {
+            out.push(c);
+        } else {
+            let mut buf = [0u8; 4];
+            for b in c.encode_utf8(&mut buf).bytes() {
+                out.push_str(&format!("%{b:02X}"));
+            }
+        }
+    }
+    out
+}
+
 /// RFC 3986 5.2.4.
 fn remove_dot_segments(path: &str) -> String {
     let mut input = path.to_owned();
@@ -374,12 +435,56 @@ mod tests {
         assert!(Uri::parse("https://good.com\\.evil.com/").is_err());
         assert!(Uri::parse("https://example.com:80a/").is_err());
         assert!(Uri::parse("1http://x").is_err());
-        assert!(Uri::parse("foo:").is_err());
+        // Only IP-based schemes need a hierarchical segment (addressable
+        // `validate`).
+        assert!(Uri::parse("http:").is_err());
+        assert!(Uri::parse("https://").is_err());
+        assert!(Uri::parse("foo:").is_ok());
         // A backslash in the path is kept as is.
         assert_eq!(Uri::parse("https://x.com/a\\b").unwrap().path, "/a\\b");
         // Custom schemes with an empty host.
         let u = Uri::parse("myapp:///cb").unwrap();
         assert_eq!(u.host.as_deref(), Some(""));
+    }
+
+    /// Found by the gitvault-fuzz `uri` target: an escaped delimiter in the
+    /// host came back raw from normalisation, so parsing the normalized URL
+    /// again gave another host (`evil.com%2f.example.com` became host
+    /// `evil.com` with path `/.example.com/cb`).
+    #[test]
+    fn normalized_host_keeps_delimiters_escaped() {
+        for (input, want) in [
+            ("https://evil.com%2f.example.com/cb", "https://evil.com%2F.example.com/cb"),
+            ("https://evil.com%40example.com/cb", "https://evil.com%40example.com/cb"),
+            ("https://evil.com%23.example.com/cb", "https://evil.com%23.example.com/cb"),
+            ("https://evil.com%3a443.example.com/cb", "https://evil.com%3A443.example.com/cb"),
+            ("https://%65xample.COM/cb", "https://example.com/cb"),
+            ("http://[::1]:8080/cb", "http://[::1]:8080/cb"),
+        ] {
+            let once = normalize_str(input).unwrap();
+            assert_eq!(once, want, "{input}");
+            assert_eq!(normalize_str(&once).unwrap(), once, "{input}");
+        }
+        let u = Uri::parse(&normalize_str("https://evil.com%2f.example.com/cb").unwrap()).unwrap();
+        assert_eq!(u.host.as_deref(), Some("evil.com%2F.example.com"));
+    }
+
+    /// Found by the gitvault-fuzz `uri` target: a path made only of dot
+    /// segments normalized to an empty path that the parser then refused,
+    /// for every scheme (addressable refuses it for IP-based schemes only,
+    /// and normalizes an empty `http` path to `/`).
+    #[test]
+    fn dot_only_paths_normalize_to_parsable_urls() {
+        for (input, want) in [("H:..?code=1", "h:?code=1"), ("http:..", "http:/"), ("myapp:./.", "myapp:"), ("./x://cb", "x%3A//cb"), ("./a:b:c/d:e", "a%3Ab%3Ac/d:e")] {
+            let once = normalize_str(input).unwrap();
+            assert_eq!(once, want, "{input}");
+            assert_eq!(normalize_str(&once).unwrap(), once, "{input}");
+        }
+        // Dot removal leaving `//` without an authority is refused, not
+        // turned into an authority.
+        assert!(normalize_str("myapp:%2e///cb").is_err());
+        assert!(normalize_str("http:%2e///evil.com/cb").is_err());
+        assert!(normalize_str("http:/.//evil.com/cb").is_err());
     }
 
     #[test]
