@@ -12,6 +12,16 @@
 //! in it too. The pull request store is shared by pulls and review
 //! comments; issue comments, events and reactions read the issue store.
 //!
+//! Writes and the outbox: every issue, pull request, comment, reaction and
+//! repository write of the application records its outbox event in the
+//! call that writes the row ([`issue_writes::OutboxIssues`] is the issue
+//! endpoints' store, [`pulls::Pulls`] / [`pulls::IssueBacked`] the pull
+//! requests', [`timeline`] wraps comments and reactions, and
+//! [`repos::OutboxRepos`] is the repository endpoints' store). The relay
+//! runs in process after each request ([`outbox`]) and feeds the search
+//! index (`search`). Writing to [`Stores::issues`] directly records no
+//! event: use it for reads.
+//!
 //! Routing: core's `Action` set has no issue, pull request or discussion
 //! permission, so several crates read a credential through `ReadRefs` /
 //! `WriteRef` (contents) where legacy reads `issues`, `pull_requests` or
@@ -34,9 +44,12 @@ pub mod association;
 mod commit_comments;
 mod discussions;
 mod issues;
+pub mod issue_writes;
 mod notify;
+pub mod outbox;
 mod projects;
 pub mod pulls;
+pub mod repos;
 mod review_comments;
 mod search;
 pub mod timeline;
@@ -79,8 +92,14 @@ use access::Perm;
 
 pub struct Stores {
     /// Issues, and the per-repository number sequence issues, pull requests
-    /// and discussions share.
+    /// and discussions share. Reads; writes go through `issue_writes`.
     pub issues: Arc<MemIssueStore>,
+    /// The issue store as the issue endpoints write it (outbox events).
+    pub issue_writes: issue_writes::OutboxIssues,
+    /// The outbox of every write of the application, relayed in process.
+    pub outbox: Arc<outbox::Outbox>,
+    /// The repository store as the repository endpoints write it.
+    pub repo_writes: repos::OutboxRepos,
     /// The issue store as pull requests' number source and backing rows.
     pub issue_backing: pulls::IssueBacked,
     /// Pull requests and reviews (shared with review comments).
@@ -109,11 +128,14 @@ pub struct Stores {
 impl Stores {
     pub fn new(core: &Arc<Core>, people: &crate::mount::people::Stores) -> Self {
         let issues = Arc::new(MemIssueStore::new());
+        let outbox = Arc::new(outbox::Outbox::default());
         let merger = pulls::Merger::default();
         merger.set_locator(core.git.locator().clone());
         Stores {
-            issue_backing: pulls::IssueBacked(issues.clone()),
-            pulls: pulls::Pulls::new(issues.clone()),
+            issue_writes: issue_writes::OutboxIssues::new(issues.clone(), outbox.clone()),
+            repo_writes: repos::OutboxRepos { inner: core.repos.clone(), outbox: outbox.clone() },
+            issue_backing: pulls::IssueBacked { issues: issues.clone(), outbox: outbox.clone() },
+            pulls: pulls::Pulls::new(issues.clone(), outbox.clone()),
             merger,
             accounts: pulls::Accounts(crate::identity::Identities::new(
                 core.clone(),
@@ -122,7 +144,7 @@ impl Stores {
             )),
             discussions: DiscussionService::new(MemDiscussionStore::new(), IssueSequence(issues.clone())),
             discussions_config: discussions::config(core),
-            timeline: timeline::Stores::default(),
+            timeline: timeline::Stores::new(&issues, &outbox),
             review_comments: review_comments::store(),
             commit_comments: MemCommitComments::default(),
             commit_comment_settings: commit_comments::settings(core),
@@ -132,6 +154,7 @@ impl Stores {
             projects: MemProjects::new(),
             projects_config: projects::config(core),
             issues,
+            outbox,
         }
     }
 }

@@ -8,12 +8,12 @@
 //! role from [`IssuesBackend::repo_role`], which here is the full role
 //! ladder (triage and maintain included) from the ability store; the
 //! credential layer is [`super::access`] (`Perm::Issues`), applied to every
-//! route.
+//! route. The endpoints write through [`OutboxIssues`] (outbox events).
 
 use gitvault_api::repos::body::{repository_hash, HashOptions};
 use gitvault_api::repos::ReposBackend;
 use gitvault_issues::ids::UserId;
-use gitvault_issues::{Issue, IssueKind, MemIssueStore};
+use gitvault_issues::{Issue, IssueKind};
 use gitvault_api_pulls::PullQueries;
 use gitvault_timeline::association::Associable;
 use gitvault_api_issues::IssuesBackend;
@@ -25,15 +25,16 @@ use gitvault_repos::model::AccountKind;
 use gitvault_repos::store::AccountLookup;
 use serde_json::Value;
 
+use super::issue_writes::OutboxIssues;
 use super::{association, now_or_never, repo_row, user_role};
 use crate::mount::people::simple_user_json;
 use crate::state::Full;
 
 impl IssuesBackend for Full {
-    type Issues = MemIssueStore;
+    type Issues = OutboxIssues;
 
-    fn issues(&self) -> &MemIssueStore {
-        &self.collab.issues
+    fn issues(&self) -> &OutboxIssues {
+        &self.collab.issue_writes
     }
 
     fn web_base(&self) -> String {

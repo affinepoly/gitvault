@@ -302,7 +302,8 @@ async fn events_are_served() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
 }
 
-/// Search (gitvault-api-search): nothing is indexed yet.
+/// Search (gitvault-api-search): repositories are not indexed yet (issue
+/// search is covered in `search.rs`).
 #[tokio::test]
 async fn search_is_served() {
     let w = world();

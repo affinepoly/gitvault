@@ -162,14 +162,15 @@ impl ReleasesBackend for Full {
 }
 
 impl ReposBackend for Full {
-    type Store = MemRepoStore;
+    /// Core's store, recording `repository.changed` with updates.
+    type Store = mount::collab::repos::OutboxRepos;
     type Authn = TokenAuthenticator<MemTokenStore>;
     type Authz = AppAuthz;
     type Abilities = MemAbilityStore;
     type Accounts = MemAccounts;
 
-    fn repos(&self) -> &MemRepoStore {
-        &self.core.repos
+    fn repos(&self) -> &Self::Store {
+        &self.collab.repo_writes
     }
     fn authn(&self) -> &Self::Authn {
         &self.core.tokens

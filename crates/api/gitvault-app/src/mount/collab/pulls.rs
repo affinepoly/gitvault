@@ -10,6 +10,10 @@
 //!   The review requirement a merge reports comes from
 //!   [`PullsBackend::review_policy`], read from the protection stores.
 //! - The credential layer is `access` (`Perm::PullRequests`).
+//! - Writes record their outbox events in the same call ([`Pulls`],
+//!   [`IssueBacked`]; see `super::outbox`): `issue.event` opened / edited /
+//!   closed / reopened with `pull_request: true`, `issue.changed` for
+//!   merges, reviews, review requests and other pull request fields.
 
 use std::sync::{Arc, OnceLock};
 
@@ -34,6 +38,7 @@ use gitvault_core::ports::RepoInfo;
 use gitvault_timeline::association::Associable;
 use gitvault_timeline::ports::CommentStore as _;
 use gitvault_core::error::{GitError, StorageError};
+use gitvault_core::outbox::{IssueAction, IssueChange};
 use gitvault_core::ids::RepoId;
 use gitvault_core::protection::select;
 use gitvault_core::rulesets::ruleset_matches;
@@ -44,6 +49,8 @@ use gitvault_repos::store::AccountLookup;
 use serde_json::value::RawValue;
 use serde_json::Value;
 
+use super::issue_writes::{issue_changed, issue_event};
+use super::outbox::Outbox;
 use super::{association, is_spammy, now_or_never, repo_row};
 use crate::identity::Identities;
 use crate::state::Full;
@@ -52,12 +59,17 @@ fn storage<E: std::fmt::Debug>(e: E) -> StorageError {
     StorageError::Other(format!("issue store: {e:?}"))
 }
 
-/// The issue store as the pull requests' [`IssueBacking`].
-pub struct IssueBacked(pub Arc<MemIssueStore>);
+/// The issue store as the pull requests' [`IssueBacking`]. The backing
+/// issue's creation records no event (the pull request's insert does);
+/// the close of a merge records `issue.event` closed.
+pub struct IssueBacked {
+    pub issues: Arc<MemIssueStore>,
+    pub outbox: Arc<Outbox>,
+}
 
 impl IssueBacking for IssueBacked {
     async fn allocate_number(&self, repo: RepoId) -> Result<IssueNumber, StorageError> {
-        self.0.allocate_number(repo).await.map_err(storage)
+        self.issues.allocate_number(repo).await.map_err(storage)
     }
 
     /// The row is an issue until [`Pulls::insert`] knows the pull request id.
@@ -65,32 +77,56 @@ impl IssueBacking for IssueBacked {
         let mut new = NewIssue::new(issue.repo, issue.author, issue.title.clone());
         new.body = issue.body.clone();
         new.number = Some(issue.number);
-        let created = self.0.create_issue(new, ASSIGNEE_LIMIT).await.map_err(storage)?;
+        let created = self.issues.create_issue(new, ASSIGNEE_LIMIT).await.map_err(storage)?;
         if created.number != issue.number {
             // The number was taken: never back two rows with one number.
-            self.0.delete_issue(created.id).await.map_err(storage)?;
+            self.issues.delete_issue(created.id).await.map_err(storage)?;
             return Err(StorageError::Conflict { table: "issues" });
         }
         Ok(created.id)
     }
 
     async fn close_for_merge(&self, issue: IssueId, actor: UserId) -> Result<(), StorageError> {
-        let mut row = self.0.issue_by_id(issue).await.map_err(storage)?.ok_or(StorageError::Other("no such issue".into()))?;
+        let mut row = self.issues.issue_by_id(issue).await.map_err(storage)?.ok_or(StorageError::Other("no such issue".into()))?;
+        let was_open = row.state == IssueState::Open;
         row.close(actor, None).map_err(storage)?;
-        self.0.save_issue(&row).await.map_err(storage)
+        self.issues.save_issue(&row).await.map_err(storage)?;
+        if was_open {
+            issue_event(&self.outbox, &row, IssueAction::Closed, Some(actor.0), None);
+        }
+        Ok(())
     }
 }
 
 /// The crate's in-memory pull request store, with the backing issue kept
-/// in step.
+/// in step and the outbox events of each write.
 pub struct Pulls {
     pub inner: MemPulls,
     issues: Arc<MemIssueStore>,
+    outbox: Arc<Outbox>,
 }
 
 impl Pulls {
-    pub fn new(issues: Arc<MemIssueStore>) -> Self {
-        Self { inner: MemPulls::default(), issues }
+    pub fn new(issues: Arc<MemIssueStore>, outbox: Arc<Outbox>) -> Self {
+        Self { inner: MemPulls::default(), issues, outbox }
+    }
+
+    fn by_id(&self, id: PullRequestId) -> Option<PullRequest> {
+        self.inner.all().into_iter().find(|p| p.id == id)
+    }
+
+    /// The backing issue of a pull request.
+    async fn backing(&self, pull: &PullRequest) -> Result<Option<gitvault_issues::Issue>, StorageError> {
+        self.issues.issue_by_id(pull.issue_id).await.map_err(storage)
+    }
+
+    /// `issue.changed` for the pull request with this id.
+    async fn changed(&self, id: PullRequestId, change: IssueChange) -> Result<(), StorageError> {
+        let Some(pull) = self.by_id(id) else { return Ok(()) };
+        if let Some(issue) = self.backing(&pull).await? {
+            issue_changed(&self.outbox, &issue, change);
+        }
+        Ok(())
     }
 
     /// Mirrors the pull request onto its backing issue.
@@ -123,19 +159,24 @@ impl PullStore for Pulls {
         let mut stored = pull.clone();
         stored.id = id;
         self.sync_issue(&stored).await?;
+        if let Some(issue) = self.backing(&stored).await? {
+            issue_event(&self.outbox, &issue, IssueAction::Opened, Some(pull.author.0), None);
+        }
         Ok(id)
     }
     async fn get(&self, repo: RepoId, number: IssueNumber) -> Result<Option<PullRequest>, StorageError> {
         PullStore::get(&self.inner, repo, number).await
     }
     async fn mark_merged(&self, pull: PullRequestId, merged: &Merged) -> Result<(), StorageError> {
-        self.inner.mark_merged(pull, merged).await
+        self.inner.mark_merged(pull, merged).await?;
+        self.changed(pull, IssueChange::Merged).await
     }
     async fn reviews(&self, pull: PullRequestId) -> Result<Vec<Review>, StorageError> {
         self.inner.reviews(pull).await
     }
     async fn save_review(&self, review: &Review) -> Result<(), StorageError> {
-        self.inner.save_review(review).await
+        self.inner.save_review(review).await?;
+        self.changed(review.pull, IssueChange::Reviews).await
     }
     async fn record_dismissal(&self, event: &ReviewDismissed) -> Result<(), StorageError> {
         self.inner.record_dismissal(event).await
@@ -144,7 +185,8 @@ impl PullStore for Pulls {
         self.inner.review_requests(pull).await
     }
     async fn save_review_request(&self, request: &ReviewRequest) -> Result<(), StorageError> {
-        self.inner.save_review_request(request).await
+        self.inner.save_review_request(request).await?;
+        self.changed(request.pull, IssueChange::ReviewRequests).await
     }
 }
 
@@ -153,17 +195,54 @@ impl PullQueries for Pulls {
         self.inner.list(repo).await
     }
     async fn update(&self, pull: &PullRequest) -> Result<(), StorageError> {
+        let before = self.by_id(pull.id);
+        let issue_before = match &before {
+            Some(p) => self.backing(p).await?,
+            None => None,
+        };
         self.inner.update(pull).await?;
-        self.sync_issue(pull).await
+        self.sync_issue(pull).await?;
+        let Some(issue) = self.backing(pull).await? else { return Ok(()) };
+        let old = issue_before.as_ref();
+        let mut any = false;
+        if old.is_some_and(|o| o.title != issue.title || o.body != issue.body) {
+            issue_event(&self.outbox, &issue, IssueAction::Edited, None, old.and_then(|o| o.body.clone()));
+            any = true;
+        }
+        match (old.map(|o| o.state), issue.state) {
+            (Some(IssueState::Open), IssueState::Closed) => {
+                issue_event(&self.outbox, &issue, IssueAction::Closed, issue.closed_by.map(|u| u.0), None);
+                any = true;
+            }
+            (Some(IssueState::Closed), IssueState::Open) => {
+                issue_event(&self.outbox, &issue, IssueAction::Reopened, None, None);
+                any = true;
+            }
+            _ => {}
+        }
+        if !any && before.as_ref() != Some(pull) {
+            issue_changed(&self.outbox, &issue, IssueChange::PullRequest);
+        }
+        Ok(())
     }
     async fn meta(&self, pull: PullRequestId) -> Result<PullMeta, StorageError> {
         self.inner.meta(pull).await
     }
     async fn set_meta(&self, pull: PullRequestId, meta: PullMeta) -> Result<(), StorageError> {
-        self.inner.set_meta(pull, meta).await
+        let before = self.inner.meta(pull).await.ok();
+        self.inner.set_meta(pull, meta).await?;
+        if before != Some(meta) {
+            self.changed(pull, IssueChange::PullRequest).await?;
+        }
+        Ok(())
     }
     async fn delete_review(&self, review: ReviewId) -> Result<bool, StorageError> {
-        self.inner.delete_review(review).await
+        let pull = self.inner.all().into_iter().find(|p| self.inner.reviews_of(p.id).iter().any(|r| r.id == review));
+        let deleted = self.inner.delete_review(review).await?;
+        if let (true, Some(p)) = (deleted, pull) {
+            self.changed(p.id, IssueChange::Reviews).await?;
+        }
+        Ok(deleted)
     }
     async fn review_submitted_at(&self, review: ReviewId) -> Result<Option<u64>, StorageError> {
         self.inner.review_submitted_at(review).await

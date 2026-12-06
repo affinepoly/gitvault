@@ -8,13 +8,26 @@
 //! reads need repository read access, writes a signed-in reader (legacy
 //! `create_issue_comment` and friends). Installations and app user tokens
 //! are refused writes (their grants cannot be read).
+//!
+//! Comment and reaction writes record their outbox events in the same call
+//! ([`OutboxComments`], [`OutboxReactions`]; see `super::outbox`):
+//! `comment.created`, and `issue.changed` for comment edits, deletions and
+//! issue reactions (the search index counts comments and reactions and
+//! reads mentions from comment bodies).
+
+use std::sync::Arc;
 
 use gitvault_api::shared::request::allowed;
-use gitvault_issues::MemIssueStore;
-use gitvault_timeline::ids::{Timestamp, UserId};
+use gitvault_issues::{IssueStore, MemIssueStore};
+use gitvault_timeline::comment::{CommentEdit, IssueComment, Minimized, NewComment};
+use gitvault_timeline::error::TimelineError;
+use gitvault_timeline::ids::{CommentId, IssueId, Timestamp, UserId};
 use gitvault_timeline::memory::{MemEvents, MemReactions};
+use gitvault_timeline::ports::{CommentStore, ReactionStore};
+use gitvault_timeline::reaction::{Emotion, ReactStatus, Reaction, ReactionSubject};
 use gitvault_api_timeline::memory::MemCommentStore;
-use gitvault_api_timeline::{IssueAccess, RepoSettings, TimelineBackend, UserKind, UserView};
+use gitvault_api_timeline::{CommentDeletion, IssueAccess, RepoSettings, TimelineBackend, UserKind, UserView};
+use gitvault_core::outbox::{IssueChange, OutboxPayload};
 use gitvault_authz::RepoRole;
 use gitvault_core::auth::{Action, CredentialKind, Principal};
 use gitvault_core::ids::RepoId;
@@ -24,22 +37,147 @@ use gitvault_repos::store::AccountLookup;
 
 use gitvault_timeline::association::AssociationFacts;
 
-use super::{association, is_spammy, repo_row, user_role};
+use super::issue_writes::issue_changed;
+use super::outbox::Outbox;
+use super::{association, is_spammy, now_or_never, repo_row, user_role};
 use crate::state::Full;
 
 /// The timeline stores (the issues are the shared issue store).
-#[derive(Default)]
 pub struct Stores {
-    pub comments: MemCommentStore,
-    pub reactions: MemReactions,
+    pub comments: OutboxComments,
+    pub reactions: OutboxReactions,
     pub events: MemEvents,
+}
+
+impl Stores {
+    pub fn new(issues: &Arc<MemIssueStore>, outbox: &Arc<Outbox>) -> Self {
+        let writer = Writer { issues: issues.clone(), outbox: outbox.clone() };
+        Stores {
+            comments: OutboxComments { inner: MemCommentStore::default(), writer: writer.clone() },
+            reactions: OutboxReactions { inner: MemReactions::default(), writer },
+            events: MemEvents::default(),
+        }
+    }
+}
+
+/// What the wrappers need to record an event for an issue.
+#[derive(Clone)]
+struct Writer {
+    issues: Arc<MemIssueStore>,
+    outbox: Arc<Outbox>,
+}
+
+impl Writer {
+    fn issue(&self, id: IssueId) -> Option<gitvault_issues::Issue> {
+        now_or_never(self.issues.issue_by_id(id)).and_then(Result::ok).flatten()
+    }
+
+    /// `issue.changed` for the issue.
+    fn changed(&self, id: IssueId, change: IssueChange) {
+        if let Some(issue) = self.issue(id) {
+            issue_changed(&self.outbox, &issue, change);
+        }
+    }
+}
+
+/// The comment store, recording `comment.created` and `issue.changed`
+/// (comments) with each write.
+pub struct OutboxComments {
+    pub inner: MemCommentStore,
+    writer: Writer,
+}
+
+impl CommentStore for OutboxComments {
+    async fn insert<'a>(&'a self, c: &'a NewComment) -> Result<IssueComment, TimelineError> {
+        let row = self.inner.insert(c).await?;
+        if let Some(issue) = self.writer.issue(row.issue_id) {
+            let payload = OutboxPayload::CommentCreated {
+                comment_id: row.id.0,
+                issue_id: issue.id.0,
+                pull_request: issue.is_pull_request(),
+                body: row.body.clone(),
+            };
+            self.writer.outbox.emit(issue.repo, Some(c.user_id.0), payload);
+        }
+        Ok(row)
+    }
+    async fn get(&self, id: CommentId) -> Result<IssueComment, TimelineError> {
+        self.inner.get(id).await
+    }
+    async fn list_for_issue(&self, issue: IssueId) -> Result<Vec<IssueComment>, TimelineError> {
+        self.inner.list_for_issue(issue).await
+    }
+    async fn update_body<'a>(
+        &'a self,
+        id: CommentId,
+        body: &'a str,
+        editor: Option<UserId>,
+        now: Timestamp,
+    ) -> Result<IssueComment, TimelineError> {
+        let row = self.inner.update_body(id, body, editor, now).await?;
+        self.writer.changed(row.issue_id, IssueChange::Comments);
+        Ok(row)
+    }
+    async fn edits(&self, id: CommentId) -> Result<Vec<CommentEdit>, TimelineError> {
+        self.inner.edits(id).await
+    }
+    async fn set_minimized(&self, id: CommentId, m: Minimized) -> Result<(), TimelineError> {
+        self.inner.set_minimized(id, m).await?;
+        if let Ok(row) = self.inner.get(id).await {
+            self.writer.changed(row.issue_id, IssueChange::Comments);
+        }
+        Ok(())
+    }
+}
+
+impl CommentDeletion for OutboxComments {
+    async fn delete(&self, id: CommentId) -> Result<(), TimelineError> {
+        let issue = self.inner.get(id).await.ok().map(|c| c.issue_id);
+        self.inner.delete(id).await?;
+        if let Some(issue) = issue {
+            self.writer.changed(issue, IssueChange::Comments);
+        }
+        Ok(())
+    }
+}
+
+/// The reaction store, recording `issue.changed` (reactions) for reactions
+/// on an issue. Reactions on comments are not recorded (the index keeps
+/// them only per comment).
+pub struct OutboxReactions {
+    pub inner: MemReactions,
+    writer: Writer,
+}
+
+impl OutboxReactions {
+    fn changed(&self, subject: ReactionSubject) {
+        if let ReactionSubject::Issue(id) = subject {
+            self.writer.changed(id, IssueChange::Reactions);
+        }
+    }
+}
+
+impl ReactionStore for OutboxReactions {
+    async fn react(&self, subject: ReactionSubject, user: UserId, emotion: Emotion, now: Timestamp) -> Result<(Reaction, ReactStatus), TimelineError> {
+        let out = self.inner.react(subject, user, emotion, now).await?;
+        self.changed(subject);
+        Ok(out)
+    }
+    async fn unreact(&self, subject: ReactionSubject, user: UserId, emotion: Emotion) -> Result<ReactStatus, TimelineError> {
+        let out = self.inner.unreact(subject, user, emotion).await?;
+        self.changed(subject);
+        Ok(out)
+    }
+    async fn list(&self, subject: ReactionSubject) -> Result<Vec<Reaction>, TimelineError> {
+        self.inner.list(subject).await
+    }
 }
 
 impl TimelineBackend for Full {
     type Api = Full;
     type Issues = MemIssueStore;
-    type Comments = MemCommentStore;
-    type Reactions = MemReactions;
+    type Comments = OutboxComments;
+    type Reactions = OutboxReactions;
     type Events = MemEvents;
 
     fn api(&self) -> &Full {
@@ -48,10 +186,10 @@ impl TimelineBackend for Full {
     fn issues(&self) -> &MemIssueStore {
         &self.collab.issues
     }
-    fn comments(&self) -> &MemCommentStore {
+    fn comments(&self) -> &OutboxComments {
         &self.collab.timeline.comments
     }
-    fn reactions(&self) -> &MemReactions {
+    fn reactions(&self) -> &OutboxReactions {
         &self.collab.timeline.reactions
     }
     fn events(&self) -> &MemEvents {

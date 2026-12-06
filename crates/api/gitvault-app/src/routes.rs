@@ -83,7 +83,10 @@ pub fn routes(full: Arc<Full>) -> Router {
         .merge(mount::collab::routes())
         .merge(mount::repo::routes())
         .merge(mount::people::routes());
-    core_routes(full.clone(), true, true).merge(crates.with_state(full))
+    core_routes(full.clone(), true, true)
+        .merge(crates.with_state(full.clone()))
+        // The in-process outbox relay (`mount::collab::outbox`).
+        .layer(axum::middleware::from_fn_with_state(full, mount::collab::outbox::relay_after_request))
 }
 
 /// Paths whose handlers authenticate themselves.
