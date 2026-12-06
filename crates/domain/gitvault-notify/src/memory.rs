@@ -237,9 +237,13 @@ pub struct MemProcessed {
 }
 
 impl ProcessedEvents for MemProcessed {
-    fn record(&self, id: u64) -> impl Future<Output = Result<bool, StorageError>> + Send + '_ {
-        let fresh = self.ids.lock().unwrap().insert(id);
-        async move { Ok(fresh) }
+    fn is_processed(&self, id: u64) -> impl Future<Output = Result<bool, StorageError>> + Send + '_ {
+        let seen = self.ids.lock().unwrap().contains(&id);
+        async move { Ok(seen) }
+    }
+    fn mark(&self, id: u64) -> impl Future<Output = Result<(), StorageError>> + Send + '_ {
+        self.ids.lock().unwrap().insert(id);
+        async move { Ok(()) }
     }
 }
 

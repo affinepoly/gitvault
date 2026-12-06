@@ -15,8 +15,9 @@
 
 use crate::auth::{Action, Authorizer, Decision, Principal};
 use crate::error::{Rejection, ServiceError};
+use crate::outbox::{OutboxPayload, UnixMillis};
 use crate::ports::{
-    HookOutcome, OutboxEvent, PreReceiveHooks, ProtectionStore, PushRecord, ReconcileQueue, RefReader, RefStore,
+    HookOutcome, OutboxEnvelope, PreReceiveHooks, ProtectionStore, PushRecord, ReconcileQueue, RefReader, RefStore,
     RulesetStore, Transactional,
 };
 use crate::protection::{self, Actor, Facts, Outcome, UpdateKind};
@@ -108,11 +109,21 @@ where
             before: cmd.expected_old.clone(),
             after: cmd.new.clone(),
         };
-        let outbox = [OutboxEvent {
-            kind: "ref.updated",
+        // `forced` stays `None`: the fast-forward fact is computed only when a
+        // rule needs it, and consumers that care can compute it from git.
+        let outbox = [OutboxEnvelope {
             repo: cmd.repo,
-            ref_name: cmd.name.clone(),
-            new_oid: cmd.new.clone(),
+            occurred_at: UnixMillis::now(),
+            actor: match principal {
+                Principal::Actor { id } => Some(*id),
+                Principal::Anonymous => None,
+            },
+            payload: OutboxPayload::RefUpdated {
+                ref_name: cmd.name.clone(),
+                before: cmd.expected_old.clone(),
+                after: cmd.new.clone(),
+                forced: None,
+            },
         }];
 
         match self.tx.commit_ref_update(&record, &outbox).await {

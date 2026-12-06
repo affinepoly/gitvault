@@ -363,14 +363,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gitvault-actions"
-version = "0.1.0"
-dependencies = [
- "gitvault-core",
- "tokio",
-]
-
-[[package]]
 name = "gitvault-api"
 version = "0.1.0"
 dependencies = [
@@ -441,6 +433,8 @@ dependencies = [
 name = "gitvault-core"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "tokio",
 ]
 
@@ -495,15 +489,6 @@ dependencies = [
  "gitvault-authz",
  "gitvault-core",
  "tokio",
-]
-
-[[package]]
-name = "gitvault-search"
-version = "0.1.0"
-dependencies = [
- "gitvault-core",
- "serde",
- "serde_json",
 ]
 
 [[package]]

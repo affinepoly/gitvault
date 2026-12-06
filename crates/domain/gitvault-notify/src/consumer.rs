@@ -4,12 +4,13 @@
 //! jobs load current state (participants, subscriptions, settings) when they
 //! run instead of trusting a payload.
 //!
-//! `gitvault_core::ports::OutboxEvent` is push-shaped (`kind`, `repo`,
-//! `ref_name`, `new_oid`) and carries no id or issue fields, so it cannot
-//! describe issue or comment activity yet. `decode` maps it to `None` for
-//! every kind; issue-side producers are expected to emit `NotifyEvent` (or
-//! an extended `OutboxEvent`) once the issues and timeline crates write to
-//! the outbox.
+//! `decode` maps the core outbox envelope (`gitvault_core::outbox`) to a
+//! `NotifyEvent`: `IssueEvent` and `CommentCreated` decode, ref updates do
+//! not. The issues and timeline crates do not write these envelopes yet.
+//!
+//! The processed marker is written after the effects, so a failure part-way
+//! re-runs the event. Thread subscriptions and inbox entries are upserts and
+//! converge; an email hand-off may repeat (see `ports::ProcessedEvents`).
 //!
 //! Pipeline per event, mirroring legacy `SubscribeAndNotifyJob` ->
 //! notifyd -> `HydroNotifydDeliverWebJob`:
@@ -21,7 +22,7 @@
 //! 5. per-user handlers (`delivery::handlers`): web writes the inbox entry,
 //!    email is handed to `Outgoing`.
 
-use gitvault_core::ports::OutboxEvent;
+use gitvault_core::outbox::{IssueAction, OutboxPayload, OutboxRecord};
 use gitvault_core::StorageError;
 
 use crate::delivery::{handlers, CommentKind, DeliveryContext, Handler};
@@ -31,7 +32,7 @@ use crate::reason::Reason;
 use crate::recipients::{compute_recipients, recipients_to_reasons, Exclusions, ExplicitInput, Recipient, ResolvedTeam, Trigger};
 use crate::subscription::{apply_subscribe, subscribe_options, subscribers};
 use crate::thread::{apply_delivery, Delivery};
-use crate::{ThreadRef, ThreadType, UnixTime, UserId};
+use crate::{IssueId, ThreadRef, ThreadType, UnixTime, UserId};
 
 /// A notification-relevant domain event.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,9 +51,38 @@ pub struct NotifyEvent {
     pub occurred_at: UnixTime,
 }
 
-/// Maps a relayed outbox row to a notification event. No current kind maps.
-pub fn decode(_event: &OutboxEvent) -> Option<NotifyEvent> {
-    None
+/// Maps a relayed outbox record to a notification event. `None` for kinds
+/// that do not notify (ref updates).
+pub fn decode(record: &OutboxRecord) -> Option<NotifyEvent> {
+    let env = &record.envelope;
+    let (issue_id, trigger, subject_type, comment, previous_body, current_body) = match &env.payload {
+        OutboxPayload::RefUpdated { .. } => return None,
+        OutboxPayload::IssueEvent { issue_id, pull_request, action, body, previous_body } => {
+            let trigger = match action {
+                IssueAction::Opened => Trigger::Create,
+                IssueAction::Edited => Trigger::Update,
+                IssueAction::Closed => Trigger::Closed,
+                IssueAction::Reopened => Trigger::Reopened,
+            };
+            let subject = if *pull_request { "PullRequest" } else { "Issue" };
+            (*issue_id, trigger, subject, CommentKind::Other, previous_body.clone(), body.clone())
+        }
+        OutboxPayload::CommentCreated { issue_id, body, .. } => {
+            (*issue_id, Trigger::Create, "IssueComment", CommentKind::IssueComment, None, Some(body.clone()))
+        }
+    };
+    Some(NotifyEvent {
+        id: record.id.0,
+        // Pull requests notify on their backing issue's thread.
+        thread: ThreadRef::issue(env.repo, IssueId(issue_id)),
+        trigger,
+        subject_type: subject_type.to_owned(),
+        comment,
+        actor: env.actor.map(UserId),
+        previous_body,
+        current_body,
+        occurred_at: UnixTime((env.occurred_at.0 / 1000) as i64),
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,10 +112,10 @@ where
     P: ProcessedEvents + Sync,
     O: Outgoing + Sync,
 {
-    /// Handles one event. Not transactional across ports yet: the processed
-    /// marker is written first, so a crash mid-way loses the rest (see gaps).
+    /// Handles one event. The processed marker is written last, after every
+    /// effect, so an error part-way leaves the event to be retried.
     pub async fn handle(&self, ev: &NotifyEvent, now: UnixTime) -> Result<Outcome, StorageError> {
-        if !self.processed.record(ev.id).await? {
+        if self.processed.is_processed(ev.id).await? {
             return Ok(Outcome::Duplicate);
         }
         let thread = &ev.thread;
@@ -184,6 +214,7 @@ where
                 }
             }
         }
+        self.processed.mark(ev.id).await?;
         Ok(Outcome::Delivered(recipients))
     }
 }
@@ -272,14 +303,106 @@ mod tests {
         assert_eq!(consumer.handle(&ev, UnixTime(101)).await.unwrap(), Outcome::Duplicate);
     }
 
+    fn record(payload: OutboxPayload) -> OutboxRecord {
+        OutboxRecord {
+            id: gitvault_core::outbox::EventId(7),
+            envelope: gitvault_core::outbox::OutboxEnvelope {
+                repo: RepoId::new(1).unwrap(),
+                occurred_at: gitvault_core::outbox::UnixMillis(5_500),
+                actor: Some(3),
+                payload,
+            },
+        }
+    }
+
     #[test]
     fn outbox_push_events_do_not_decode() {
-        let ev = OutboxEvent {
-            kind: "ref_updated",
-            repo: RepoId::new(1).unwrap(),
+        let ev = record(OutboxPayload::RefUpdated {
             ref_name: gitvault_core::RefName::new("refs/heads/main").unwrap(),
-            new_oid: gitvault_core::Oid::new("0123456789012345678901234567890123456789").unwrap(),
-        };
+            before: gitvault_core::Oid::new(&"0".repeat(40)).unwrap(),
+            after: gitvault_core::Oid::new("0123456789012345678901234567890123456789").unwrap(),
+            forced: None,
+        });
         assert!(decode(&ev).is_none());
+    }
+
+    #[test]
+    fn issue_and_comment_envelopes_decode() {
+        let pr = decode(&record(OutboxPayload::IssueEvent {
+            issue_id: 10,
+            pull_request: true,
+            action: IssueAction::Edited,
+            body: Some("now @a".into()),
+            previous_body: Some("was".into()),
+        }))
+        .unwrap();
+        assert_eq!(pr.id, 7);
+        assert_eq!(pr.thread, ThreadRef::issue(RepoId::new(1).unwrap(), IssueId(10)));
+        assert_eq!(pr.trigger, Trigger::Update);
+        assert_eq!(pr.subject_type, "PullRequest");
+        assert_eq!(pr.actor, Some(UserId(3)));
+        assert_eq!(pr.previous_body.as_deref(), Some("was"));
+        assert_eq!(pr.occurred_at, UnixTime(5));
+
+        let c = decode(&record(OutboxPayload::CommentCreated { comment_id: 2, issue_id: 10, pull_request: false, body: "hi".into() }))
+            .unwrap();
+        assert_eq!((c.trigger, c.subject_type.as_str(), c.comment), (Trigger::Create, "IssueComment", CommentKind::IssueComment));
+        assert_eq!(c.current_body.as_deref(), Some("hi"));
+    }
+
+    struct FailingOutgoing;
+    #[allow(clippy::manual_async_fn)]
+    impl Outgoing for FailingOutgoing {
+        fn send<'a>(
+            &'a self,
+            _h: Handler,
+            _u: UserId,
+            _s: crate::thread::SummaryId,
+            _r: Reason,
+        ) -> impl std::future::Future<Output = Result<(), StorageError>> + Send + 'a {
+            async { Err(StorageError::Unavailable) }
+        }
+    }
+
+    #[tokio::test]
+    async fn failure_mid_way_leaves_event_unprocessed() {
+        let repo = RepoId::new(1).unwrap();
+        let thread = ThreadRef::issue(repo, IssueId(10));
+        let (subs, entries, settings, dir, processed) = (
+            MemSubscriptions::default(),
+            MemEntries::default(),
+            MemSettings::default(),
+            MemDirectory::default(),
+            MemProcessed::default(),
+        );
+        dir.participants
+            .lock()
+            .unwrap()
+            .insert(thread.clone(), ThreadParticipants { author: Some(UserId(2)), ..Default::default() });
+        // The author gets email, and the email hand-off fails.
+        let email = DeliverySettings { participant: Some(Channels { email: true, web: true }), ..Default::default() };
+        settings.by_user.lock().unwrap().insert(UserId(2), email);
+        let consumer = Consumer {
+            subs: &subs,
+            entries: &entries,
+            settings: &settings,
+            directory: &dir,
+            processed: &processed,
+            outgoing: &FailingOutgoing,
+            enterprise: true,
+        };
+        let ev = NotifyEvent {
+            id: 1,
+            thread,
+            trigger: Trigger::Create,
+            subject_type: "IssueComment".into(),
+            comment: CommentKind::IssueComment,
+            actor: Some(UserId(3)),
+            previous_body: None,
+            current_body: Some("hi".into()),
+            occurred_at: UnixTime(1),
+        };
+        assert_eq!(consumer.handle(&ev, UnixTime(1)).await, Err(StorageError::Unavailable));
+        assert!(!processed.is_processed(1).await.unwrap());
     }
 }

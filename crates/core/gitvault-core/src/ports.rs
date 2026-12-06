@@ -10,15 +10,8 @@ use crate::rulesets::RepositoryRulesets;
 use crate::ids::RepoId;
 use crate::refs::{ObjectType, Oid, RefName, UpdateRef};
 
-/// A fact the database will record in the same transaction as the ref change
-/// (fundamental 08). Carries ids, not payloads.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OutboxEvent {
-    pub kind: &'static str,
-    pub repo: RepoId,
-    pub ref_name: RefName,
-    pub new_oid: Oid,
-}
+/// Outbox rows are typed, versioned envelopes (fundamental 08); see `crate::outbox`.
+pub use crate::outbox::OutboxEnvelope;
 
 /// The history rows written in the single transaction (fundamental 01, step 3).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,7 +45,7 @@ pub trait Transactional {
     fn commit_ref_update<'a>(
         &'a self,
         record: &'a PushRecord,
-        outbox: &'a [OutboxEvent],
+        outbox: &'a [OutboxEnvelope],
     ) -> impl Future<Output = Result<(), StorageError>> + Send + 'a;
 }
 

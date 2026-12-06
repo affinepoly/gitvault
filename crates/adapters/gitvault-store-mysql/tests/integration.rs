@@ -8,13 +8,17 @@
 //! fixed constants here, so the dynamic SQL is audited and wrapped in `AssertSqlSafe`.
 
 use gitvault_core::ids::RepoId;
-use gitvault_core::ports::{OutboxEvent, PushRecord, Transactional};
+use gitvault_core::outbox::{OutboxEnvelope, OutboxPayload, OutboxSource, UnixMillis};
+use gitvault_core::ports::{PushRecord, Transactional};
 use gitvault_core::refs::{Oid, RefName};
 use gitvault_store_mysql::MysqlTransactional;
 use sqlx::mysql::MySqlPoolOptions;
 use sqlx::Row;
 
-const MIGRATION: &str = include_str!("../../../../schemas/repositories_pushes/0001_ref_history_and_outbox.sql");
+const MIGRATIONS: [&str; 2] = [
+    include_str!("../../../../schemas/repositories_pushes/0001_ref_history_and_outbox.sql"),
+    include_str!("../../../../schemas/repositories_pushes/0002_outbox_envelope.sql"),
+];
 
 fn url() -> String {
     std::env::var("GITVAULT_TEST_MYSQL_URL")
@@ -26,7 +30,7 @@ async fn fresh_pool(url: &str) -> sqlx::MySqlPool {
     for table in ["outbox", "ref_history"] {
         sqlx::query(sqlx::AssertSqlSafe(format!("DROP TABLE IF EXISTS {table}"))).execute(&pool).await.unwrap();
     }
-    for stmt in MIGRATION.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+    for stmt in MIGRATIONS.iter().flat_map(|m| m.split(';')).map(str::trim).filter(|s| !s.is_empty()) {
         sqlx::query(sqlx::AssertSqlSafe(stmt)).execute(&pool).await.expect("migration statement");
     }
     pool
@@ -41,12 +45,17 @@ fn record() -> PushRecord {
     }
 }
 
-fn event(kind: &'static str) -> OutboxEvent {
-    OutboxEvent {
-        kind,
+fn event(actor: Option<u64>) -> OutboxEnvelope {
+    OutboxEnvelope {
         repo: RepoId::new(42).unwrap(),
-        ref_name: RefName::new("refs/heads/main").unwrap(),
-        new_oid: Oid::new(&"2".repeat(40)).unwrap(),
+        occurred_at: UnixMillis(1_700_000_000_123),
+        actor,
+        payload: OutboxPayload::RefUpdated {
+            ref_name: RefName::new("refs/heads/main").unwrap(),
+            before: Oid::new(&"1".repeat(40)).unwrap(),
+            after: Oid::new(&"2".repeat(40)).unwrap(),
+            forced: None,
+        },
     }
 }
 
@@ -65,12 +74,21 @@ async fn commit_writes_history_and_outbox_together() {
     let pool = fresh_pool(&url).await;
     let tx = MysqlTransactional::new(pool.clone());
 
-    tx.commit_ref_update(&record(), &[event("ref.updated"), event("ref.notified")])
+    tx.commit_ref_update(&record(), &[event(Some(7)), event(None)])
         .await
         .expect("commit");
 
     assert_eq!(count(&pool, "ref_history").await, 1);
     assert_eq!(count(&pool, "outbox").await, 2);
+
+    // The relay reads the envelopes back in id order and marks them published.
+    let fetched = tx.fetch_unpublished(10).await.expect("fetch");
+    let records: Vec<_> = fetched.into_iter().map(|r| r.expect("decodes")).collect();
+    assert_eq!(records[0].envelope, event(Some(7)));
+    assert_eq!(records[1].envelope, event(None));
+    assert!(records[0].id < records[1].id);
+    tx.mark_published(records[0].id).await.expect("mark");
+    assert_eq!(tx.fetch_unpublished(10).await.unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -80,10 +98,10 @@ async fn failing_outbox_row_rolls_back_history_too() {
     let pool = fresh_pool(&url).await;
     let tx = MysqlTransactional::new(pool.clone());
 
-    // `kind` is VARCHAR(64); 65 characters fails under strict mode, after the
-    // history row was already inserted inside the same transaction.
-    let too_long: &'static str = Box::leak("x".repeat(65).into_boxed_str());
-    let result = tx.commit_ref_update(&record(), &[event(too_long)]).await;
+    // Force the outbox insert to fail after the history row
+    // was inserted by dropping the outbox table's payload column.
+    sqlx::query("ALTER TABLE outbox DROP COLUMN payload").execute(&pool).await.unwrap();
+    let result = tx.commit_ref_update(&record(), &[event(Some(1))]).await;
 
     assert!(result.is_err(), "commit must fail");
     assert_eq!(count(&pool, "ref_history").await, 0, "history must roll back");
