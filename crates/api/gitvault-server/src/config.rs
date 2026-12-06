@@ -78,10 +78,27 @@ fn with_host_label(base: &str, label: &str) -> String {
     match base.split_once("://") {
         Some((scheme, rest)) => {
             let rest = rest.strip_prefix("api.").unwrap_or(rest);
+            if !label.is_empty() && !takes_host_label(rest) {
+                // An IP address or localhost cannot take a subdomain (browsers reject
+                // `avatars.127.0.0.1`), so use the path form, as an appliance without
+                // subdomain isolation does: `http://10.0.0.5/avatars`.
+                return format!("{scheme}://{}/{}", rest.trim_end_matches('/'), label.trim_end_matches('.'));
+            }
             format!("{scheme}://{label}{rest}")
         }
         None => base.to_owned(),
     }
+}
+
+/// Whether the authority at the start of `rest` is a DNS name that can take a label.
+fn takes_host_label(rest: &str) -> bool {
+    let authority = rest.split('/').next().unwrap_or("");
+    if authority.starts_with('[') {
+        return false; // IPv6 literal
+    }
+    let host = authority.rsplit_once(':').map_or(authority, |(h, _)| h);
+    let last = host.rsplit('.').next().unwrap_or("");
+    !(host.eq_ignore_ascii_case("localhost") || last.chars().all(|c| c.is_ascii_digit()))
 }
 
 impl Config {
@@ -187,6 +204,15 @@ mod tests {
         assert_eq!(c.hooks_dir, None);
         assert_eq!(c.hook_timeout, Duration::from_secs(30));
         assert!(!c.allow_ephemeral_writes, "writes are refused unless enabled");
+    }
+
+    #[test]
+    fn ip_and_localhost_bases_use_the_path_form() {
+        assert_eq!(with_host_label("http://127.0.0.1:8137", "avatars."), "http://127.0.0.1:8137/avatars");
+        assert_eq!(with_host_label("http://[::1]:8080/", "avatars."), "http://[::1]:8080/avatars");
+        assert_eq!(with_host_label("http://localhost:3000", "avatars."), "http://localhost:3000/avatars");
+        assert_eq!(with_host_label("https://api.gitvault.example", "avatars."), "https://avatars.gitvault.example");
+        assert_eq!(with_host_label("http://127.0.0.1:8137", ""), "http://127.0.0.1:8137");
     }
 
     #[test]

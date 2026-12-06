@@ -20,7 +20,13 @@ export interface GitVaultAvatarProps extends AvatarProps {
 export function GitVaultAvatar({ref, src, size = 20, ...otherProps}: GitVaultAvatarProps) {
   const avatarUrl = useMemo(() => {
     if (!src) return src
-    const url = new URL(src, window.location.origin)
+    let url: URL
+    try {
+      url = new URL(src, window.location.origin)
+    } catch {
+      // A malformed avatar URL from the server must not take the page down.
+      return src
+    }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return src
     // do not override size if it's already set as query parameter
     if (!url.searchParams.has('size') && !url.searchParams.has('s')) {
