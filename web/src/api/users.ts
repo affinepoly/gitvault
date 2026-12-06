@@ -4,7 +4,7 @@
  * `gitvault-api-repo-admin/src/serial.rs` for starred repositories).
  */
 import type { Client } from './client';
-import { qs, seg } from './http';
+import { qs, seg, send } from './http';
 
 /** `simple_user_hash`: the user summary nested in other resources. */
 export interface SimpleUser {
@@ -136,6 +136,16 @@ export const userRepos = (api: Client, login: string, o: RepoListOptions = {}): 
 
 export const userStarred = (api: Client, login: string, o: ListOptions & { sort?: 'created' | 'updated'; direction?: 'asc' | 'desc' } = {}): Promise<Repository[]> =>
   api.get(`/users/${seg(login)}/starred${qs({ per_page: 30, ...o })}`);
+
+/** `PUT /user/starred/{owner}/{repo}` (204). */
+export const starRepo = (api: Client, owner: string, repo: string): Promise<void> => send(api, 'PUT', `/user/starred/${seg(owner)}/${seg(repo)}`);
+/** `DELETE /user/starred/{owner}/{repo}` (204). */
+export const unstarRepo = (api: Client, owner: string, repo: string): Promise<void> => send(api, 'DELETE', `/user/starred/${seg(owner)}/${seg(repo)}`);
+
+/** `PUT /user/following/{login}` (204). */
+export const followUser = (api: Client, login: string): Promise<void> => send(api, 'PUT', `/user/following/${seg(login)}`);
+/** `DELETE /user/following/{login}` (204). */
+export const unfollowUser = (api: Client, login: string): Promise<void> => send(api, 'DELETE', `/user/following/${seg(login)}`);
 
 export const userOrgs = (api: Client, login: string): Promise<OrgSummary[]> => api.get(`/users/${seg(login)}/orgs`);
 export const followers = (api: Client, login: string, o: ListOptions = {}): Promise<SimpleUser[]> =>
