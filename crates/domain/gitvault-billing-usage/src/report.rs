@@ -119,11 +119,13 @@ pub struct ReportItem {
     pub repo_id: Option<u64>,
 }
 
+type GroupKey = (i64, String, String, Option<u64>, Option<u64>);
+
 /// Group records into report items, ordered by day, product, SKU,
 /// organization and repository. Records outside the query are skipped.
 pub fn aggregate(records: &[UsageRecord], q: &UsageQuery) -> Vec<ReportItem> {
     let (start, end) = q.period.range();
-    let mut groups: BTreeMap<(i64, String, String, Option<u64>, Option<u64>), ReportItem> = BTreeMap::new();
+    let mut groups: BTreeMap<GroupKey, ReportItem> = BTreeMap::new();
     for r in records {
         if r.usage_entity_id != q.usage_entity_id || r.usage_at < start || r.usage_at >= end {
             continue;
