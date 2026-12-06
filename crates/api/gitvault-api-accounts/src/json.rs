@@ -17,6 +17,10 @@ impl Obj {
         Self::default()
     }
 
+    pub fn contains(&self, k: &str) -> bool {
+        self.0.iter().any(|(key, _)| *key == k)
+    }
+
     pub fn set(&mut self, k: &'static str, v: impl Into<Value>) -> &mut Self {
         let v = v.into();
         match self.0.iter_mut().find(|(key, _)| *key == k) {

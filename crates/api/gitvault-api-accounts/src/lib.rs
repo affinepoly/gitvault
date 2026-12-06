@@ -88,6 +88,12 @@ pub trait AccountsBackend: Send + Sync + 'static {
     /// Profile, counts and team attributes (bridge port, see `details`).
     fn details(&self) -> &Self::Details;
     fn config(&self) -> &AccountsConfig;
+    /// The account's repository counters (`public_repos`,
+    /// `total_private_repos`, `owned_private_repos`) from the repositories
+    /// it owns (`gitvault_repos::counts`). `None` keeps the profile's.
+    fn repo_counts(&self, _account: u64, _organization: bool) -> Option<gitvault_repos::RepoCounts> {
+        None
+    }
 }
 
 /// The account routes. Merge into the main router with

@@ -141,6 +141,92 @@ async fn merge_settings_are_kept_and_validated() {
     assert_eq!(r.body["allow_squash_merge"], true, "unchanged: {}", r.raw);
 }
 
+fn ready<F: std::future::Future>(f: F) -> F::Output {
+    use std::task::{Context, Poll, Waker};
+    match std::pin::pin!(f).as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(v) => v,
+        Poll::Pending => unreachable!("in-memory stores are always ready"),
+    }
+}
+
+/// `acme` (id 2), owned by octo.
+fn with_org(full: &gitvault_app::Full) {
+    use gitvault_orgs::{OrgId, OrgStore, Organization, UserId};
+    full.core.accounts.insert(gitvault_repos::model::Account::org(2, "acme"));
+    ready(full.core.orgs.create_org(&Organization::new(OrgId(2), "acme", UserId(OCTO)))).unwrap();
+    full.core.abilities.set_org_role(OCTO, 2, gitvault_authz::OrgRole::Owner);
+}
+
+/// `public_repos`, `total_private_repos` and `owned_private_repos` count
+/// the repositories the account owns (`repository_counts`).
+#[tokio::test]
+async fn account_repository_counters() {
+    let w = world_with(with_org);
+    let r = w.send("GET", "/users/octo", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body["public_repos"], 1, "{}", r.raw);
+
+    let r = w.send("POST", "/user/repos", Some(json!({"name": "secret", "private": true}))).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    let r = w.send("POST", "/user/repos", Some(json!({"name": "open"}))).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    let r = w.send("GET", "/users/octo", None).await;
+    assert_eq!(r.body["public_repos"], 2, "{}", r.raw);
+    let r = w.send("GET", "/user", None).await;
+    assert_eq!(r.body["public_repos"], 2, "{}", r.raw);
+    assert_eq!(r.body["total_private_repos"], 1, "{}", r.raw);
+    assert_eq!(r.body["owned_private_repos"], 1, "{}", r.raw);
+    // Anonymous viewers see the public count only.
+    let r = w.send_as("GET", "/users/octo", None, None).await;
+    assert_eq!(r.body["public_repos"], 2, "{}", r.raw);
+    assert!(r.body.get("total_private_repos").is_none(), "{}", r.raw);
+
+    let r = w.send("POST", "/orgs/acme/repos", Some(json!({"name": "site"}))).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    let r = w.send("POST", "/orgs/acme/repos", Some(json!({"name": "infra", "private": true}))).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    let r = w.send("GET", "/orgs/acme", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body["public_repos"], 1, "{}", r.raw);
+    assert_eq!(r.body["total_private_repos"], 1, "{}", r.raw);
+    assert_eq!(r.body["owned_private_repos"], 1, "{}", r.raw);
+    // A deleted repository no longer counts.
+    let r = w.send("DELETE", "/repos/octo/open", None).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.raw);
+    let r = w.send("GET", "/users/octo", None).await;
+    assert_eq!(r.body["public_repos"], 1, "{}", r.raw);
+}
+
+/// Every ref update sets `pushed_at` (contents writes and git refs alike),
+/// and never moves it back.
+#[tokio::test]
+async fn ref_updates_set_pushed_at() {
+    use gitvault_repos::store::RepoStore;
+    let w = world();
+    let r = w.send("GET", "/repos/octo/hello", None).await;
+    assert_eq!(r.body["pushed_at"], serde_json::Value::Null, "{}", r.raw);
+    let body = json!({"message": "add", "content": "aGk=", "branch": "main"});
+    let r = w.send("PUT", "/repos/octo/hello/contents/x.txt", Some(body)).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    let r = w.send("GET", "/repos/octo/hello", None).await;
+    let pushed = r.body["pushed_at"].as_str().unwrap_or_default().to_owned();
+    assert!(pushed.ends_with('Z'), "{}", r.raw);
+    let r = w.send("GET", "/user/repos?sort=pushed", None).await;
+    assert_eq!(r.body[0]["pushed_at"], pushed.as_str(), "{}", r.raw);
+
+    // A new branch through the git refs API is a ref update too.
+    let id = gitvault_core::ids::RepoId::new(REPO).unwrap();
+    let mut repo = ready(w.full.core.repos.get(id)).unwrap().unwrap();
+    repo.pushed_at = Some(1_600_000_000);
+    w.full.core.repos.put(repo);
+    let r = w
+        .send("POST", "/repos/octo/hello/git/refs", Some(json!({"ref": "refs/heads/topic", "sha": w.main_sha})))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    let after = ready(w.full.core.repos.get(id)).unwrap().unwrap().pushed_at.unwrap();
+    assert!(after > 1_600_000_000);
+}
+
 async fn get_with(w: &World, uri: &str, if_none_match: Option<&str>) -> Res {
     use axum::body::Body;
     use axum::http::Request;

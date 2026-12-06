@@ -11,7 +11,7 @@ use gitvault_api::shared::request::Authed;
 use gitvault_core::auth::{account, Principal};
 use gitvault_users::User;
 
-use crate::body::{user_hash, UserOpts, UserView};
+use crate::body::{apply_repo_counts, user_hash, UserOpts, UserView};
 use crate::common::*;
 use crate::details::AccountDetails;
 use crate::AccountsBackend;
@@ -50,7 +50,11 @@ pub async fn get_authenticated<B: AccountsBackend>(
             exclude_email: false,
             check_email_claimed: true,
         };
-        Ok(obj(StatusCode::OK, &user_hash(&b.config().urls, &user, profile.as_ref(), opts)))
+        let mut h = user_hash(&b.config().urls, &user, profile.as_ref(), opts);
+        if let Some(c) = b.repo_counts(id, false) {
+            apply_repo_counts(&mut h, &c);
+        }
+        Ok(obj(StatusCode::OK, &h))
     })
     .await
 }
@@ -81,7 +85,11 @@ pub async fn get_by_login<B: AccountsBackend>(
             check_email_claimed: false,
         };
         let profile = b.details().profile(user.id.0);
-        Ok(obj(StatusCode::OK, &user_hash(&b.config().urls, &user, profile.as_ref(), opts)))
+        let mut h = user_hash(&b.config().urls, &user, profile.as_ref(), opts);
+        if let Some(c) = b.repo_counts(user.id.0, false) {
+            apply_repo_counts(&mut h, &c);
+        }
+        Ok(obj(StatusCode::OK, &h))
     })
     .await
 }

@@ -17,7 +17,7 @@ use gitvault_core::auth::{account, CredentialKind, Principal};
 use gitvault_orgs::{MemberRole, OrgError, OrgStore, Organization};
 use gitvault_users::User;
 
-use crate::body::{org_hash, org_membership_hash, simple_user, OrgOpts, OrgView};
+use crate::body::{apply_repo_counts, org_hash, org_membership_hash, simple_user, OrgOpts, OrgView};
 use crate::common::*;
 use crate::details::AccountDetails;
 use crate::json::Obj;
@@ -41,7 +41,11 @@ fn org_body<B: AccountsBackend>(b: &B, p: &Principal, account: &User, org: &Orga
         signed_in: p.actor_id().is_some(),
         base_permission: b.abilities().org_base_permission(org.id.0).ok().flatten(),
     };
-    org_hash(&b.config().urls, account, b.details().profile(account.id.0).as_ref(), &opts)
+    let mut h = org_hash(&b.config().urls, account, b.details().profile(account.id.0).as_ref(), &opts);
+    if let Some(c) = b.repo_counts(account.id.0, true) {
+        apply_repo_counts(&mut h, &c);
+    }
+    h
 }
 
 /// orgs/get (organizations.rb:182-211).

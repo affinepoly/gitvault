@@ -20,7 +20,7 @@ use gitvault_core::auth::{account, AccountScope, Action, Authorizer, Decision, P
 use gitvault_orgs::{OrgError, OrgStore, Organization, Team, TeamId, TeamPrivacy, TeamValidationError as E};
 use gitvault_users::User;
 
-use crate::body::{org_hash, team_hash, OrgOpts, OrgView};
+use crate::body::{apply_repo_counts, org_hash, team_hash, OrgOpts, OrgView};
 use crate::common::*;
 use crate::details::{AccountDetails, TeamDetails, NOTIFICATIONS_DISABLED, NOTIFICATIONS_ENABLED};
 use crate::json::Obj;
@@ -140,7 +140,11 @@ fn body<B: AccountsBackend>(b: &B, c: &Ctx, t: &Team, full: bool) -> Obj {
     let parent = parent.as_ref().map(|(p, d)| (*p, d.as_ref()));
     let org = full.then(|| {
         let opts = OrgOpts { view: OrgView::Full, plan: false, signed_in: true, base_permission: None };
-        org_hash(cfg, &c.account, b.details().profile(c.account.id.0).as_ref(), &opts)
+        let mut h = org_hash(cfg, &c.account, b.details().profile(c.account.id.0).as_ref(), &opts);
+        if let Some(n) = b.repo_counts(c.account.id.0, true) {
+            apply_repo_counts(&mut h, &n);
+        }
+        h
     });
     team_hash(cfg, &c.account.login, t, details.as_ref(), parent, org, None)
 }

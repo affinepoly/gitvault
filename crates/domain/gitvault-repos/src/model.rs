@@ -162,6 +162,14 @@ impl Repository {
         self.parent_id.is_some()
     }
 
+    /// A ref update at `at` (unix seconds): `pushed_at` moves forward only
+    /// (`update_repo_timestamps`, hydro_repositories_on_push_job.rb:264-275).
+    pub fn record_push(&mut self, at: i64) {
+        if self.pushed_at.is_none_or(|p| at > p) {
+            self.pushed_at = Some(at);
+        }
+    }
+
     pub fn authz_owner(&self) -> Owner {
         match self.owner_kind {
             AccountKind::User => Owner::User(self.owner_id),

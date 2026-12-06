@@ -9,7 +9,9 @@
 //! * [`locator`]: the network storage layout (`GitVault::Routing.nw_storage_path`).
 //! * [`time`]: `Api::Serializer#time` (xmlschema, UTC).
 //! * [`settings`]: discussions and merge settings (configuration entries in legacy).
+//! * [`counts`]: an account's repository counters (`UserRepositoryCounts`).
 
+pub mod counts;
 pub mod locator;
 pub mod memory;
 pub mod model;
@@ -23,5 +25,6 @@ pub use locator::{nw_storage_path, route_hash, NetworkLocator};
 pub use memory::{MemAccounts, MemRepoStore};
 pub use model::{Account, AccountKind, NetworkId, Repository, Visibility};
 pub use name::{normalize, FieldError};
+pub use counts::RepoCounts;
 pub use settings::{MemRepoSettings, RepoSettings};
 pub use store::{AccountLookup, RepoStore, StoreError};

@@ -116,6 +116,20 @@ pub struct UserOpts {
     pub check_email_claimed: bool,
 }
 
+/// The account's repository counters (`repository_counts`) over a
+/// [`user_hash`] or [`org_hash`]: only the fields the view shows are set.
+pub fn apply_repo_counts(h: &mut Obj, c: &gitvault_repos::RepoCounts) {
+    for (k, v) in [
+        ("public_repos", c.public_repos),
+        ("total_private_repos", c.total_private_repos),
+        ("owned_private_repos", c.owned_private_repos),
+    ] {
+        if h.contains(k) {
+            h.set(k, v);
+        }
+    }
+}
+
 /// `user_hash` on dotcom (`GitVault.enterprise?` false), without the
 /// `user-identity` media type parameter.
 pub fn user_hash(cfg: &ReposConfig, u: &User, p: Option<&Profile>, o: UserOpts) -> Obj {

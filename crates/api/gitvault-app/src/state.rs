@@ -27,7 +27,8 @@ use gitvault_auth::{MemTokenStore, TokenAuthenticator};
 use gitvault_authz::MemAbilityStore;
 use gitvault_core::ids::RepoId;
 use gitvault_core::ports::RepoInfo;
-use gitvault_core::memory::{MemDb, MemReconcile};
+use gitvault_api::app::PushDb;
+use gitvault_core::memory::MemReconcile;
 use gitvault_git::{FlatLocator, GitCli};
 use gitvault_repos::{MemAccounts, MemRepoStore};
 
@@ -78,7 +79,7 @@ impl Full {
 
 impl Backend for Full {
     type Refs = Git;
-    type Tx = MemDb;
+    type Tx = PushDb;
     type Reconcile = MemReconcile;
     type Authz = AppAuthz;
     type Authn = TokenAuthenticator<MemTokenStore>;
@@ -90,7 +91,7 @@ impl Backend for Full {
     fn refs(&self) -> &Git {
         &self.core.git
     }
-    fn tx(&self) -> &MemDb {
+    fn tx(&self) -> &PushDb {
         &self.core.tx
     }
     fn reconcile(&self) -> &MemReconcile {

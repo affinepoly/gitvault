@@ -160,12 +160,45 @@ pub type AppAuthz = CredentialAuthorizer<
     AbilityAuthorizer<RepoAbilities<MemRepoStore>>,
 >;
 
+/// The ref update transaction of the in-memory application: `MemDb`'s ref
+/// history and outbox, and in the same call the repository's `pushed_at`
+/// (legacy sets it for every ref update of a push,
+/// `HydroRepositoriesOnPushJob#update_repo_timestamps` and
+/// `Repository#update_pushed_at`, never moving it back). Derefs to the
+/// `MemDb`.
+pub struct PushDb {
+    pub db: MemDb,
+    repos: Arc<MemRepoStore>,
+}
+
+impl std::ops::Deref for PushDb {
+    type Target = MemDb;
+    fn deref(&self) -> &MemDb {
+        &self.db
+    }
+}
+
+impl gitvault_core::ports::Transactional for PushDb {
+    async fn commit_ref_update(
+        &self,
+        record: &gitvault_core::ports::PushRecord,
+        outbox: &[gitvault_core::outbox::OutboxEnvelope],
+    ) -> Result<(), gitvault_core::StorageError> {
+        self.db.commit_ref_update(record, outbox).await?;
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+        // The ref moved in git and its history is committed: a repository
+        // row that cannot be read or written is not a reason to fail it.
+        let _ = gitvault_repos::service::update_stored(&*self.repos, record.repo, |r| r.record_push(now)).await;
+        Ok(())
+    }
+}
+
 /// Every backend trait over one set of adapters. `G` is the git adapter
 /// (refs, objects, compare); `H` runs pre-receive hooks.
 pub struct AppState<G, H = MemHooks> {
     pub git: G,
     pub hooks: H,
-    pub tx: MemDb,
+    pub tx: PushDb,
     /// Discussions and merge settings (configuration entries in legacy).
     pub repo_settings: gitvault_repos::MemRepoSettings,
     pub reconcile: MemReconcile,
@@ -209,7 +242,7 @@ impl<G, H> AppState<G, H> {
         Self {
             git,
             hooks,
-            tx: MemDb::default(),
+            tx: PushDb { db: MemDb::default(), repos: repos.clone() },
             repo_settings: Default::default(),
             reconcile: MemReconcile::default(),
             protections: MemProtections::default(),
@@ -279,7 +312,7 @@ impl<T: RefStore + RefReader + ObjectReader + CompareReader + RepoInit + Send + 
 
 impl<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static> Backend for AppState<G, H> {
     type Refs = G;
-    type Tx = MemDb;
+    type Tx = PushDb;
     type Reconcile = MemReconcile;
     type Authz = AppAuthz;
     type Authn = TokenAuthenticator<MemTokenStore>;
@@ -291,7 +324,7 @@ impl<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static> Backend for AppS
     fn refs(&self) -> &G {
         &self.git
     }
-    fn tx(&self) -> &MemDb {
+    fn tx(&self) -> &PushDb {
         &self.tx
     }
     fn reconcile(&self) -> &MemReconcile {

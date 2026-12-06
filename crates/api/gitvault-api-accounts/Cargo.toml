@@ -10,6 +10,7 @@ publish.workspace = true
 gitvault-api = { path = "../gitvault-api" }
 gitvault-core = { path = "../../core/gitvault-core" }
 gitvault-users = { path = "../../domain/gitvault-users" }
+gitvault-repos = { path = "../../domain/gitvault-repos" }
 gitvault-orgs = { path = "../../domain/gitvault-orgs" }
 gitvault-authz = { path = "../../domain/gitvault-authz" }
 axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio"] }
