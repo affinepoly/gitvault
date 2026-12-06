@@ -4,6 +4,8 @@
  * React so it can be unit tested.
  */
 import type { Issue, SimpleUser, TimelineComment, TimelineItem } from '../../api/issues';
+import type { Review } from '../../api/pulls';
+import type { Commit } from '../../api/types';
 import type { TimelineLabel } from '../../legacy/timeline-items/events';
 
 /** Events legacy treats as major (VALUES.timeline.majorEventTypes), by REST name. */
@@ -14,9 +16,58 @@ export type TimelineEntry =
   | { kind: 'comment'; key: string; item: TimelineComment }
   | { kind: 'labels'; key: string; actor: SimpleUser | null; createdAt: string; id: number; added: TimelineLabel[]; removed: TimelineLabel[] }
   | { kind: 'assignees'; key: string; actor: SimpleUser | null; createdAt: string; id: number; added: Array<SimpleUser | null>; removed: Array<SimpleUser | null> }
-  | { kind: 'event'; key: string; item: Exclude<TimelineItem, TimelineComment> };
+  | { kind: 'event'; key: string; item: Exclude<TimelineItem, TimelineComment> }
+  | { kind: 'review'; key: string; review: Review }
+  | { kind: 'commits'; key: string; actor: SimpleUser | null; createdAt: string; commits: Commit[] };
 
-const eventName = (e: TimelineEntry) => (e.kind === 'comment' ? 'commented' : e.kind === 'labels' ? 'labeled' : e.kind === 'assignees' ? 'assigned' : e.item.event);
+const NAMES = { comment: 'commented', labels: 'labeled', assignees: 'assigned', review: 'reviewed', commits: 'committed' } as const;
+const eventName = (e: TimelineEntry) => (e.kind === 'event' ? e.item.event : NAMES[e.kind]);
+
+/** When the entry happened, for merging pull request reviews and commits into the issue timeline. */
+export function entryTime(e: TimelineEntry): number {
+  switch (e.kind) {
+    case 'comment':
+      return Date.parse(e.item.created_at);
+    case 'event':
+      return Date.parse(e.item.created_at);
+    case 'review':
+      return Date.parse(e.review.submitted_at ?? '');
+    default:
+      return Date.parse(e.createdAt);
+  }
+}
+
+/**
+ * Pull request timeline: the issue timeline (comments and events, which the backend serves)
+ * plus submitted reviews and commits, which the REST timeline does not list yet. Entries are
+ * merged in time order; consecutive commits by one author collapse into one "added N commits"
+ * row like the legacy pull request timeline.
+ */
+export function buildPullEntries(items: TimelineItem[], reviews: Review[], commits: Commit[]): TimelineEntry[] {
+  const extra: TimelineEntry[] = [
+    ...reviews.filter((r) => r.state !== 'PENDING' && r.submitted_at).map((r): TimelineEntry => ({ kind: 'review', key: `r${r.id}`, review: r })),
+    ...commits.map(
+      (c): TimelineEntry => ({
+        kind: 'commits',
+        key: `k${c.sha}`,
+        actor: c.author ? { login: c.author.login, id: 0, avatar_url: c.author.avatar_url } : null,
+        createdAt: c.commit.committer.date,
+        commits: [c],
+      }),
+    ),
+  ];
+  const all = [...buildEntries(items), ...extra]
+    .map((e, i) => ({ e, i, t: entryTime(e) }))
+    .sort((a, b) => (a.t || 0) - (b.t || 0) || a.i - b.i)
+    .map((x) => x.e);
+  const out: TimelineEntry[] = [];
+  for (const e of all) {
+    const prev = out[out.length - 1];
+    if (e.kind === 'commits' && prev?.kind === 'commits' && prev.actor?.login === e.actor?.login) prev.commits.push(...e.commits);
+    else out.push(e.kind === 'commits' ? { ...e, commits: [...e.commits] } : e);
+  }
+  return out;
+}
 
 /** Group consecutive label / assignment changes by the same actor (legacy rollups). */
 export function buildEntries(items: TimelineItem[]): TimelineEntry[] {
@@ -76,10 +127,11 @@ export function shouldAddDivider(entries: TimelineEntry[], index: number): boole
 }
 
 /** Everyone who opened, commented on or acted in the issue, in order of appearance. */
-export function participantsOf(issue: Issue, timeline: TimelineItem[]): SimpleUser[] {
+export function participantsOf(issue: Issue, timeline: TimelineItem[], reviews: Review[] = []): SimpleUser[] {
   const seen = new Map<string, SimpleUser>();
   const add = (u: SimpleUser | null | undefined) => u && !seen.has(u.login) && seen.set(u.login, u);
   add(issue.user);
   for (const t of timeline) add(t.event === 'commented' ? (t.user ?? t.actor) : t.actor);
+  for (const r of reviews) add(r.user);
   return [...seen.values()];
 }

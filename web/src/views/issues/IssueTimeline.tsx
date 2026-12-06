@@ -5,11 +5,12 @@
  * legacy `shouldAddDivider`; consecutive label / assignee changes by one actor are rolled up like the
  * legacy Rolledup*Event components.
  *
- * Data: `GET /repos/{owner}/{repo}/issues/{n}/timeline` (all pages).
+ * Data: `GET /repos/{owner}/{repo}/issues/{n}/timeline` (all pages). Pull requests pass `entries`
+ * from `buildPullEntries` (reviews and commits merged in) and `pull` for the branch names.
  */
 import { Timeline } from '@primer/react';
 
-import { buildEntries, shouldAddDivider } from './timeline-entries';
+import { buildEntries, shouldAddDivider, type TimelineEntry } from './timeline-entries';
 
 import type { SimpleUser, TimelineItem } from '../../api/issues';
 import { toStateReasonEnum } from '../../legacy/issue-pr-state/use-issue-pr-state';
@@ -28,6 +29,7 @@ import {
   ReopenedEvent,
   UnlockedEvent,
 } from '../../legacy/timeline-items/events';
+import { CommitsEvent, DraftStateEvent, HeadRefEvent, MergedEvent, ReviewedEvent, ReviewRequestedEvent } from '../../legacy/timeline-items/pull-events';
 import type { EventActorFragment } from '../../legacy/timeline-items/row/EventActor';
 import { TimelineRowBorder } from '../../legacy/timeline-items/row/TimelineRowBorder';
 import { wrapElement } from '../../legacy/timeline-items/utils/LayoutHelpers';
@@ -68,11 +70,14 @@ type Props = {
   onReply?: (quoted: string) => void;
   onSaveComment?: (id: number, body: string) => Promise<void>;
   highlightedId?: string;
+  /** Pre-built entries (pull requests); defaults to `buildEntries(items)`. */
+  entries?: TimelineEntry[];
+  pull?: { baseRefName: string; headRefName: string };
 };
 
 export function IssueTimeline(props: Props) {
   const { items, viewer, userHref, issueUrl } = props;
-  const entries = buildEntries(items);
+  const entries = props.entries ?? buildEntries(items);
   const actor = (u: SimpleUser | null | undefined): EventActorFragment | null =>
     u ? { login: u.login, avatarUrl: u.avatar_url ?? '', profileResourcePath: userHref(u.login), __typename: u.type } : null;
 
@@ -143,6 +148,20 @@ export function IssueTimeline(props: Props) {
                 />
               );
             }
+            if (entry.kind === 'commits') {
+              return (
+                <CommitsEvent
+                  actor={actor(entry.actor)}
+                  createdAt={entry.createdAt}
+                  deepLinkUrl={props.commitHref(entry.commits[0]?.sha ?? '')}
+                  commits={entry.commits.map((c) => ({ sha: c.sha, message: c.commit.message.split('\n')[0] ?? '', url: props.commitHref(c.sha) }))}
+                />
+              );
+            }
+            if (entry.kind === 'review') {
+              const r = entry.review;
+              return <ReviewedEvent actor={actor(r.user)} createdAt={r.submitted_at ?? ''} deepLinkUrl={`${issueUrl}#pullrequestreview-${r.id}`} state={r.state} />;
+            }
             const e = entry.item;
             const base = { actor: actor(e.actor), createdAt: e.created_at, deepLinkUrl: `${issueUrl}#event-${e.id}` };
             switch (e.event) {
@@ -166,13 +185,59 @@ export function IssueTimeline(props: Props) {
                 return <LockedEvent {...base} lockReason={e.lock_reason} />;
               case 'unlocked':
                 return <UnlockedEvent {...base} />;
+              case 'merged':
+                return (
+                  <MergedEvent
+                    {...base}
+                    baseRefName={props.pull?.baseRefName ?? ''}
+                    commit={e.commit_id ? { abbreviatedOid: e.commit_id.slice(0, 7), url: props.commitHref(e.commit_id) } : undefined}
+                  />
+                );
+              case 'head_ref_deleted':
+              case 'head_ref_restored':
+                return <HeadRefEvent {...base} restored={e.event === 'head_ref_restored'} headRefName={props.pull?.headRefName ?? ''} />;
+              case 'review_requested':
+              case 'review_request_removed':
+                return <ReviewRequestedEvent {...base} removed={e.event === 'review_request_removed'} reviewer={actor(e.requested_reviewer)} />;
+              case 'ready_for_review':
+              case 'convert_to_draft':
+                return <DraftStateEvent {...base} draft={e.event === 'convert_to_draft'} />;
               default:
                 return <FallbackEvent {...base} text={FALLBACK_TEXT[e.event] ?? e.event.replace(/_/g, ' ')} />;
             }
           })();
+          const reviewBody =
+            entry.kind === 'review' && entry.review.body.trim() ? (
+              <div className="mb-3 border rounded-2 overflow-hidden" style={{ marginLeft: 'var(--base-size-40, 40px)' }}>
+                <IssueCommentViewer
+                  comment={{
+                    id: entry.review.id,
+                    body: entry.review.body,
+                    url: `${issueUrl}#pullrequestreview-${entry.review.id}`,
+                    createdAt: entry.review.submitted_at ?? '',
+                    authorAssociation: String(entry.review.author_association),
+                    isHidden: false,
+                    minimizedReason: null,
+                    repository: props.repository,
+                    viewerDidAuthor: !!viewer && viewer.login === entry.review.user?.login,
+                    viewerCanUpdate: false,
+                    author: {
+                      login: entry.review.user?.login ?? 'ghost',
+                      avatarUrl: entry.review.user?.avatar_url ?? '',
+                      profileHref: entry.review.user ? userHref(entry.review.user.login) : undefined,
+                    },
+                  }}
+                  commentSubjectAuthorLogin={props.issueAuthorLogin}
+                  onReply={props.onReply}
+                  issueHref={props.issueHref}
+                  userHref={userHref}
+                />
+              </div>
+            ) : null;
           return wrapElement(
             <TimelineRowBorder itemKey={entry.key} addDivider={addDivider} isMajor={false}>
               {row}
+              {reviewBody}
             </TimelineRowBorder>,
             undefined,
             entry.key,
