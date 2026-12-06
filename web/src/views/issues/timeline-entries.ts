@@ -3,6 +3,7 @@
  * timeline/timeline-assembly.ts and VirtualIssueTimelinePage `shouldAddDivider`), kept free of
  * React so it can be unit tested.
  */
+import { str, validCommits } from '../../api/shape';
 import type { Issue, SimpleUser, TimelineComment, TimelineItem } from '../../api/issues';
 import type { Review } from '../../api/pulls';
 import type { Commit } from '../../api/types';
@@ -49,12 +50,12 @@ export function entryTime(e: TimelineEntry): number {
 export function buildPullEntries(items: TimelineItem[], reviews: Review[], commits: Commit[]): TimelineEntry[] {
   const extra: TimelineEntry[] = [
     ...reviews.filter((r) => r.state !== 'PENDING' && r.submitted_at).map((r): TimelineEntry => ({ kind: 'review', key: `r${r.id}`, review: r })),
-    ...commits.map(
+    ...validCommits(commits).map(
       (c): TimelineEntry => ({
         kind: 'commits',
         key: `k${c.sha}`,
         actor: c.author ? { login: c.author.login, id: 0, avatar_url: c.author.avatar_url } : null,
-        createdAt: c.commit.committer.date,
+        createdAt: str(c.commit.committer.date),
         commits: [c],
       }),
     ),

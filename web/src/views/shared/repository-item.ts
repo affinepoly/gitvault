@@ -4,6 +4,7 @@
  * server (`q` with free text and `sort:`), since the REST list endpoints only
  * page and sort by a few keys.
  */
+import { arr, str } from '../../api/shape';
 import type { Repository } from '../../api/users';
 import type { RepositoryItem } from '../../legacy/repos-list/types/repository-item';
 import { tokenizeQuery } from '../../legacy/shims/filter-query';
@@ -28,7 +29,7 @@ export function toRepositoryItem(r: Repository): RepositoryItem {
     isAdminableByUser: Boolean(r.permissions?.admin),
     primaryLanguage: r.language ? { name: r.language, color: languageColor(r.language) ?? '' } : null,
     license: r.license?.spdx_id && r.license.spdx_id !== 'NOASSERTION' ? r.license.spdx_id : (r.license?.name ?? null),
-    allTopics: r.topics ?? [],
+    allTopics: arr<string>(r.topics),
     forksCount: r.forks_count,
     starsCount: r.stargazers_count,
     // `open_issues_count` counts issues and pull requests together; legacy shows them apart.
@@ -78,7 +79,7 @@ export function filterRepositories(repos: Repository[], query: string): Reposito
       const vals = s.values.map((v) => v.toLowerCase());
       let ok = true;
       if (s.key === 'language') ok = vals.includes((r.language ?? '').toLowerCase());
-      else if (s.key === 'topic') ok = vals.some((v) => (r.topics ?? []).includes(v));
+      else if (s.key === 'topic') ok = vals.some((v) => arr(r.topics).includes(v));
       else if (s.key === 'visibility') ok = vals.includes(r.visibility ?? (r.private ? 'private' : 'public'));
       else if (s.key === 'archived') ok = vals.includes(String(r.archived));
       else if (s.key === 'fork') ok = vals.includes(String(r.fork)) || (vals.includes('only') && r.fork);
@@ -87,7 +88,7 @@ export function filterRepositories(repos: Repository[], query: string): Reposito
       if (s.isNegated) ok = !ok;
       if (!ok) return false;
     }
-    const hay = `${r.name} ${r.description ?? ''} ${(r.topics ?? []).join(' ')}`.toLowerCase();
+    const hay = `${str(r.name)} ${str(r.description)} ${arr(r.topics).join(' ')}`.toLowerCase();
     return words.every((w) => hay.includes(w));
   });
   const sort = segs.find((s) => s.type === 'filter' && s.key === 'sort');

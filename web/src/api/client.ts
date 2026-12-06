@@ -103,6 +103,22 @@ export const encPath = (p: string): string => (p === '' ? '' : p.split('/').map(
  * attached) every path that resolves outside the base path or origin. Every request that carries
  * the token goes through here.
  */
+/**
+ * The body of a successful GET: an API resource is always a JSON object or array. `null`, a bare
+ * string or number, or an empty 200 body is refused as a malformed response, so views get their
+ * error state instead of crashing on `null.field`.
+ */
+export function parseResource<T>(status: number, text: string): T {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new ApiError(status, 'Invalid JSON in response', undefined);
+  }
+  if (data === null || typeof data !== 'object') throw new ApiError(502, 'Malformed response from the API', undefined);
+  return data as T;
+}
+
 export function apiUrl(base: string, path: string): string {
   const origin = typeof location !== 'undefined' && location.origin && location.origin !== 'null' ? location.origin : 'http://localhost';
   const full = base + path;
@@ -226,11 +242,7 @@ export class Client {
       if (res.status === 401) this.onUnauthorized(err);
       throw err;
     }
-    try {
-      return { data: JSON.parse(text) as T, headers: res.headers };
-    } catch {
-      throw new ApiError(res.status, 'Invalid JSON in response', undefined);
-    }
+    return { data: parseResource<T>(res.status, text), headers: res.headers };
   }
 
   /** The signed-in user. 404 until the backend mounts `/user`. */

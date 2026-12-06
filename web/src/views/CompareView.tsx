@@ -7,6 +7,7 @@
  * legacy unified DiffLines table (src/legacy/diff-*). Mergeability is only known for
  * fast-forwards (behind_by = 0); "Viewed" is a local, unsaved toggle that collapses the file.
  */
+import { num, str, validCommits } from '../api/shape';
 import { CommentIcon, FileDiffIcon, GitCommitIcon, GitCompareIcon, ArrowLeftIcon, CheckIcon, PeopleIcon, FileDirectoryIcon } from '@primer/octicons-react';
 import { Checkbox, IconButton, LinkButton, Link as PrimerLink, RelativeTime, Timeline, Tooltip } from '@primer/react';
 import { clsx } from 'clsx';
@@ -162,8 +163,9 @@ function MergeStatus({ cmp }: { cmp: Comparison }) {
 
 function CompareResult({ loc, cmp }: { loc: RepoLoc; cmp: Comparison }) {
   const files = useMemo(() => cmp.files ?? [], [cmp.files]);
-  const contributors = useMemo(() => new Set(cmp.commits.map((c) => c.author?.login ?? c.commit.author.email)).size, [cmp.commits]);
-  const commentCount = cmp.commits.reduce((n, c) => n + (c.commit.comment_count ?? 0), 0);
+  const commits = useMemo(() => validCommits(cmp.commits), [cmp.commits]);
+  const contributors = useMemo(() => new Set(commits.map((c) => c.author?.login ?? c.commit.author.email)).size, [commits]);
+  const commentCount = commits.reduce((n, c) => n + num(c.commit.comment_count), 0);
 
   return (
     <>
@@ -175,7 +177,7 @@ function CompareResult({ loc, cmp }: { loc: RepoLoc; cmp: Comparison }) {
           <SummaryItem icon={<PeopleIcon />} count={contributors} label={contributors === 1 ? 'contributor' : 'contributors'} last />
         </ul>
       </div>
-      <CommitGroups loc={loc} commits={cmp.commits} />
+      <CommitGroups loc={loc} commits={commits} />
       <ChangedFiles files={files} />
     </>
   );
@@ -195,13 +197,13 @@ function SummaryItem({ icon, count, label, last }: { icon: React.ReactNode; coun
  * sit on the list-view ListItem grid; our Lightning CSS build scopes `grid-area` names per CSS module,
  * so that grid does not line up yet, and the rows here are plain flex markup with the same parts. */
 
-const dayTitle = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const dayTitle = (iso: string) => (Number.isNaN(Date.parse(iso)) ? 'Unknown date' : new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }));
 
 export function CommitGroups({ loc, commits }: { loc: RepoLoc; commits: Commit[] }) {
   const groups = useMemo(() => {
     const out: { title: string; commits: Commit[] }[] = [];
-    for (const c of commits) {
-      const title = dayTitle(c.commit.committer.date);
+    for (const c of validCommits(commits)) {
+      const title = dayTitle(str(c.commit.committer.date));
       const last = out[out.length - 1];
       if (last && last.title === title) last.commits.push(c);
       else out.push({ title, commits: [c] });

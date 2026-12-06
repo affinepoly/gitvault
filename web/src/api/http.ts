@@ -5,7 +5,7 @@
  * `request` (issue and pull request clients) supports any method, a JSON body,
  * and returns the response headers (for `Link` pagination) with the body.
  */
-import { ApiError, apiUrl, errorFromBody, parseRateLimit, pathSeg, type Client } from './client';
+import { ApiError, apiUrl, errorFromBody, parseResource, parseRateLimit, pathSeg, type Client } from './client';
 
 export type Query = Record<string, string | number | boolean | undefined | null>;
 
@@ -90,7 +90,9 @@ export async function request<T>(client: Client, method: string, path: string, b
     throw err;
   }
   if (method !== 'GET') client.clearCache();
-  if (res.status === 204 || text.trim() === '') return { data: undefined as T, headers: res.headers, status: res.status };
+  // 202 Accepted (stats still computing) may come with an empty body.
+  if (res.status === 204 || ((method !== 'GET' || res.status === 202) && text.trim() === '')) return { data: undefined as T, headers: res.headers, status: res.status };
+  if (method === 'GET') return { data: parseResource<T>(res.status, text), headers: res.headers, status: res.status };
   try {
     return { data: JSON.parse(text) as T, headers: res.headers, status: res.status };
   } catch {

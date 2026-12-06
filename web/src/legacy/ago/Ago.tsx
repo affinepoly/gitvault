@@ -76,7 +76,11 @@ export function IssueRelativeTime({
   )
 }
 
+const isValidDate = (d: unknown): d is Date => d instanceof Date && !Number.isNaN(d.getTime())
+
 export function agoString(timestamp: Date, usePreposition = true) {
+  // A malformed date from the API: no text rather than a RangeError from Intl.
+  if (!isValidDate(timestamp)) return ''
   let timeString = ''
   const now = new Date()
   const difference = now.getTime() - timestamp.getTime()
@@ -104,6 +108,7 @@ export function agoString(timestamp: Date, usePreposition = true) {
  * use Primer's `RelativeTime` element instead
  */
 export function Ago({timestamp, usePreposition = true, linkUrl, className}: AgoProps) {
+  if (!isValidDate(timestamp)) return null
   const timeString = agoString(timestamp, usePreposition)
   const fullDateString = fullDateFormatter.format(timestamp)
 

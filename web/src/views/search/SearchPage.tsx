@@ -9,6 +9,7 @@
  * / `is:pr`), users; code is listed but shows a stub, as REST has no code
  * search here.
  */
+import { arr, num } from '../../api/shape';
 import { CodeIcon, GitPullRequestIcon, IssueOpenedIcon, PeopleIcon, RepoIcon, SearchIcon } from '@primer/octicons-react';
 import { ActionList, Pagination, Spinner, TextInput } from '@primer/react';
 import { Blankslate } from '@primer/react/experimental';
@@ -120,7 +121,7 @@ export function SearchPage() {
     const t0 = performance.now();
     setState({ status: 'loading' });
     runSearch(api, kind, q, { sort: restSort(kind, s), order: s ? o : undefined, page, per_page: PER_PAGE }).then(
-      (data) => live && setState({ status: 'ok', data, ms: Math.round(performance.now() - t0), key: `${kind}\n${q}` }),
+      (data) => live && setState({ status: 'ok', data: { ...data, total_count: num(data.total_count), items: arr(data.items) }, ms: Math.round(performance.now() - t0), key: `${kind}\n${q}` }),
       (error: unknown) => live && setState({ status: 'error', error }),
     );
     return () => {

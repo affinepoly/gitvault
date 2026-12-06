@@ -13,6 +13,7 @@
  * settings are not shown (no REST fields); the issue-template and discussions callouts are
  * kept as links.
  */
+import { str } from '../../../api/shape';
 import { ArrowSwitchIcon, PencilIcon } from '@primer/octicons-react';
 import { ActionList, ActionMenu, Button, Flash, FormControl, IconButton, Link as PrimerLink, Spinner, TextInput } from '@primer/react';
 import { Dialog } from '@primer/react';
@@ -128,7 +129,7 @@ function GeneralForm({ initial, reload }: { initial: RepoSettings; reload: () =>
 /** admin_screen/_metadata.html.erb: Repository name + Rename, with a name availability check. */
 function RenameForm({ repo, onRenamed }: { repo: RepoSettings; onRenamed: (name: string) => void }) {
   const { api } = useApi();
-  const [name, setName] = useState(repo.name);
+  const [name, setName] = useState(str(repo.name));
   const [check, setCheck] = useState<{ name: string; ok: boolean; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -205,8 +206,8 @@ function DefaultBranch({ repo, onChange }: { repo: RepoSettings; onChange: (bran
   const loc = { owner: repo.owner.login, repo: repo.name };
   const [dialog, setDialog] = useState<null | 'rename' | 'switch' | 'confirm'>(null);
   const [branches, setBranches] = useState<string[] | null>(null);
-  const [pick, setPick] = useState(repo.default_branch);
-  const [newName, setNewName] = useState(repo.default_branch);
+  const [pick, setPick] = useState(str(repo.default_branch));
+  const [newName, setNewName] = useState(str(repo.default_branch));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 

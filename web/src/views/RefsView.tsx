@@ -46,7 +46,7 @@ export function RefsView() {
               <span className="fgColor-muted f6">{refs.length} total</span>
             </div>
             <ul className={styles.List}>
-              {refs.map((r) => {
+              {refs.filter((r) => typeof r?.object?.sha === 'string' && typeof r.ref === 'string').map((r) => {
                 const kind = kindOf(r);
                 const Icon = kind === 'branch' ? GitBranchIcon : kind === 'tag' ? TagIcon : GitCommitIcon;
                 return (

@@ -26,3 +26,14 @@ export function parseToHsla(color: string): [number, number, number, number] {
   const h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
   return [h * 60, s, l, a];
 }
+
+/**
+ * A label colour as `#rrggbb` (`#rgb` and `#rrggbbaa` accepted, `#` optional), or `fallback` when
+ * it is not a hex colour. Primer's IssueLabelToken throws on colours it cannot parse, so labels
+ * with a malformed colour from the API render in a neutral grey instead.
+ */
+export function safeHexColor(color: unknown, fallback = '#999999'): string {
+  if (typeof color !== 'string') return fallback;
+  const h = color.trim().replace(/^#/, '');
+  return /^([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(h) ? `#${h}` : fallback;
+}

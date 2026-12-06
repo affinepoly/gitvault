@@ -1,6 +1,7 @@
 // Legacy source: packages/list-view-items-issues-prs/components/IssuePullRequestTitle.tsx.
 // Changed: reads RowData instead of the Relay fragment; the title is plain text (REST has no `titleHTML`);
 // issue fields, sub-issue summaries and hovercards are not modelled.
+import {arr} from '../../api/shape'
 import {clsx} from 'clsx'
 import type React from 'react'
 import {useCallback, type ComponentProps} from 'react'
@@ -46,7 +47,7 @@ export function IssuePullRequestTitle({
     [externalOnClick],
   )
 
-  const trailingBadges = labels.map(label => (
+  const trailingBadges = arr(labels).map(label => (
     <ListItemTrailingBadge key={label.id} title={label.name}>
       <Label label={label} getLabelHref={getLabelHref} fontWeight={500} />
     </ListItemTrailingBadge>

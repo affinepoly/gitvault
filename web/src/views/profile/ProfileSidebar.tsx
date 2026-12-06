@@ -4,6 +4,7 @@
  * organisation avatars. Follow writes (`PUT /user/following/{login}`) are not
  * wired: the button links to the sign-in-free followers tab instead.
  */
+import { num } from '../../api/shape';
 import { websiteUrl } from '../../components/safe-url';
 import { LinkIcon, LocationIcon, MailIcon, OrganizationIcon, PeopleIcon } from '@primer/octicons-react';
 import { Button } from '@primer/react';
@@ -43,11 +44,11 @@ export function ProfileSidebar({ user, isViewer }: { user: User; isViewer: boole
       <div className={styles.follow}>
         <PeopleIcon size={16} className={styles.followIcon} />
         <a className={styles.followLink} href={userTabPath({ login: user.login, tab: 'followers' })}>
-          <span className={styles.count}>{user.followers.toLocaleString()}</span> {user.followers === 1 ? 'follower' : 'followers'}
+          <span className={styles.count}>{num(user.followers).toLocaleString()}</span> {user.followers === 1 ? 'follower' : 'followers'}
         </a>
         <span aria-hidden="true"> · </span>
         <a className={styles.followLink} href={userTabPath({ login: user.login, tab: 'following' })}>
-          <span className={styles.count}>{user.following.toLocaleString()}</span> following
+          <span className={styles.count}>{num(user.following).toLocaleString()}</span> following
         </a>
       </div>
 

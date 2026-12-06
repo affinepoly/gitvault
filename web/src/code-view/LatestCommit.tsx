@@ -6,6 +6,7 @@
  * checks badge and hovercards dropped. The CSS module rules were stripped from the dump and are
  * re-written (LatestCommit.module.css).
  */
+import { validCommits } from '../api/shape';
 import { AlertFillIcon, EllipsisIcon, HistoryIcon } from '@primer/octicons-react';
 import { IconButton, LinkButton, Link as PrimerLink, RelativeTime, Tooltip } from '@primer/react';
 import { SkeletonText } from '@primer/react/experimental';
@@ -38,7 +39,7 @@ export function LatestCommitSingleLine({ loc, refName, path }: { loc: RepoLoc; r
 export function LatestCommitContent({ loc, refName, path }: { loc: RepoLoc; refName: string; path: string }) {
   const state = useLatestCommit(loc, refName, path);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const commit = state.status === 'ok' ? (state.data.commits[0] ?? null) : null;
+  const commit = state.status === 'ok' ? (validCommits(state.data.commits)[0] ?? null) : null;
   const count = state.status === 'ok' ? state.data.total : null;
   const [, ...bodyLines] = commit ? commit.commit.message.split('\n') : [];
   const body = bodyLines.join('\n').trim();

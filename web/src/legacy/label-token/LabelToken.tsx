@@ -2,7 +2,7 @@
 import {IssueLabelToken} from '@primer/react'
 import type {IssueLabelTokenProps} from '@primer/react'
 import {ArchiveIcon} from '@primer/octicons-react'
-import {parseToRgba, parseToHsla} from './color'
+import {parseToRgba, parseToHsla, safeHexColor} from './color'
 import type React from 'react'
 import {useMemo} from 'react'
 import {clsx} from 'clsx'
@@ -40,9 +40,10 @@ const LabelToken = ({
   style,
   className,
   text,
-  fillColor = '#999',
+  fillColor: rawFillColor = '#999',
   ...rest
 }: LabelTokenProps) => {
+  const fillColor = safeHexColor(rawFillColor)
   // Primer's IssueLabelToken sets color CSS custom properties via an internal
   // style prop, but spreads {...rest} after it. Any external style prop
   // (including an empty object) overrides those variables and the label
