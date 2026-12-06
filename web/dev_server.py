@@ -17,7 +17,9 @@ the origin(s) gitvault-server puts in absolute URLs (its GITVAULT_API_BASE and
 GITVAULT_WEB_BASE). In proxied JSON/text bodies and in `Link` and `Location`
 headers they are rewritten to the origin the browser used (its `Host` header),
 so the app works through a port forward such as socat or `ssh -L` without
-restarting the server.
+restarting the server. URLs of other schemes on the same authority
+(`git://172.17.0.5:8137/dev/hello.git`, `ssh://git@172.17.0.5:8137/...`) get the
+browser's host and port too (see `rewrite_origins`).
 
 Static files are gzip-compressed when the client accepts it (compressed once
 and kept in memory), hashed files under /assets/ are cached for a year,
@@ -50,6 +52,44 @@ REWRITE_HEADERS = {"link", "location"}
 SAFE_HOST = re.compile(r"^[A-Za-z0-9.-]+(:[0-9]{1,5})?$|^\[[0-9A-Fa-f:.]+\](:[0-9]{1,5})?$")
 _gz_cache = {}  # (path, mtime_ns, size) -> gzip bytes
 _gz_lock = threading.Lock()
+
+
+# git://, ssh:// (optionally with a user) and scp-style `git@host:port:path` prefixes.
+OTHER_SCHEMES = r"(?:(?:git|ssh|git\+ssh|ssh\+git)://(?:[A-Za-z0-9._~%-]+@)?|(?<![A-Za-z0-9._~%/@-])[A-Za-z0-9._-]+@)"
+
+
+def origin_patterns(bases):
+    """Regex source matching any public base origin, and one for the same authorities under
+    git:// and ssh:// (capturing the scheme and user part). Longest first, and never followed by
+    more port digits, so "http://h:8137" is not cut out of "http://h:81370"."""
+    bases = sorted({origin_of(b.strip()) for b in bases if b.strip()}, key=len, reverse=True)
+    if not bases:
+        return "(?!)", "(?!)"
+    http_pat = "(?:%s)(?![0-9])" % "|".join(re.escape(b) for b in bases)
+    hosts = sorted({b.split("://", 1)[1] for b in bases}, key=len, reverse=True)
+    other_pat = "(%s)(?:%s)(?![0-9])" % (OTHER_SCHEMES, "|".join(re.escape(h) for h in hosts))
+    return http_pat, other_pat
+
+
+def rewrite_origins(text, bases, origin):
+    """Rewrite the public origins in `text` to the browser's `origin` (str in, str out).
+
+    >>> b = ["http://172.17.0.5:8137"]
+    >>> rewrite_origins('{"html_url":"http://172.17.0.5:8137/dev/hello"}', b, "http://127.0.0.1:9137")
+    '{"html_url":"http://127.0.0.1:9137/dev/hello"}'
+    >>> rewrite_origins('"git_url":"git://172.17.0.5:8137/dev/hello.git"', b, "http://127.0.0.1:9137")
+    '"git_url":"git://127.0.0.1:9137/dev/hello.git"'
+    >>> rewrite_origins('ssh://git@172.17.0.5:8137/dev/hello.git', b, "http://127.0.0.1:9137")
+    'ssh://git@127.0.0.1:9137/dev/hello.git'
+    >>> rewrite_origins('"ssh_url":"git@172.17.0.5:8137:dev/hello.git"', b, "http://127.0.0.1:9137")
+    '"ssh_url":"git@127.0.0.1:9137:dev/hello.git"'
+    >>> rewrite_origins('git://172.17.0.5:81370/x http://172.17.0.5:81370/x git://172.17.0.6:8137/x', b, "http://h:1")
+    'git://172.17.0.5:81370/x http://172.17.0.5:81370/x git://172.17.0.6:8137/x'
+    """
+    http_pat, other_pat = origin_patterns(bases)
+    authority = origin.split("://", 1)[1]
+    text = re.sub(http_pat, lambda m: origin, text)
+    return re.sub(other_pat, lambda m: m.group(1) + authority, text)
 
 
 def spa_fallback(path, accept, is_file):
@@ -93,6 +133,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     public_bases = ()  # origins such as "http://172.17.0.5:8137"
     base_re = re.compile(r"(?!)")  # matches a public base not followed by more port digits
     base_re_bytes = re.compile(rb"(?!)")
+    other_re_bytes = re.compile(rb"(?!)")  # git:// and ssh:// URLs on a public base's authority
     protocol_version = "HTTP/1.1"  # keep-alive; every response sets Content-Length
 
     def __init__(self, *a, **kw):
@@ -197,6 +238,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         ctype = (resp.headers.get("Content-Type") or "").lower()
         if origin and ("json" in ctype or ctype.startswith("text/")):
             body = self.base_re_bytes.sub(origin.encode(), body)
+            authority = origin.split("://", 1)[1].encode()
+            body = self.other_re_bytes.sub(lambda m: m.group(1) + authority, body)
         self.send_response(resp.status if hasattr(resp, "status") else resp.code)
         for k, v in resp.headers.items():
             if k.lower() in DROP_RESP:
@@ -241,9 +284,10 @@ def main():
     # Longest first, so "http://h:8137" is not cut out of "http://h:81370".
     Handler.public_bases = tuple(sorted({origin_of(b.strip()) for b in bases}, key=len, reverse=True))
     if Handler.public_bases:
-        alt = "|".join(re.escape(b) for b in Handler.public_bases)
-        Handler.base_re = re.compile(f"(?:{alt})(?![0-9])")
-        Handler.base_re_bytes = re.compile(f"(?:{alt})(?![0-9])".encode())
+        http_pat, other_pat = origin_patterns(Handler.public_bases)
+        Handler.base_re = re.compile(http_pat)
+        Handler.base_re_bytes = re.compile(http_pat.encode())
+        Handler.other_re_bytes = re.compile(other_pat.encode())
     srv = http.server.ThreadingHTTPServer((a.host, a.port), Handler)
     print(f"GitVault web on http://{a.host}:{a.port}  serving {Handler.root}  (proxy /api, /avatars -> {Handler.upstream})")
     if Handler.root != DIST:
