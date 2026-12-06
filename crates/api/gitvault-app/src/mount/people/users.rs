@@ -19,12 +19,14 @@ use gitvault_repos::store::AccountLookup;
 
 use crate::state::Core;
 
+/// Clones share the same rows.
+#[derive(Clone)]
 pub struct CoreUsers {
     core: Arc<Core>,
     /// The users-domain fields of accounts whose flags were changed.
-    flags: Mutex<HashMap<u64, User>>,
+    flags: Arc<Mutex<HashMap<u64, User>>>,
     /// Emails and reserved logins.
-    pub extra: MemUserStore,
+    pub extra: Arc<MemUserStore>,
 }
 
 fn account_type(kind: AccountKind) -> AccountType {
@@ -36,7 +38,7 @@ fn account_type(kind: AccountKind) -> AccountType {
 
 impl CoreUsers {
     pub fn new(core: Arc<Core>) -> Self {
-        Self { core, flags: Mutex::default(), extra: MemUserStore::new() }
+        Self { core, flags: Arc::default(), extra: Arc::new(MemUserStore::new()) }
     }
 
     fn user_of(&self, a: Account) -> User {

@@ -22,8 +22,9 @@ use gitvault_repos::MemRepoStore;
 use super::users::CoreUsers;
 use crate::state::{Core, Full};
 
-/// Profiles and team attributes, on the wall clock.
-pub struct Details(pub MemDetails);
+/// Profiles and team attributes, on the wall clock. Clones share the rows.
+#[derive(Clone)]
+pub struct Details(pub Arc<MemDetails>);
 
 impl AccountDetails for Details {
     fn profile(&self, account: u64) -> Option<Profile> {
@@ -59,7 +60,7 @@ impl Stores {
         Self {
             abilities: RepoAbilities { repos: core.repos.clone(), abilities: core.abilities.clone() },
             users: UsersService::new(CoreUsers::new(core.clone()), LoginPolicy::DOTCOM, EmailPolicy::default()),
-            details: Details(MemDetails::new(0)),
+            details: Details(Arc::new(MemDetails::new(0))),
             config: AccountsConfig {
                 urls: <Core as ReposBackend>::repos_config(core).clone(),
                 stealth_email_enabled: true,

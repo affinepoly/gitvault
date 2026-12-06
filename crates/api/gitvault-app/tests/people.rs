@@ -159,3 +159,20 @@ async fn audit_log_is_mounted() {
     let r = w.send_as("GET", "/orgs/acme/audit-log", None, None).await;
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.raw);
 }
+
+#[tokio::test]
+async fn sso_and_scim_are_mounted() {
+    let w = world_with(seed_acme);
+    // octo owns acme, but a token cannot carry organization administration
+    // to the account grant policy: the credential's 403.
+    let r = w.send("GET", "/orgs/acme/credential-authorizations", None).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.raw);
+    assert_eq!(r.body["message"], "Resource not accessible by personal access token");
+    let r = w.send_as("GET", "/orgs/acme/credential-authorizations", None, None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+    // No SAML provider on acme.
+    let r = w.send("GET", "/scim/v2/organizations/acme/Users", None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+    let r = w.send("GET", "/scim/v2/organizations/nope/Users", None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+}
