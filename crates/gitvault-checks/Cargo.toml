@@ -1,0 +1,13 @@
+[package]
+name = "gitvault-checks"
+description = "Commit statuses, check suites and runs, deployments, and the required status checks evaluator."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../gitvault-core" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
