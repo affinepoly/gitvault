@@ -14,7 +14,7 @@
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { createServer } from 'vite';
+import { build, preview } from 'vite';
 import { chromium } from 'playwright';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -34,10 +34,12 @@ const views = [
   ['releases', `/${repo}/releases`],
 ];
 
-const server = await createServer({ root, configFile: path.join(root, 'vite.config.ts'), logLevel: 'warn', server: { port: 0, strictPort: false } });
-await server.listen();
+// Build once and serve dist/ with the same /api proxy as `npm run preview` (stable, no dep pre-bundling reloads).
+const configFile = path.join(root, 'vite.config.ts');
+await build({ root, configFile, logLevel: 'warn' });
+const server = await preview({ root, configFile, logLevel: 'warn', preview: { port: 0, strictPort: false } });
 const addr = server.httpServer?.address();
-const port = typeof addr === 'object' && addr ? addr.port : 5173;
+const port = typeof addr === 'object' && addr ? addr.port : 4173;
 const base = `http://127.0.0.1:${port}/`;
 await mkdir(outDir, { recursive: true });
 
@@ -50,7 +52,8 @@ try {
     page.on('pageerror', (e) => problems.push(`[${scheme}] page error: ${e.message}`));
     page.on('console', (m) => m.type() === 'error' && problems.push(`[${scheme}] console: ${m.text()}`));
 
-    await page.goto(`${base}#/signin`);
+    await page.goto(`${base}#/signin`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#root > *');
     await page.waitForLoadState('networkidle');
     await page.screenshot({ path: path.join(outDir, `signin-${scheme}.png`), fullPage: true });
     if (token) {
@@ -59,7 +62,7 @@ try {
     }
 
     for (const [name, hash] of views) {
-      await page.goto(`${base}#${hash}`);
+      await page.goto(`${base}#${hash}`, { waitUntil: 'domcontentloaded' });
       await page.waitForLoadState('networkidle');
       // Let lazy panes and async data settle.
       await page.waitForFunction(() => !document.querySelector('[aria-busy="true"]'), null, { timeout: 5000 }).catch(() => {});
@@ -70,7 +73,7 @@ try {
   }
 } finally {
   await browser.close();
-  await server.close();
+  await new Promise((r) => server.httpServer.close(r));
 }
 console.log(`Screenshots written to ${outDir}`);
 if (problems.length) console.log(`Browser problems:\n  ${[...new Set(problems)].join('\n  ')}`);
