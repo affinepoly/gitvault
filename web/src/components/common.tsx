@@ -1,5 +1,5 @@
 import { useEffect, useState, type DependencyList, type ReactNode } from 'react';
-import { Spinner } from '@primer/react';
+import { Flash, Spinner } from '@primer/react';
 import { ApiError, type Commit } from '../api';
 import { Icon } from './Icon';
 
@@ -7,7 +7,7 @@ import { Icon } from './Icon';
 export function ErrorBox({ error }: { error: unknown }) {
   const err = error instanceof ApiError ? error : null;
   return (
-    <div className="flash-error-box" role="alert">
+    <Flash variant="danger" role="alert">
       <strong>{err?.status ? `Error ${err.status}: ` : 'Error: '}</strong>
       {error instanceof Error ? error.message : String(error)}
       {err?.documentationUrl ? (
@@ -17,7 +17,7 @@ export function ErrorBox({ error }: { error: unknown }) {
           {')'}
         </span>
       ) : null}
-    </div>
+    </Flash>
   );
 }
 

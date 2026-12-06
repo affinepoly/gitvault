@@ -17,6 +17,7 @@ import { Async, useAsync } from '../components/common';
 import { RenderedFile } from '../code-view/Readme';
 import { useCurrentRepo } from '../repos/RepoContext';
 import styles from './ReleasesView.module.css';
+import legacy from '../styles/legacy.module.css';
 
 export function ReleasesView() {
   const { loc } = useCurrentRepo();
@@ -89,7 +90,7 @@ function ReleaseEntry({ loc, release: r, latest }: { loc: RepoLoc; release: Rele
       <div className={styles.Card}>
         <div className={styles.CardHeader}>
           <h2 id={`release-${r.id}`} className={styles.Title}>
-            <Link to={treePath(loc, r.tag_name)} className="Link--primary">
+            <Link to={treePath(loc, r.tag_name)} className={legacy.linkPrimary}>
               {r.name || r.tag_name}
             </Link>
           </h2>

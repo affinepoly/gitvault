@@ -8,7 +8,7 @@
  * the Code button's clone panel only shows the clone URL, Languages.
  */
 import { BookIcon, CodeIcon, EyeIcon, GitBranchIcon, KebabHorizontalIcon, LawIcon, PulseIcon, RepoForkedIcon, SearchIcon, StarIcon, TagIcon, TriangleDownIcon, CopyIcon } from '@primer/octicons-react';
-import { ActionList, ActionMenu, AnchoredOverlay, Button, IconButton, Label, Link as PrimerLink, RelativeTime, TextInput } from '@primer/react';
+import { ActionList, ActionMenu, AnchoredOverlay, Button, CounterLabel, IconButton, Label, Link as PrimerLink, RelativeTime, TextInput } from '@primer/react';
 import { clsx } from 'clsx';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -23,6 +23,7 @@ import type { CodePayload } from './data';
 import { DirectoryContent } from './DirectoryContent';
 import { ReadmeSection } from './ReadmeSection';
 import styles from './RepoOverview.module.css';
+import legacy from '../styles/legacy.module.css';
 
 export function RepoTitleRow({ loc, repo }: { loc: RepoLoc; repo: Repo }) {
   const visibility = repo.visibility ?? (repo.private ? 'private' : 'public');
@@ -32,7 +33,7 @@ export function RepoTitleRow({ loc, repo }: { loc: RepoLoc; repo: Repo }) {
       <div className={styles.Title}>
         <UserAvatar login={loc.owner} src={repo.owner.avatar_url} size={24} square={repo.owner.type === 'Organization'} />
         <h1 className={styles.Name}>
-          <Link to={repoPath(loc)} className="Link--primary">
+          <Link to={repoPath(loc)} className={legacy.linkPrimary}>
             {loc.repo}
           </Link>
         </h1>
@@ -210,7 +211,7 @@ function AboutSection({ loc, repo, hasReadme }: { loc: RepoLoc; repo: Repo; hasR
       <ul className={styles.Facts}>
         {hasReadme ? (
           <li>
-            <a href="#readme" className="Link--muted">
+            <a href="#readme" className={legacy.linkMuted}>
               <BookIcon className="mr-2" />
               Readme
             </a>
@@ -218,39 +219,39 @@ function AboutSection({ loc, repo, hasReadme }: { loc: RepoLoc; repo: Repo; hasR
         ) : null}
         {repo.license ? (
           <li>
-            <span className="Link--muted">
+            <span className={legacy.linkMuted}>
               <LawIcon className="mr-2" />
               {repo.license.name}
             </span>
           </li>
         ) : null}
         <li>
-          <Link to={`${repoPath(loc)}/activity`} className="Link--muted">
+          <Link to={`${repoPath(loc)}/activity`} className={legacy.linkMuted}>
             <PulseIcon className="mr-2" />
             Activity
           </Link>
         </li>
         <li>
-          <span className="Link--muted">
+          <span className={legacy.linkMuted}>
             <StarIcon className="mr-2" />
             <strong>{repo.stargazers_count ?? 0}</strong> stars
           </span>
         </li>
         <li>
-          <span className="Link--muted">
+          <span className={legacy.linkMuted}>
             <EyeIcon className="mr-2" />
             <strong>{repo.subscribers_count ?? 0}</strong> watching
           </span>
         </li>
         <li>
-          <span className="Link--muted">
+          <span className={legacy.linkMuted}>
             <RepoForkedIcon className="mr-2" />
             <strong>{repo.forks_count ?? 0}</strong> forks
           </span>
         </li>
       </ul>
       <p className="f6 mt-2">
-        <Link to={ownerPath(loc.owner)} className="Link--muted">
+        <Link to={ownerPath(loc.owner)} className={legacy.linkMuted}>
           More from {loc.owner}
         </Link>
       </p>
@@ -267,13 +268,13 @@ function ReleasesSection({ loc }: { loc: RepoLoc }) {
   return (
     <div className={styles.SidebarSection}>
       <h2 className={styles.SidebarHeading}>
-        <Link to={releasesPath(loc)} className="Link--primary">
+        <Link to={releasesPath(loc)} className={legacy.linkPrimary}>
           Releases
         </Link>
-        {rels.length ? <span className="Counter ml-1">{rels.length}</span> : null}
+        {rels.length ? <CounterLabel className="ml-1">{rels.length}</CounterLabel> : null}
       </h2>
       {latest ? (
-        <Link to={releasesPath(loc)} className={clsx(styles.ReleaseEntry, 'Link--primary')}>
+        <Link to={releasesPath(loc)} className={clsx(styles.ReleaseEntry, legacy.linkPrimary)}>
           <TagIcon className="fgColor-success mt-1" />
           <span className="d-flex flex-column ml-2 min-width-0">
             <span className="d-flex flex-items-center gap-2">

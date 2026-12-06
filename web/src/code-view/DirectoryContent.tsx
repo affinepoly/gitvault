@@ -20,6 +20,7 @@ import { blobPath, commitPath, treePath, type RepoLoc } from '../app/paths';
 import { sortEntries } from './data';
 import { LatestCommitContent } from './LatestCommit';
 import styles from './DirectoryContent.module.css';
+import legacy from '../styles/legacy.module.css';
 
 const TRUNCATION_THRESHOLD = 10;
 /** Per-entry last-commit lookups cost one request each. */
@@ -150,7 +151,7 @@ function DirectoryRow({ loc, item, href, commit, className, index }: { loc: Repo
                 {item.path} @ {item.sha.slice(0, 7)}
               </span>
             ) : (
-              <Link title={item.path} aria-label={`${item.path}, (${item.type === 'tree' ? 'Directory' : 'File'})`} className="Link--primary" to={href}>
+              <Link title={item.path} aria-label={`${item.path}, (${item.type === 'tree' ? 'Directory' : 'File'})`} className={legacy.linkPrimary} to={href}>
                 {item.path}
               </Link>
             )}
@@ -172,7 +173,7 @@ function DirectoryRow({ loc, item, href, commit, className, index }: { loc: Repo
           <SkeletonText />
         ) : commit ? (
           <div className="react-directory-commit-message">
-            <Link className="Link--secondary" to={commitPath(loc, commit.sha)} title={commit.commit.message}>
+            <Link className={legacy.linkSecondary} to={commitPath(loc, commit.sha)} title={commit.commit.message}>
               {commit.commit.message.split('\n')[0]}
             </Link>
           </div>

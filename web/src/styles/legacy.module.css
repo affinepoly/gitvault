@@ -1,0 +1,65 @@
+/*
+ * Replacements for legacy global classes that @primer/css 22 no longer ships and that have no
+ * Primer React component: `Link--primary/--secondary/--muted` (GitHub link utilities), `Truncate`
+ * and the bordered `Box`/`Box-row`. Box values follow @primer/css-legacy box/box.scss
+ * ($border = 1px solid border colour, $border-radius = 6px, Box-row padding $spacer-3 = 16px);
+ * links and Truncate follow the GitHub utility CSS the legacy markup relied on. Colours and sizes
+ * use @primer/primitives tokens. Import as `legacy` and use `legacy.linkPrimary` etc.
+ */
+
+.linkPrimary {
+  color: var(--fgColor-default) !important;
+}
+
+.linkSecondary,
+.linkMuted {
+  color: var(--fgColor-muted) !important;
+}
+
+.linkPrimary:hover,
+.linkSecondary:hover {
+  color: var(--fgColor-accent) !important;
+}
+
+.linkMuted:hover {
+  color: var(--fgColor-accent) !important;
+  text-decoration: none !important;
+}
+
+.truncate {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.truncateText {
+  min-width: 1ch;
+  max-width: fit-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.box {
+  background-color: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.boxRow {
+  padding: var(--base-size-16);
+  margin-top: -1px;
+  list-style-type: none;
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.boxRow:first-of-type {
+  border-top-color: transparent;
+  border-top-left-radius: var(--borderRadius-medium);
+  border-top-right-radius: var(--borderRadius-medium);
+}
+
+.boxRow:last-of-type {
+  border-bottom-right-radius: var(--borderRadius-medium);
+  border-bottom-left-radius: var(--borderRadius-medium);
+}

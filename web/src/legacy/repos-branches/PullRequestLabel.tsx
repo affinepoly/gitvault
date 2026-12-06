@@ -1,11 +1,12 @@
 // Ported from legacy packages/repos-branches/components/PullRequestLabel.tsx. Stub: our API has no
 // pull requests, so the table never renders it (pull request config is disabled). Kept for when
 // the backend provides branch pull requests. Changed: hovercard attributes dropped, Primer `Link`
-// -> plain anchor with the Primer `Link--muted` class, repo prop dropped (only fed the hovercard).
+// -> plain anchor with our muted-link class (src/styles/legacy.module.css), repo prop dropped (only fed the hovercard).
 import type {PullRequestStatus, PullRequest} from './types'
 import PullRequestMetadataLabel from './PullRequestMetadataLabel'
 
 import styles from './PullRequestLabel.module.css'
+import legacy from '../../styles/legacy.module.css'
 
 interface PullRequestLabelProps {
   pullRequest: PullRequest
@@ -37,7 +38,7 @@ export default function PullRequestLabel({pullRequest}: PullRequestLabelProps) {
       target="_blank"
       rel="noreferrer"
       aria-label={`${formatStatus(status)} pull request #${number}`}
-      className={`Link--muted ${styles.PullRequestLink}`}
+      className={`${legacy.linkMuted} ${styles.PullRequestLink}`}
     >
       <PullRequestMetadataLabel kind="pull-request" number={pullRequest.number} status={status} />
     </a>

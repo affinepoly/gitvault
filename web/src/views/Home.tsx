@@ -5,6 +5,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useApi } from '../app/ApiContext';
 import { repoPath } from '../app/paths';
 import { UserAvatar } from '../shell/UserAvatar';
+import legacy from '../styles/legacy.module.css';
+import { clsx } from 'clsx';
 
 /** `owner/name`, also accepting a pasted `#/owner/name/...` or full URL. */
 export function parseRepoInput(v: string): { owner: string; repo: string } | null {
@@ -42,7 +44,7 @@ export function Home() {
           ) : null}
         </div>
       </div>
-      <div className="Box p-4">
+      <div className={clsx(legacy.box, 'p-4')}>
         <form
           onSubmit={(ev) => {
             ev.preventDefault();

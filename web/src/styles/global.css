@@ -1,7 +1,7 @@
 /*
- * Global rules of the app frame, plus the legacy global classes that the imported components use
- * but that are not in @primer/css 22 (the legacy app had them in its own Rails stylesheets, which
- * the dump only kept as stubs). Component styles live in CSS modules next to the components.
+ * Global rules of the app frame. Legacy global component classes that @primer/css 22 removed are
+ * not recreated here: use Primer React components or src/styles/legacy.module.css (enforced by
+ * src/legacy-classes.test.ts). Component styles live in CSS modules next to the components.
  */
 
 html,
@@ -48,54 +48,3 @@ body {
   left: var(--base-size-8);
 }
 
-/* Legacy link variants (github-style `Link--*` globals). */
-.Link--primary {
-  color: var(--fgColor-default) !important;
-}
-
-.Link--secondary {
-  color: var(--fgColor-muted) !important;
-}
-
-.Link--muted {
-  color: var(--fgColor-muted) !important;
-}
-
-.Link--primary:hover,
-.Link--secondary:hover,
-.Link--muted:hover {
-  color: var(--fgColor-accent) !important;
-  text-decoration: underline;
-}
-
-.Link--inTextBlock {
-  text-decoration: underline;
-}
-
-/* Legacy `Truncate` global. */
-.Truncate {
-  display: inline-flex;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.Truncate > .Truncate-text {
-  min-width: 1ch;
-  max-width: fit-content;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.Truncate > .Truncate-text + .Truncate-text {
-  margin-left: var(--base-size-4);
-}
-
-/* Error box used by views (legacy Flash danger look). */
-.flash-error-box {
-  padding: var(--base-size-16);
-  color: var(--fgColor-default);
-  background-color: var(--bgColor-danger-muted);
-  border: var(--borderWidth-thin) solid var(--borderColor-danger-muted, var(--borderColor-danger-emphasis));
-  border-radius: var(--borderRadius-medium);
-}

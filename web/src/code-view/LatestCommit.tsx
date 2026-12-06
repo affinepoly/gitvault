@@ -19,6 +19,7 @@ import { commitPath, commitsPath, type RepoLoc } from '../app/paths';
 import { useAsync } from '../components/common';
 import { UserAvatar } from '../shell/UserAvatar';
 import styles from './LatestCommit.module.css';
+import legacy from '../styles/legacy.module.css';
 
 export function useLatestCommit(loc: RepoLoc, refName: string, path: string) {
   const { api } = useApi();
@@ -62,7 +63,7 @@ export function LatestCommitContent({ loc, refName, path }: { loc: RepoLoc; refN
           {commit ? (
             <div data-testid="latest-commit-details" className="d-none d-sm-flex flex-items-center">
               <span className="d-flex flex-nowrap fgColor-muted f6">
-                <PrimerLink as={Link} to={commitPath(loc, commit.sha)} className="Link--secondary" aria-label={`Commit ${commit.sha.slice(0, 7)}`}>
+                <PrimerLink as={Link} to={commitPath(loc, commit.sha)} className={legacy.linkSecondary} aria-label={`Commit ${commit.sha.slice(0, 7)}`}>
                   {commit.sha.slice(0, 7)}
                 </PrimerLink>
                 &nbsp;·&nbsp;
@@ -113,8 +114,8 @@ function CommitSummary({ loc, commit, hasBody, detailsOpen, setDetailsOpen }: { 
         </span>
       </div>
       <div className={clsx('d-none d-sm-flex', styles.Box_2)}>
-        <div className="Truncate flex-items-center f5">
-          <PrimerLink as={Link} to={commitPath(loc, commit.sha)} className="Truncate-text Link--secondary" title={message} data-testid="latest-commit-html">
+        <div className={clsx(legacy.truncate, 'flex-items-center f5')}>
+          <PrimerLink as={Link} to={commitPath(loc, commit.sha)} className={clsx(legacy.truncateText, legacy.linkSecondary)} title={message} data-testid="latest-commit-html">
             {message}
           </PrimerLink>
         </div>
