@@ -1,6 +1,9 @@
 import type { RouteObject } from 'react-router-dom';
-import { ProjectView } from './ProjectView';
-import { RepositoryProjectsView } from './RepositoryProjectsView';
+import { lazyPages } from '../../components/lazy';
+
+const page = lazyPages(() => import('./projects-pages'));
+const ProjectView = page('ProjectView');
+const RepositoryProjectsView = page('RepositoryProjectsView');
 
 /** Repository pages of this tab, relative to `/{owner}/{repo}`. */
 export const projectsRoutes: RouteObject[] = [

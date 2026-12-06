@@ -55,6 +55,14 @@ npm run preview      # serve dist/ with the same /api proxy (port 4173)
 python3 dev_server.py [--host H] [--port 5173] [--upstream URL] [--root DIR]
 ```
 
+Route groups (issues, pulls, the Actions / Insights / Security / Wiki / Projects tabs, settings,
+the account pages, search) are lazy: each group re-exports its pages from a `*-pages.ts` module
+loaded with `lazyPages` (`src/components/lazy.tsx`), and `PageSuspense` around the app routes and
+the repository outlet shows the shared `Loading` state meanwhile. The shell and the code view stay
+in the initial chunks (`app`, `react`, `primer`, `icons`, `vendor`; `codeSplitting` groups in
+`vite.config.ts`). A new page of an existing group is added to its `*-pages.ts` and referenced
+from the group's `routes.tsx` with `page('Name')`.
+
 `dist/` uses relative asset URLs, so it can be served from any path. Deploy it
 as static files behind a reverse proxy that maps `/api/` to the API.
 `dev_server.py` (standard library only) serves `dist/` when it has been built,

@@ -11,6 +11,7 @@ import {
 } from '@primer/octicons-react';
 import { useEffect, useMemo } from 'react';
 import { Outlet, useLocation, useParams } from 'react-router-dom';
+import { PageSuspense } from '../components/lazy';
 
 import { useApi } from '../app/ApiContext';
 import { ownerPath, repoPath, repoTabPath, type RepoLoc } from '../app/paths';
@@ -82,7 +83,10 @@ function RepoFrame({ loc, repo }: { loc: RepoLoc; repo: Repo }) {
   const value = useMemo(() => ({ loc, repo }), [loc, repo]);
   return (
     <RepoCtx value={value}>
-      <Outlet />
+      {/* Lazily loaded tab pages show the shared loading state below the repository header. */}
+      <PageSuspense>
+        <Outlet />
+      </PageSuspense>
     </RepoCtx>
   );
 }

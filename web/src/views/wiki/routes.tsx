@@ -1,8 +1,12 @@
 import type { RouteObject } from 'react-router-dom';
-import { WikiEditView, WikiNewView } from './WikiEditView';
-import { WikiHistoryView } from './WikiHistoryView';
-import { WikiPagesView } from './WikiPagesView';
-import { WikiPageView } from './WikiPageView';
+import { lazyPages } from '../../components/lazy';
+
+const page = lazyPages(() => import('./wiki-pages'));
+const WikiEditView = page('WikiEditView');
+const WikiNewView = page('WikiNewView');
+const WikiHistoryView = page('WikiHistoryView');
+const WikiPagesView = page('WikiPagesView');
+const WikiPageView = page('WikiPageView');
 
 /** Repository pages of this tab, relative to `/{owner}/{repo}` (legacy `wiki#...` routes). */
 export const wikiRoutes: RouteObject[] = [

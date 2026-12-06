@@ -27,6 +27,27 @@ export default defineConfig({
   },
   server: { host: '127.0.0.1', port: 5173, strictPort: true, proxy },
   preview: { host: '127.0.0.1', port: 4173, proxy },
-  build: { outDir: 'dist', emptyOutDir: true, cssMinify: 'lightningcss' },
+  build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+    cssMinify: 'lightningcss',
+    rolldownOptions: {
+      output: {
+        // Route groups are lazy (src/components/lazy.tsx). What the first page needs (shell, code
+        // view) is split into a few initial chunks by library family instead of dozens of small
+        // shared ones; code shared only by lazy groups is merged into chunks of at least 20 kB.
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom|cookie|set-cookie-parser)[\\/]/, tags: ['$initial'], priority: 4 },
+            { name: 'icons', test: /node_modules[\\/]@primer[\\/]octicons-react[\\/]/, tags: ['$initial'], priority: 4 },
+            { name: 'primer', test: /node_modules[\\/](@primer|@github|@oddbird|@tanstack|@lit-labs)[\\/]/, tags: ['$initial'], priority: 3 },
+            { name: 'vendor', test: /node_modules[\\/]/, tags: ['$initial'], priority: 2 },
+            { name: 'app', tags: ['$initial'], priority: 1 },
+            { name: 'shared', minShareCount: 2, minSize: 20_000 },
+          ],
+        },
+      },
+    },
+  },
   test: { include: ['src/**/*.test.ts', 'scripts/**/*.test.mjs'], environment: 'node' },
 });

@@ -1,8 +1,13 @@
 import type { RouteObject } from 'react-router-dom';
+import { lazyPages } from '../../../components/lazy';
 
-import { EditSecretPage, EditVariablePage, NewSecretPage, NewVariablePage } from './CredentialForms';
-import { SecretsPage } from './SecretsPage';
-import { VariablesPage } from './VariablesPage';
+const page = lazyPages(() => import('../settings-pages'));
+const EditSecretPage = page('EditSecretPage');
+const EditVariablePage = page('EditVariablePage');
+const NewSecretPage = page('NewSecretPage');
+const NewVariablePage = page('NewVariablePage');
+const SecretsPage = page('SecretsPage');
+const VariablesPage = page('VariablesPage');
 
 /** Actions secrets and variables (relative to `/{owner}/{repo}/settings`), legacy URL scheme. */
 export const actionsRoutes: RouteObject[] = [

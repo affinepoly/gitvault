@@ -4,6 +4,7 @@ import { BaseStyles } from '@primer/react';
 import { ApiProvider, useApi } from './ApiContext';
 import { AppThemeProvider } from './theme';
 import { appRoutes } from './routes';
+import { PageSuspense } from '../components/lazy';
 import { ShellProvider } from '../shell/ShellContext';
 import { GlobalNavBar } from '../shell/global-navigation/bar/GlobalNavBar';
 
@@ -43,7 +44,7 @@ function Main() {
   }, [location.pathname]);
   return (
     <main id="main" tabIndex={-1} ref={ref} className="app-main">
-      {element}
+      <PageSuspense>{element}</PageSuspense>
     </main>
   );
 }

@@ -1,7 +1,10 @@
 import type { RouteObject } from 'react-router-dom';
+import { lazyPages } from '../../../components/lazy';
 
-import { EditEnvironmentPage } from './EditEnvironmentPage';
-import { EnvironmentsPage, NewEnvironmentPage } from './EnvironmentsPage';
+const page = lazyPages(() => import('../settings-pages'));
+const EditEnvironmentPage = page('EditEnvironmentPage');
+const EnvironmentsPage = page('EnvironmentsPage');
+const NewEnvironmentPage = page('NewEnvironmentPage');
 
 /** Environments (relative to `/{owner}/{repo}/settings`), legacy URL scheme. */
 export const environmentsRoutes: RouteObject[] = [

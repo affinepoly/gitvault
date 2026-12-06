@@ -1,0 +1,22 @@
+/** Page components of this route group, loaded as one chunk on first visit (see src/components/lazy.tsx). */
+export { SettingsLayout } from './SettingsLayout';
+export { SettingsPlaceholder } from './components';
+export { AccessPage } from './access/AccessPage';
+export { GeneralPage } from './general/GeneralPage';
+export { TransferPage } from './general/TransferPage';
+export { NotificationsPage } from './notifications/NotificationsPage';
+export { BranchesPage } from './rules/BranchesPage';
+export { BranchProtectionPage } from './rules/BranchProtectionPage';
+export { RulesetEditPage } from './rules/RulesetEditPage';
+export { RulesetsPage } from './rules/RulesetsPage';
+export { TagsPage } from './rules/TagsPage';
+export { AutolinksPage, NewAutolinkPage } from './autolinks/AutolinksPage';
+export { HookPage, NewHookPage } from './hooks/HookPages';
+export { HooksPage } from './hooks/HooksPage';
+export { EditEnvironmentPage } from './environments/EditEnvironmentPage';
+export { EnvironmentsPage, NewEnvironmentPage } from './environments/EnvironmentsPage';
+export { PagesPage } from './pages/PagesPage';
+export { EditSecretPage, EditVariablePage, NewSecretPage, NewVariablePage } from './actions/CredentialForms';
+export { SecretsPage } from './actions/SecretsPage';
+export { VariablesPage } from './actions/VariablesPage';
+export { DeployKeysPage, NewDeployKeyPage } from './keys/DeployKeysPage';

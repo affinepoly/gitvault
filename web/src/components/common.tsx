@@ -39,15 +39,19 @@ export function useAsync<T>(load: () => Promise<T>, deps: DependencyList): Async
   return state;
 }
 
+/** The loading state shared by data loaders and lazily loaded pages. */
+export function Loading({ label = 'Loading…' }: { label?: string }) {
+  return (
+    <div className="d-flex flex-items-center flex-justify-center gap-2 py-6 fgColor-muted" aria-busy="true">
+      <Spinner size="small" srText={null} />
+      <span>{label}</span>
+    </div>
+  );
+}
+
 /** Render loading / error / data for an AsyncState. */
 export function Async<T>({ state, label = 'Loading…', children }: { state: AsyncState<T>; label?: string; children: (data: T) => ReactNode }) {
-  if (state.status === 'loading')
-    return (
-      <div className="d-flex flex-items-center flex-justify-center gap-2 py-6 fgColor-muted" aria-busy="true">
-        <Spinner size="small" srText={null} />
-        <span>{label}</span>
-      </div>
-    );
+  if (state.status === 'loading') return <Loading label={label} />;
   if (state.status === 'error') return <ErrorBox error={state.error} />;
   return <>{children(state.data)}</>;
 }

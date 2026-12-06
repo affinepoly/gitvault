@@ -4,11 +4,14 @@
  * `/:owner` (one segment) does not clash with the repository `/:owner/:repo`.
  */
 import type { RouteObject } from 'react-router-dom';
-import { DashboardPage } from './dashboard/DashboardPage';
-import { NotificationsPage } from './notifications/NotificationsPage';
-import { OrgRoute } from './org/OrgPage';
-import { OwnerPage } from './profile/ProfilePage';
-import { SearchPage } from './search/SearchPage';
+import { lazyPages } from '../components/lazy';
+
+const accountPage = lazyPages(() => import('./account-pages'));
+const DashboardPage = accountPage('DashboardPage');
+const NotificationsPage = accountPage('NotificationsPage');
+const OrgRoute = accountPage('OrgRoute');
+const OwnerPage = accountPage('OwnerPage');
+const SearchPage = lazyPages(() => import('./search/search-pages'))('SearchPage');
 
 export const accountRoutes: RouteObject[] = [
   { path: '/', element: <DashboardPage /> },

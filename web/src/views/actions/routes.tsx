@@ -1,10 +1,13 @@
 import { PlayIcon } from '@primer/octicons-react';
 import type { RouteObject } from 'react-router-dom';
 import { NotAvailableYet } from '../repo-tabs/Unavailable';
-import { ActionsWorkflowsView } from './ActionsWorkflowsView';
-import { JobLogs } from './JobLogs';
-import { RunLayout } from './RunLayout';
-import { RunSummary } from './RunSummary';
+import { lazyPages } from '../../components/lazy';
+
+const page = lazyPages(() => import('./actions-pages'));
+const ActionsWorkflowsView = page('ActionsWorkflowsView');
+const JobLogs = page('JobLogs');
+const RunLayout = page('RunLayout');
+const RunSummary = page('RunSummary');
 
 /** Repository pages of this tab, relative to `/{owner}/{repo}` (legacy `actions#...` routes). */
 export const actionsRoutes: RouteObject[] = [

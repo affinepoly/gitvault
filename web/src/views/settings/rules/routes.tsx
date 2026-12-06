@@ -1,10 +1,12 @@
 import type { RouteObject } from 'react-router-dom';
+import { lazyPages } from '../../../components/lazy';
 
-import { BranchesPage } from './BranchesPage';
-import { BranchProtectionPage } from './BranchProtectionPage';
-import { RulesetEditPage } from './RulesetEditPage';
-import { RulesetsPage } from './RulesetsPage';
-import { TagsPage } from './TagsPage';
+const page = lazyPages(() => import('../settings-pages'));
+const BranchesPage = page('BranchesPage');
+const BranchProtectionPage = page('BranchProtectionPage');
+const RulesetEditPage = page('RulesetEditPage');
+const RulesetsPage = page('RulesetsPage');
+const TagsPage = page('TagsPage');
 
 /**
  * Settings routes for rules (relative to `/{owner}/{repo}/settings`). `rules/:id` also serves

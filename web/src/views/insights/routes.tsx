@@ -1,12 +1,16 @@
 import type { RouteObject } from 'react-router-dom';
-import { ContributorsPage } from './ContributorsPage';
-import { DependencyGraphPage } from './DependencyGraphPage';
-import { ForksPage } from './ForksPage';
-import { InsightsLayout } from './InsightsLayout';
-import { NetworkPage } from './NetworkPage';
-import { PulsePage } from './PulsePage';
-import { CodeFrequencyPage, CommitActivityPage } from './StatsPages';
-import { TrafficPage } from './TrafficPage';
+import { lazyPages } from '../../components/lazy';
+
+const page = lazyPages(() => import('./insights-pages'));
+const ContributorsPage = page('ContributorsPage');
+const DependencyGraphPage = page('DependencyGraphPage');
+const ForksPage = page('ForksPage');
+const InsightsLayout = page('InsightsLayout');
+const NetworkPage = page('NetworkPage');
+const PulsePage = page('PulsePage');
+const CodeFrequencyPage = page('CodeFrequencyPage');
+const CommitActivityPage = page('CommitActivityPage');
+const TrafficPage = page('TrafficPage');
 
 /**
  * Insights pages, relative to `/{owner}/{repo}` (legacy URLs): pulse, graphs/contributors,

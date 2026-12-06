@@ -6,14 +6,20 @@ import { RefsView } from '../views/RefsView';
 import { ReleasesView } from '../views/ReleasesView';
 import { RepoLayout } from './RepoLayout';
 import { RepoPlaceholder } from './RepoPlaceholder';
-import { IssuesListView } from '../views/issues/IssuesListView';
-import { IssueView } from '../views/issues/IssueView';
-import { NewIssueView } from '../views/issues/NewIssueView';
-import { PullsListView } from '../views/pulls/PullsListView';
-import { PullView } from '../views/pulls/PullView';
-import { NewPullView } from '../views/pulls/NewPullView';
 import { repoTabRoutes } from '../views/repo-tabs/routes';
 import { settingsRoute } from '../views/settings/routes';
+import { lazyPages } from '../components/lazy';
+
+// Issues and pull requests load as their own chunks; the code view and the other pages above stay
+// in the main chunk.
+const issuePage = lazyPages(() => import('../views/issues/issues-pages'));
+const IssuesListView = issuePage('IssuesListView');
+const IssueView = issuePage('IssueView');
+const NewIssueView = issuePage('NewIssueView');
+const pullPage = lazyPages(() => import('../views/pulls/pulls-pages'));
+const PullsListView = pullPage('PullsListView');
+const PullView = pullPage('PullView');
+const NewPullView = pullPage('NewPullView');
 
 /**
  * Pages under `/{owner}/{repo}`. They render inside RepoLayout, which loads the repository,

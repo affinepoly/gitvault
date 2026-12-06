@@ -16,22 +16,29 @@ import './styles/global.css';
 import { App } from './app/App';
 import { installMockFetch, mockEnabled } from './mock';
 
-// Dev-only mock data for endpoints the server does not mount yet (VITE_GITVAULT_MOCK=1).
-if (mockEnabled()) {
-  await import('./mock/accounts');
-  (await import('./api/mocks/settings')).registerSettingsMocks();
-  (await import('./api/mocks')).registerIssueAndPullMocks();
-  (await import('./api/mocks/repo-tabs')).registerRepoTabMocks();
-  installMockFetch();
+// Dev-only mock data for endpoints the server does not mount yet (VITE_GITVAULT_MOCK=1). The mock
+// modules are loaded before the first render, but not with a top-level await: they import shared
+// modules from this entry chunk, and awaiting them while the entry is still evaluating would
+// deadlock the chunk graph.
+async function start() {
+  if (mockEnabled()) {
+    await import('./mock/accounts');
+    (await import('./api/mocks/settings')).registerSettingsMocks();
+    (await import('./api/mocks')).registerIssueAndPullMocks();
+    (await import('./api/mocks/repo-tabs')).registerRepoTabMocks();
+    installMockFetch();
+  }
+
+  const root = document.getElementById('root');
+  if (!root) throw new Error('#root missing');
+  createRoot(root).render(
+    <StrictMode>
+      {/* Hash routing: no server rewrite needed. Public paths: see src/app/paths.ts. */}
+      <HashRouter>
+        <App />
+      </HashRouter>
+    </StrictMode>,
+  );
 }
 
-const root = document.getElementById('root');
-if (!root) throw new Error('#root missing');
-createRoot(root).render(
-  <StrictMode>
-    {/* Hash routing: no server rewrite needed. Public paths: see src/app/paths.ts. */}
-    <HashRouter>
-      <App />
-    </HashRouter>
-  </StrictMode>,
-);
+void start();
