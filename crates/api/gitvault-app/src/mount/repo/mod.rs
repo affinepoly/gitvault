@@ -22,10 +22,10 @@ use crate::state::{Core, Full};
 pub mod archives;
 pub mod checks;
 pub mod release_assets;
+pub mod repo_admin;
 
 // Crates of this group not mounted yet (remove each line when mounting).
 use gitvault_api_contents as _;
-use gitvault_api_repo_admin as _;
 use gitvault_api_wikis as _;
 use gitvault_api_pages as _;
 use gitvault_api_dependency_graph as _;
@@ -39,6 +39,7 @@ pub struct Stores {
     pub checks: checks::Stores,
     pub archives: archives::Stores,
     pub release_assets: release_assets::Stores,
+    pub repo_admin: repo_admin::Stores,
 }
 
 impl Stores {
@@ -47,6 +48,7 @@ impl Stores {
             checks: checks::Stores::default(),
             archives: archives::Stores::new(core),
             release_assets: release_assets::Stores::default(),
+            repo_admin: repo_admin::Stores::new(core),
         }
     }
 }
@@ -56,6 +58,7 @@ pub fn routes() -> Router<Arc<Full>> {
         .merge(gitvault_api_checks::routes::<Full>())
         .merge(gitvault_api_archives::routes::<Full>())
         .merge(gitvault_api_release_assets::routes::<Full>())
+        .merge(repo_admin::routes())
 }
 
 /// Polls a future once. The in-memory stores answer without waiting; a

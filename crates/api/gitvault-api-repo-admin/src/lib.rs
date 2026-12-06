@@ -21,11 +21,14 @@
 
 mod access;
 pub mod error;
-mod handlers;
+pub mod handlers;
 pub mod input;
 pub mod json;
 pub mod memory;
 mod serial;
+
+/// The domain crate, for embedders that name its store types.
+pub use gitvault_repo_admin;
 
 use std::future::Future;
 use std::sync::Arc;

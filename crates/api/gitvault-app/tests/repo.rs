@@ -70,6 +70,43 @@ async fn archives_redirect_and_readme() {
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
 }
 
+/// Repository administration: topics, keys, invitations, stars, forks;
+/// create-fork and transfer are held back.
+#[tokio::test]
+async fn repo_admin_topics_stars_and_admin_routes() {
+    let w = world_with(|full| full.core.accounts.insert(gitvault_repos::model::Account::user(2, "hubot")));
+    let r = w.send("GET", "/repos/octo/hello/topics", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body, json!({"names": []}));
+    let r = w.send("PUT", "/repos/octo/hello/topics", Some(json!({"names": ["rust"]}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    let r = w.send("GET", "/repos/octo/hello/keys", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body, json!([]));
+
+    // add-collaborator (PUT; GET on the same path is accounts') invites.
+    let r = w.send("PUT", "/repos/octo/hello/collaborators/hubot", Some(json!({"permission": "push"}))).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    let r = w.send("GET", "/repos/octo/hello/invitations", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body.as_array().map(Vec::len), Some(1), "{}", r.raw);
+
+    let r = w.send("PUT", "/user/starred/octo/hello", None).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.raw);
+    let r = w.send("GET", "/user/starred/octo/hello", None).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.raw);
+    let r = w.send("GET", "/repos/octo/hello/stargazers", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body.as_array().map(Vec::len), Some(1), "{}", r.raw);
+
+    let r = w.send("GET", "/repos/octo/hello/forks", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    let r = w.send("POST", "/repos/octo/hello/forks", Some(json!({}))).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+    let r = w.send("POST", "/repos/octo/hello/transfer", Some(json!({"new_owner": "x"}))).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+}
+
 /// Uploaded assets show in the release JSON; deleting the release deletes
 /// them (rows and blobs).
 #[tokio::test]
