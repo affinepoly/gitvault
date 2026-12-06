@@ -3,12 +3,26 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "python3 dev_server.py",
-    "test": "node --test test/",
-    "check": "tsc -p jsconfig.json",
-    "syntax": "for f in src/*.js test/*.js; do node --check $f || exit 1; done"
+    "dev": "vite",
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.json && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json",
+    "serve": "python3 dev_server.py"
+  },
+  "dependencies": {
+    "@primer/octicons-react": "^19.43.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
-    "typescript": "^7.0.2"
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   }
 }
