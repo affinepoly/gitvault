@@ -264,6 +264,24 @@ pub enum Action {
     /// `administration: write` for fine-grained tokens and apps. For a user,
     /// admin.
     DeleteRepo,
+    /// Create commit statuses (legacy `control_access :write_status`, role
+    /// `status_writer`, `roles.rb:994-998`): classic scope `repo:status`
+    /// (or `public_repo` on a public repository,
+    /// `Egress::AccessControl.oauth_allows_status_access?`,
+    /// `lib/github/egress.rb:34-38`), `statuses: write` for fine-grained
+    /// tokens and apps. For a user, write access.
+    WriteStatuses,
+    /// Create or change deployments and their statuses (legacy role
+    /// `deployment_writer`, `roles.rb:1013-1018`): classic scope
+    /// `repo_deployment` (or `public_repo` on a public repository,
+    /// `oauth_allows_deploy_access?`, `egress.rb:40-44`), `deployments:
+    /// write` for fine-grained tokens and apps. For a user, write access.
+    WriteDeployments,
+    /// Create or update check runs and suites (legacy roles
+    /// `check_run_writer` / `check_suite_writer`, `roles.rb:3495-3555`):
+    /// granular actors only, `checks: write`; classic scopes never grant
+    /// it. For a user, write access.
+    WriteChecks,
     /// Bypass branch protection rules whose enforcement level is "non-admins"
     /// (legacy `bypass_branch_protection` fine-grained permission, checked by
     /// `ProtectedBranch#can_override_protection?`). Separate from `AdminRepo`:
@@ -410,7 +428,7 @@ mod tests {
         }
     }
 
-    const ALL: [Action; 8] = [
+    const ALL: [Action; 11] = [
         Action::ReadRefs,
         Action::WriteRef,
         Action::WriteWorkflowRef,
@@ -419,6 +437,9 @@ mod tests {
         Action::ReadMetadata,
         Action::EditRepo,
         Action::DeleteRepo,
+        Action::WriteStatuses,
+        Action::WriteDeployments,
+        Action::WriteChecks,
     ];
 
     #[test]

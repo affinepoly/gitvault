@@ -220,7 +220,11 @@ impl<S: AbilityStore> Authorizer for AbilityAuthorizer<S> {
             Action::ReadRefs | Action::ReadMetadata => Level::Read,
             // A user who may write may write workflow files; only credentials
             // need more (`workflow` scope, `workflows: write`).
-            Action::WriteRef | Action::WriteWorkflowRef => Level::Write,
+            Action::WriteRef
+            | Action::WriteWorkflowRef
+            | Action::WriteStatuses
+            | Action::WriteDeployments
+            | Action::WriteChecks => Level::Write,
             Action::AdminRepo | Action::EditRepo | Action::DeleteRepo => Level::Admin,
             Action::BypassBranchProtection => Level::BypassBranchProtection,
         };

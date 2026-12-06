@@ -92,7 +92,7 @@ pub async fn create<B: ChecksBackend>(
     let cfg = b.config().clone();
     respond(&cfg, async {
         let p = caller(&*b, &auth, &headers)?;
-        let repo = repo_access(&*b, &p, &id, Action::WriteRef, None).await?;
+        let repo = repo_access(&*b, &p, &id, Action::WriteDeployments, None).await?;
         let data = parse_object(&body)?;
         let git_ref = opt_string(&data, "ref")?;
         // find_ref (deployments.rb:136-144).
@@ -203,7 +203,7 @@ pub async fn delete<B: ChecksBackend>(
     let cfg = b.config().clone();
     respond(&cfg, async {
         let p = caller(&*b, &auth, &headers)?;
-        let repo = repo_access(&*b, &p, &id, Action::WriteRef, None).await?;
+        let repo = repo_access(&*b, &p, &id, Action::WriteDeployments, None).await?;
         let d = find_deployment(&*b, &repo, &dep).await?;
         let same_env =
             b.list_deployments(repo.id).await.map_err(internal)?.iter().filter(|o| o.environment == d.environment).count();
@@ -246,7 +246,7 @@ pub async fn create_status<B: ChecksBackend>(
     let cfg = b.config().clone();
     respond(&cfg, async {
         let p = caller(&*b, &auth, &headers)?;
-        let (repo, d) = deployment_access(&*b, &p, &id, &dep, Action::WriteRef).await?;
+        let (repo, d) = deployment_access(&*b, &p, &id, &dep, Action::WriteDeployments).await?;
         let data = parse_object(&body)?;
         let state = opt_string(&data, "state")?.unwrap_or_default();
         if DeploymentState::parse(&state).is_none() {

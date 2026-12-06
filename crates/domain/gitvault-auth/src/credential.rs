@@ -78,6 +78,15 @@ impl CredentialGrant for TokenGrant {
                     // `role :repo_deleter, scope: "delete_repo"` (roles.rb:982):
                     // the scope alone, no `oauth_allows_access?`.
                     Action::DeleteRepo => has(scopes, "delete_repo"),
+                    // `oauth_allows_status_access?` / `oauth_allows_deploy_access?`
+                    // (egress.rb:34-44): the narrow scope, or `public_repo`
+                    // on a public repository.
+                    Action::WriteStatuses => has(scopes, "repo:status") || (repo.public && has(scopes, "public_repo")),
+                    Action::WriteDeployments => {
+                        has(scopes, "repo_deployment") || (repo.public && has(scopes, "public_repo"))
+                    }
+                    // Check writers are granular actors only (roles.rb:3495-3555).
+                    Action::WriteChecks => false,
                     Action::ReadRefs
                     | Action::ReadMetadata
                     | Action::WriteRef
@@ -99,6 +108,9 @@ impl CredentialGrant for TokenGrant {
                         grant.allows("contents", PermissionLevel::Write) && grant.allows("workflows", PermissionLevel::Write)
                     }
                     Action::BypassBranchProtection => grant.allows("administration", PermissionLevel::Write),
+                    Action::WriteStatuses => grant.allows("statuses", PermissionLevel::Write),
+                    Action::WriteDeployments => grant.allows("deployments", PermissionLevel::Write),
+                    Action::WriteChecks => grant.allows("checks", PermissionLevel::Write),
                     // Repository administration is not one fine-grained
                     // permission in legacy; fail closed (as gitvault-apps does).
                     Action::AdminRepo => false,
@@ -215,5 +227,38 @@ mod tests {
             Target::Organization(10),
         );
         assert!(wf.permits(Action::WriteWorkflowRef, &repo(false)));
+
+        // contents: write does not stand in for the narrower permissions.
+        for a in [Action::WriteStatuses, Action::WriteDeployments, Action::WriteChecks] {
+            assert!(!w.permits(a, &repo(false)), "{a:?}");
+        }
+        let s = g(&[("statuses", PermissionLevel::Write)], RepositorySelection::All, Target::Organization(10));
+        assert!(s.permits(Action::WriteStatuses, &repo(false)));
+        assert!(!s.permits(Action::WriteRef, &repo(false)));
+        let d = g(&[("deployments", PermissionLevel::Write)], RepositorySelection::All, Target::Organization(10));
+        assert!(d.permits(Action::WriteDeployments, &repo(false)));
+        let c = g(&[("checks", PermissionLevel::Write)], RepositorySelection::All, Target::Organization(10));
+        assert!(c.permits(Action::WriteChecks, &repo(false)));
+    }
+
+    /// `oauth_allows_status_access?` / `oauth_allows_deploy_access?`
+    /// (egress.rb:34-44); check writers are granular only.
+    #[test]
+    fn classic_narrow_scopes() {
+        let status = classic(&["repo:status"]);
+        assert!(status.permits(Action::WriteStatuses, &repo(false)));
+        assert!(!status.permits(Action::WriteRef, &repo(false)));
+        assert!(!status.permits(Action::WriteDeployments, &repo(false)));
+        let deploy = classic(&["repo_deployment"]);
+        assert!(deploy.permits(Action::WriteDeployments, &repo(false)));
+        assert!(!deploy.permits(Action::WriteStatuses, &repo(false)));
+        let public = classic(&["public_repo"]);
+        assert!(public.permits(Action::WriteStatuses, &repo(true)));
+        assert!(!public.permits(Action::WriteStatuses, &repo(false)));
+        assert!(public.permits(Action::WriteDeployments, &repo(true)));
+        let full = classic(&["repo"]);
+        assert!(full.permits(Action::WriteStatuses, &repo(false)));
+        assert!(full.permits(Action::WriteDeployments, &repo(false)));
+        assert!(!full.permits(Action::WriteChecks, &repo(false)));
     }
 }

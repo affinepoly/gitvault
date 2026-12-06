@@ -57,7 +57,7 @@ pub async fn create<B: ChecksBackend>(
         }
         let p = caller(&*b, &auth, &headers)?;
         // control_access :write_status (statuses.rb:16).
-        let repo = repo_access(&*b, &p, &id, Action::WriteRef, None).await?;
+        let repo = repo_access(&*b, &p, &id, Action::WriteStatuses, None).await?;
         let data = parse_object(&body)?;
         // validate_string_parameters! (statuses.rb:115-129).
         for key in ["context", "description", "target_url", "state"] {

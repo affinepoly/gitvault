@@ -359,7 +359,11 @@ impl From<Action> for ActionKey {
     fn from(a: Action) -> Self {
         match a {
             Action::ReadRefs | Action::ReadMetadata => Self::Read,
-            Action::WriteRef | Action::WriteWorkflowRef => Self::Write,
+            Action::WriteRef
+            | Action::WriteWorkflowRef
+            | Action::WriteStatuses
+            | Action::WriteDeployments
+            | Action::WriteChecks => Self::Write,
             Action::AdminRepo | Action::BypassBranchProtection | Action::EditRepo | Action::DeleteRepo => Self::Admin,
         }
     }
@@ -392,7 +396,11 @@ impl Authorizer for MemGrants {
                     Action::ReadRefs | Action::ReadMetadata => {
                         has(ActionKey::Read) || has(ActionKey::Write) || has(ActionKey::Admin)
                     }
-                    Action::WriteRef | Action::WriteWorkflowRef => has(ActionKey::Write) || has(ActionKey::Admin),
+                    Action::WriteRef
+                    | Action::WriteWorkflowRef
+                    | Action::WriteStatuses
+                    | Action::WriteDeployments
+                    | Action::WriteChecks => has(ActionKey::Write) || has(ActionKey::Admin),
                     // The fake treats bypass as part of admin.
                     Action::AdminRepo | Action::BypassBranchProtection | Action::EditRepo | Action::DeleteRepo => {
                         has(ActionKey::Admin)

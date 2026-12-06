@@ -61,6 +61,9 @@ pub fn required_permission(action: Action) -> Option<(&'static str, Level)> {
         Action::WriteRef => Some(("contents", Level::Write)),
         Action::WriteWorkflowRef => Some(("workflows", Level::Write)),
         Action::BypassBranchProtection => Some(("administration", Level::Write)),
+        Action::WriteStatuses => Some(("statuses", Level::Write)),
+        Action::WriteDeployments => Some(("deployments", Level::Write)),
+        Action::WriteChecks => Some(("checks", Level::Write)),
         Action::AdminRepo => None,
     }
 }

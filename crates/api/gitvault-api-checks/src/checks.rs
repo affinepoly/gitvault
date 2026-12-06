@@ -237,7 +237,7 @@ async fn app_repo<B: ChecksBackend>(b: &B, p: &Principal, id: &str, forbid: Opti
         None => Fail::not_found(),
     };
     let app = app_id(b, p).ok_or_else(denied)?;
-    check_access(b, p, &repo, Action::WriteRef, forbid)?;
+    check_access(b, p, &repo, Action::WriteChecks, forbid)?;
     Ok((repo, app))
 }
 
