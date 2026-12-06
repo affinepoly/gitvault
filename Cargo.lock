@@ -643,6 +643,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-store-mysql-repos"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "gitvault-core",
+ "gitvault-repos",
+ "gitvault-store-mysql",
+ "serde_json",
+ "sqlx",
+ "tokio",
+]
+
+[[package]]
 name = "gitvault-store-mysql-webhooks"
 version = "0.1.0"
 dependencies = [

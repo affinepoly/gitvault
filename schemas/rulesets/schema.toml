@@ -1,0 +1,11 @@
+# Fundamental 03: one schema domain, one keyspace, one owner.
+# Repository rulesets: legacy tables in the `repositories` keyspace owned by
+# gitvault/branch_protection_rule (db/tableowners.yaml). They share the
+# keyspace and database with schemas/repositories (apply that first); this
+# directory only adds the ruleset tables, which that baseline defers.
+owner = "branch_protection_rule"
+keyspace = "repositories"
+sharding_key = "none"   # legacy keyspace is unsharded (db/topology, db/vschema)
+source = "db/repositories-structure.sql"
+depends_on = ["repositories"]
+tables = ["repository_rulesets", "repository_rule_configurations", "repository_rule_conditions", "repository_ruleset_bypass_actors"]
