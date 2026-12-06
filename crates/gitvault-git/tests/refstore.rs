@@ -1,0 +1,209 @@
+//! Tests against real bare repositories created with the git CLI.
+
+use std::path::Path;
+use std::process::Command;
+use std::sync::Arc;
+
+use gitvault_core::error::{ErrorKind, GitError, ServiceError};
+use gitvault_core::ids::RepoId;
+use gitvault_core::memory::{AllowAll, MemDb, MemReconcile};
+use gitvault_core::ports::RefStore;
+use gitvault_core::refs::{Oid, RefName, UpdateRef};
+use gitvault_core::service::UpdateRefService;
+use gitvault_git::{FlatLocator, GitCli};
+
+const ZERO: &str = "0000000000000000000000000000000000000000";
+
+fn git(dir: &Path, args: &[&str], stdin: Option<&str>) -> String {
+    use std::io::Write;
+    let mut child = Command::new("git")
+        .arg("--git-dir")
+        .arg(dir)
+        .args(args)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@example.invalid")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@example.invalid")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn git");
+    child.stdin.take().unwrap().write_all(stdin.unwrap_or("").as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "git {args:?} failed");
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+struct Fixture {
+    _tmp: tempfile::TempDir,
+    store: GitCli<FlatLocator>,
+    repo: RepoId,
+    dir: std::path::PathBuf,
+    commits: Vec<Oid>,
+}
+
+/// A bare repository `<tmp>/42.git` with `n` distinct commits (none referenced).
+fn fixture(n: usize) -> Fixture {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = RepoId::new(42).unwrap();
+    let locator = FlatLocator::new(tmp.path());
+    let dir = locator.path_for(repo);
+    let init = Command::new("git").args(["init", "--bare", "-q"]).arg(&dir).status().unwrap();
+    assert!(init.success());
+    let tree = git(&dir, &["mktree"], Some(""));
+    let commits = (0..n)
+        .map(|i| Oid::new(&git(&dir, &["commit-tree", &tree, "-m", &format!("c{i}")], None)).unwrap())
+        .collect();
+    Fixture { _tmp: tmp, store: GitCli::new(locator), repo, dir, commits }
+}
+
+fn main_ref() -> RefName {
+    RefName::new("refs/heads/main").unwrap()
+}
+
+fn zero() -> Oid {
+    Oid::new(ZERO).unwrap()
+}
+
+fn cmd(f: &Fixture, old: &Oid, new: &Oid) -> UpdateRef {
+    UpdateRef::new(f.repo, main_ref(), old.clone(), new.clone()).unwrap()
+}
+
+#[tokio::test]
+async fn missing_ref_reads_as_none() {
+    let f = fixture(1);
+    assert_eq!(f.store.current(f.repo, &main_ref()).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn missing_parent_ref_does_not_match_children() {
+    // `refs/heads/main` absent, `refs/heads/main2` present: an exact match is required.
+    let f = fixture(1);
+    git(&f.dir, &["update-ref", "refs/heads/main2", f.commits[0].as_str()], None);
+    assert_eq!(f.store.current(f.repo, &main_ref()).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn create_update_delete_round_trip() {
+    let f = fixture(2);
+    let (a, b) = (&f.commits[0], &f.commits[1]);
+
+    f.store.compare_and_swap(&cmd(&f, &zero(), a)).await.unwrap();
+    assert_eq!(f.store.current(f.repo, &main_ref()).await.unwrap().as_ref(), Some(a));
+
+    f.store.compare_and_swap(&cmd(&f, a, b)).await.unwrap();
+    assert_eq!(f.store.current(f.repo, &main_ref()).await.unwrap().as_ref(), Some(b));
+
+    f.store.compare_and_swap(&cmd(&f, b, &zero())).await.unwrap();
+    assert_eq!(f.store.current(f.repo, &main_ref()).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn stale_expected_old_is_ref_moved_and_changes_nothing() {
+    let f = fixture(3);
+    let (a, b, c) = (&f.commits[0], &f.commits[1], &f.commits[2]);
+    f.store.compare_and_swap(&cmd(&f, &zero(), b)).await.unwrap();
+
+    let err = f.store.compare_and_swap(&cmd(&f, a, c)).await.unwrap_err();
+
+    assert_eq!(err, GitError::RefMoved { actual: Some(b.clone()) });
+    assert_eq!(f.store.current(f.repo, &main_ref()).await.unwrap().as_ref(), Some(b));
+}
+
+#[tokio::test]
+async fn create_over_existing_ref_is_ref_moved() {
+    let f = fixture(2);
+    let (a, b) = (&f.commits[0], &f.commits[1]);
+    f.store.compare_and_swap(&cmd(&f, &zero(), a)).await.unwrap();
+
+    let err = f.store.compare_and_swap(&cmd(&f, &zero(), b)).await.unwrap_err();
+
+    assert_eq!(err, GitError::RefMoved { actual: Some(a.clone()) });
+}
+
+#[tokio::test]
+async fn nonexistent_object_is_protocol_error_not_ref_moved() {
+    let f = fixture(1);
+    let missing = Oid::new("dead000000000000000000000000000000000000").unwrap();
+
+    let err = f.store.compare_and_swap(&cmd(&f, &zero(), &missing)).await.unwrap_err();
+
+    assert!(matches!(err, GitError::Protocol(_)), "got {err:?}");
+    assert_eq!(f.store.current(f.repo, &main_ref()).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn unknown_repository_is_not_found() {
+    let f = fixture(1);
+    let other = RepoId::new(7).unwrap();
+    let err = f.store.current(other, &main_ref()).await.unwrap_err();
+    assert_eq!(err, GitError::RepoNotFound);
+    assert_eq!(ServiceError::Git(err).kind(), ErrorKind::NotFound);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_updates_from_same_old_have_exactly_one_winner() {
+    let f = Arc::new(fixture(9));
+    let base = f.commits[0].clone();
+    f.store.compare_and_swap(&cmd(&f, &zero(), &base)).await.unwrap();
+
+    let mut tasks = Vec::new();
+    for i in 1..f.commits.len() {
+        let f = Arc::clone(&f);
+        let base = base.clone();
+        tasks.push(tokio::spawn(async move { f.store.compare_and_swap(&cmd(&f, &base, &f.commits[i])).await }));
+    }
+    let mut wins = 0;
+    for t in tasks {
+        match t.await.unwrap() {
+            Ok(()) => wins += 1,
+            // A loser either sees the winner's value, or hits the winner's lock
+            // file before the winner finishes. Neither may be reported as Internal.
+            Err(GitError::RefMoved { .. }) | Err(GitError::Locked) => {}
+            Err(e) => panic!("unexpected error: {e:?}"),
+        }
+    }
+    assert_eq!(wins, 1, "exactly one compare-and-swap must win");
+    let now = f.store.current(f.repo, &main_ref()).await.unwrap().unwrap();
+    assert!(f.commits[1..].contains(&now));
+}
+
+#[tokio::test]
+async fn held_lock_is_locked_and_retryable() {
+    let f = fixture(2);
+    let (a, b) = (&f.commits[0], &f.commits[1]);
+    f.store.compare_and_swap(&cmd(&f, &zero(), a)).await.unwrap();
+    // Simulate a concurrent writer mid-update.
+    let lock = f.dir.join("refs/heads/main.lock");
+    std::fs::write(&lock, b"").unwrap();
+
+    let err = f.store.compare_and_swap(&cmd(&f, a, b)).await.unwrap_err();
+
+    assert_eq!(err, GitError::Locked);
+    assert_eq!(ServiceError::Git(err).kind(), ErrorKind::Retryable);
+    std::fs::remove_file(lock).unwrap();
+    f.store.compare_and_swap(&cmd(&f, a, b)).await.unwrap();
+}
+
+#[tokio::test]
+async fn service_end_to_end_with_real_git() {
+    let f = fixture(2);
+    let (a, b) = (&f.commits[0], &f.commits[1]);
+    f.store.compare_and_swap(&cmd(&f, &zero(), a)).await.unwrap();
+    let (db, rec) = (MemDb::default(), MemReconcile::default());
+    let svc = UpdateRefService { refs: &f.store, tx: &db, reconcile: &rec, authz: &AllowAll };
+
+    let out = svc.update_ref(cmd(&f, a, b)).await.unwrap();
+
+    assert_eq!(&out.after, b);
+    assert_eq!(f.store.current(f.repo, &main_ref()).await.unwrap().as_ref(), Some(b));
+    assert_eq!(db.records.borrow().len(), 1);
+    assert_eq!(db.outbox.borrow().len(), 1);
+
+    // A second push from the old value conflicts and writes no history.
+    let err = svc.update_ref(cmd(&f, a, b)).await.unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::Conflict);
+    assert_eq!(db.records.borrow().len(), 1);
+}

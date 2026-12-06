@@ -1,0 +1,12 @@
+[package]
+name = "gitvault-core"
+description = "Domain core for the GitVault rewrite: identifiers, sharding, ref updates."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }

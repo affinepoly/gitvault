@@ -1,0 +1,15 @@
+[package]
+name = "gitvault-git"
+description = "Git adapter for the RefStore port: compare-and-swap ref updates through the git CLI (fundamental 01)."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../gitvault-core" }
+tokio = { version = "1", features = ["process"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "process"] }
+tempfile = "3"

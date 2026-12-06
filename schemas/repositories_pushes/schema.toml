@@ -1,0 +1,4 @@
+# Fundamental 03: one schema domain, one keyspace, one owner.
+owner = "repos"
+keyspace = "repositories_pushes"
+sharding_key = "repository_id"   # bigint unsigned, fundamental 02

@@ -1,0 +1,197 @@
+//! Git implementation of `gitvault_core::ports::RefStore`, using the git CLI.
+//!
+//! The compare-and-swap is `git update-ref <ref> <new> <old>`: git verifies the
+//! old value while holding the ref lock, so the atomicity comes from git, not
+//! from this crate. A zero old oid means "the ref must not exist" (create), and
+//! deletes use `update-ref -d <ref> <old>`.
+//!
+//! Scope: one host. The legacy system commits refs on every replica through a
+//! three-phase commit (`GitVault::DGit.update_refs_coordinator` in
+//! `lib/git_auth/commit_refs.rb`). Replication is a separate adapter that will
+//! wrap this one.
+//!
+//! Commands run through `tokio::process`, so no blocking call runs inside async
+//! code (fundamental 05). Ref names and oids are validated types, and `RefName`
+//! rejects a leading `-`, so neither can be read as a git option.
+
+use std::ffi::OsStr;
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+
+use gitvault_core::error::GitError;
+use gitvault_core::ids::RepoId;
+use gitvault_core::ports::RefStore;
+use gitvault_core::refs::{Oid, RefName, UpdateRef};
+use tokio::process::Command;
+
+/// Finds the bare repository for a `RepoId` on this host.
+pub trait RepoLocator: Send + Sync {
+    fn locate(&self, repo: RepoId) -> Option<PathBuf>;
+}
+
+/// `<root>/<repo_id>.git`. This matches the last path segment of the legacy
+/// layout (`lib/github/dgit/routing.rb`: `"#{nw_storage_path}/#{repo_id}.git"`).
+/// The legacy network storage path needs the repository's network id, which
+/// comes from the database; a locator for that layout will take a lookup.
+pub struct FlatLocator {
+    root: PathBuf,
+}
+
+impl FlatLocator {
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+
+    pub fn path_for(&self, repo: RepoId) -> PathBuf {
+        self.root.join(format!("{}.git", repo.get()))
+    }
+}
+
+impl RepoLocator for FlatLocator {
+    fn locate(&self, repo: RepoId) -> Option<PathBuf> {
+        let path = self.path_for(repo);
+        path.is_dir().then_some(path)
+    }
+}
+
+/// Message recorded in the ref log for every update made by this adapter.
+const REFLOG_MESSAGE: &str = "gitvault: update-ref";
+
+/// Environment variables that would point git at another repository or object
+/// store. They are removed so the `--git-dir` argument is the only input.
+const SCRUBBED_ENV: &[&str] = &[
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+    "GIT_CEILING_DIRECTORIES",
+];
+
+pub struct GitCli<L> {
+    git: PathBuf,
+    locator: L,
+}
+
+struct Output {
+    success: bool,
+    stdout: String,
+    stderr: String,
+}
+
+impl<L: RepoLocator> GitCli<L> {
+    /// Uses `git` from `PATH`.
+    pub fn new(locator: L) -> Self {
+        Self::with_binary("git", locator)
+    }
+
+    pub fn with_binary(git: impl Into<PathBuf>, locator: L) -> Self {
+        Self { git: git.into(), locator }
+    }
+
+    fn repo_path(&self, repo: RepoId) -> Result<PathBuf, GitError> {
+        self.locator.locate(repo).ok_or(GitError::RepoNotFound)
+    }
+
+    async fn run<I, S>(&self, git_dir: &Path, args: I) -> Result<Output, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
+        let mut cmd = Command::new(&self.git);
+        cmd.arg("--git-dir")
+            .arg(git_dir)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            // Ignore system and user config so behavior depends only on the repository.
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("LC_ALL", "C")
+            .kill_on_drop(false); // a started ref update must finish (fundamental 05)
+        for var in SCRUBBED_ENV {
+            cmd.env_remove(var);
+        }
+        let out = cmd
+            .output()
+            .await
+            .map_err(|e| GitError::Other(format!("failed to run git: {e}")))?;
+        Ok(Output {
+            success: out.status.success(),
+            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+        })
+    }
+
+    async fn read_ref(&self, git_dir: &Path, name: &RefName) -> Result<Option<Oid>, GitError> {
+        // `show-ref --verify` matches the full name exactly; `for-each-ref` would
+        // also match `refs/heads/main/...` when `main` itself does not exist.
+        let out = self.run(git_dir, ["show-ref", "--verify", "--hash", name.as_str()]).await?;
+        if out.success {
+            let raw = out.stdout.trim();
+            return Oid::new(raw)
+                .map(Some)
+                .ok_or_else(|| GitError::Protocol(format!("unexpected show-ref output: {raw:?}")));
+        }
+        if out.stderr.contains("not a valid ref") {
+            return Ok(None);
+        }
+        Err(GitError::Protocol(out.stderr))
+    }
+
+    async fn cas(&self, cmd: &UpdateRef) -> Result<(), GitError> {
+        let git_dir = self.repo_path(cmd.repo)?;
+        let name = cmd.name.as_str();
+        let out = if cmd.is_delete() {
+            self.run(&git_dir, ["update-ref", "-m", REFLOG_MESSAGE, "-d", name, cmd.expected_old.as_str()])
+                .await?
+        } else {
+            self.run(
+                &git_dir,
+                ["update-ref", "-m", REFLOG_MESSAGE, name, cmd.new.as_str(), cmd.expected_old.as_str()],
+            )
+            .await?
+        };
+        if out.success {
+            return Ok(());
+        }
+
+        // git's failure text varies by version, so decide by re-reading the ref:
+        // if it is not where the caller expected, the precondition failed.
+        let actual = self.read_ref(&git_dir, &cmd.name).await?;
+        let expected = if cmd.is_create() { None } else { Some(cmd.expected_old.clone()) };
+        if actual != expected {
+            return Err(GitError::RefMoved { actual });
+        }
+        // The precondition held, so the failure is something else. A held
+        // `<ref>.lock` means a concurrent writer that has not finished yet.
+        if is_lock_contention(&out.stderr) {
+            return Err(GitError::Locked);
+        }
+        Err(GitError::Protocol(out.stderr))
+    }
+}
+
+/// git reports a held ref lock as "Unable to create '<path>.lock': File exists"
+/// (with `LC_ALL=C`, which `run` sets).
+fn is_lock_contention(stderr: &str) -> bool {
+    stderr.contains(".lock") && (stderr.contains("File exists") || stderr.contains("Unable to create"))
+}
+
+impl<L: RepoLocator> RefStore for GitCli<L> {
+    async fn current(&self, repo: RepoId, name: &RefName) -> Result<Option<Oid>, GitError> {
+        let git_dir = self.repo_path(repo)?;
+        self.read_ref(&git_dir, name).await
+    }
+
+    fn compare_and_swap<'a>(
+        &'a self,
+        cmd: &'a UpdateRef,
+    ) -> impl Future<Output = Result<(), GitError>> + Send + 'a {
+        self.cas(cmd)
+    }
+}
