@@ -230,3 +230,33 @@ async fn rulesets_bind_admins_too() {
     let r = w.send("DELETE", "/repos/octo/hello/git/refs/heads/other", None).await;
     assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.raw);
 }
+
+/// The settings form sent wildcard patterns to the classic protection
+/// endpoint. Legacy looks the name up as a branch (`repo.heads.find`), so
+/// a pattern is a branch that does not exist: after the access check,
+/// `ensure_branch_exists!` answers 404 "Branch not found"
+/// (repository_branches.rb:276-290, 1355-1359). Patterns belong to
+/// rulesets; nothing is stored.
+#[tokio::test]
+async fn classic_protection_takes_branch_names_not_patterns() {
+    let (w, hubot) = collab_world();
+    for path in ["release/*", "feat-*", "release%2F%2A", "*", "**/*"] {
+        for method in ["PUT", "GET", "DELETE"] {
+            let uri = format!("/repos/octo/hello/branches/{path}/protection");
+            let body = (method == "PUT").then(|| require_pr(false));
+            let r = w.send(method, &uri, body).await;
+            assert_eq!(r.status, StatusCode::NOT_FOUND, "{method} {path}: {}", r.raw);
+            assert_eq!(r.body["message"], "Branch not found", "{method} {path}: {}", r.raw);
+            assert!(r.body["documentation_url"].is_string(), "{}", r.raw);
+        }
+    }
+    // A writer who is not an admin fails the access check first, as in legacy.
+    let r = w.send_as("PUT", "/repos/octo/hello/branches/feat-*/protection", Some(&hubot), Some(require_pr(false))).await;
+    let expected = w.send_as("PUT", "/repos/octo/hello/branches/main/protection", Some(&hubot), Some(require_pr(false))).await;
+    assert_eq!(r.status, expected.status, "{}", r.raw);
+    assert_eq!(r.body["message"], expected.body["message"], "{}", r.raw);
+    // Nothing was protected.
+    let r = w.send("GET", "/repos/octo/hello/branches/main/protection", None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+    assert_eq!(r.body["message"], "Branch not protected", "{}", r.raw);
+}
