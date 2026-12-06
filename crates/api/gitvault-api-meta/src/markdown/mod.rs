@@ -168,6 +168,38 @@ mod tests {
         handle.join().expect("rendering overflowed or panicked");
     }
 
+    /// Found by the gitvault-fuzz `markdown` target's scaling check: a run
+    /// of `<` without `>` searched the rest of the text for `>` at every
+    /// `<`, and an autolink ending in many `)` recounted the parentheses at
+    /// every trimmed one, and each link reference definition copied the
+    /// rest of its paragraph; all were quadratic (128 KiB took seconds). Each
+    /// input here took tens of seconds before.
+    #[test]
+    fn long_runs_render_in_linear_time() {
+        let inputs = [
+            "<".repeat(400_000),
+            format!("www.x.com/{}", ")".repeat(400_000)),
+            format!("https://x.co/{}", "a;".repeat(200_000)),
+            "[x]: /u\n".repeat(50_000),
+        ];
+        let start = std::time::Instant::now();
+        for input in &inputs {
+            let _ = render_markdown(input, WEB);
+            let _ = render_gfm(input, WEB, None, &NoLookups);
+        }
+        // Generous for unoptimized builds; quadratic took minutes.
+        assert!(start.elapsed() < std::time::Duration::from_secs(20), "{:?}", start.elapsed());
+        // Same output as before for the trimming rules.
+        assert_eq!(render_markdown("[a]: /x\n[b]: /y\ntext [a] [b]", WEB), "<p>text <a href=\"/x\">a</a> <a href=\"/y\">b</a></p>");
+        assert_eq!(render_gfm("<a b", WEB, None, &NoLookups), "<p>&lt;a b</p>");
+        assert_eq!(render_gfm("<x:y<z>", WEB, None, &NoLookups), "<p>&lt;x:y</p>");
+        assert_eq!(render_gfm("<a@b.co>", WEB, None, &NoLookups), "<p><a href=\"mailto:a@b.co\">a@b.co</a></p>");
+        assert_eq!(
+            render_gfm("www.x.com/(a))) x www.z.com/d&x; https://x.co/a;;b;", WEB, None, &NoLookups),
+            "<p><a href=\"http://www.x.com/(a)\" rel=\"nofollow\">www.x.com/(a)</a>)) x <a href=\"http://www.z.com/d\" rel=\"nofollow\">www.z.com/d</a>&amp;x; <a href=\"https://x.co/a;;b\" rel=\"nofollow\">https://x.co/a;;b</a>;</p>"
+        );
+    }
+
     #[test]
     fn gfm_mode() {
         assert_eq!(render_gfm("a\nb", WEB, None, &NoLookups), "<p>a<br>\nb</p>");

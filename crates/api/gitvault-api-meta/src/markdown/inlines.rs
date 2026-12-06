@@ -867,9 +867,15 @@ impl Inline<'_> {
 
 /// `<scheme:...>` and `<user@host>`: `(bytes, href, text)`.
 fn autolink_angle(s: &str) -> Option<(usize, String, String)> {
-    let end = s.find('>')?;
+    // Stop at the first byte the inner part may not hold rather than
+    // searching the whole rest for `>`: that search made a run of `<`
+    // quadratic.
+    let end = 1 + s.bytes().skip(1).position(|b| b == b'>' || b == b'<' || b <= b' ')?;
+    if s.as_bytes()[end] != b'>' {
+        return None;
+    }
     let inner = &s[1..end];
-    if inner.is_empty() || inner.bytes().any(|b| b <= b' ' || b == b'<') {
+    if inner.is_empty() {
         return None;
     }
     if let Some(colon) = inner.find(':') {
@@ -905,6 +911,10 @@ fn valid_domain(d: &str) -> bool {
 fn autolink_end(s: &str) -> usize {
     let b = s.as_bytes();
     let mut end = b.iter().position(|&c| c == b'<' || c.is_ascii_whitespace()).unwrap_or(b.len());
+    // Counted once and updated as `)` are trimmed: recounting per trimmed
+    // character made a link ending in many `)` quadratic.
+    let opens = b[..end].iter().filter(|&&x| x == b'(').count();
+    let mut closes = b[..end].iter().filter(|&&x| x == b')').count();
     loop {
         if end == 0 {
             return 0;
@@ -913,18 +923,21 @@ fn autolink_end(s: &str) -> usize {
         if matches!(c, b'?' | b'!' | b'.' | b',' | b':' | b'*' | b'_' | b'~' | b'\'' | b'"') {
             end -= 1;
         } else if c == b')' {
-            let opens = b[..end].iter().filter(|&&x| x == b'(').count();
-            let closes = b[..end].iter().filter(|&&x| x == b')').count();
             if closes > opens {
                 end -= 1;
+                closes -= 1;
             } else {
                 return end;
             }
         } else if c == b';' {
-            let amp = b[..end - 1].iter().rposition(|&x| x == b'&');
-            match amp {
-                Some(a) if b[a + 1..end - 1].iter().all(|x| x.is_ascii_alphanumeric()) && a + 1 < end - 1 => end = a,
-                _ => end -= 1,
+            // An entity-like `&name;` goes as a whole: walk back over the
+            // alphanumerics only, not to the start of the text.
+            let run = b[..end - 1].iter().rev().take_while(|x| x.is_ascii_alphanumeric()).count();
+            let a = end - 1 - run;
+            if run > 0 && a > 0 && b[a - 1] == b'&' {
+                end = a - 1;
+            } else {
+                end -= 1;
             }
         } else {
             return end;

@@ -621,22 +621,20 @@ impl Parser {
     }
 
     fn extract_refs(&mut self, b: usize) {
-        loop {
-            let content = self.blocks[b].content.clone();
-            if !content.starts_with('[') {
-                break;
+        // Walks an offset and cuts the content once: copying the rest of
+        // the paragraph after every definition made many definitions in one
+        // paragraph quadratic.
+        let content = std::mem::take(&mut self.blocks[b].content);
+        let mut at = 0;
+        while content[at..].starts_with('[') {
+            let Some((n, label, dest, title)) = parse_reference(&content[at..]) else { break };
+            let key = normalize_label(&label);
+            if !key.is_empty() {
+                self.refmap.entry(key).or_insert((dest, title));
             }
-            match parse_reference(&content) {
-                Some((n, label, dest, title)) => {
-                    let key = normalize_label(&label);
-                    if !key.is_empty() {
-                        self.refmap.entry(key).or_insert((dest, title));
-                    }
-                    self.blocks[b].content = content[n..].to_owned();
-                }
-                None => break,
-            }
+            at += n;
         }
+        self.blocks[b].content = if at == 0 { content } else { content[at..].to_owned() };
     }
 
     fn finalize(&mut self, b: usize) {
