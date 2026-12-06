@@ -1,0 +1,14 @@
+[package]
+name = "gitvault-activity"
+description = "Activity events (legacy Stratocaster): event types and payloads, timelines, fanout, viewer filters and the outbox consumer."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+serde_json = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
