@@ -11,7 +11,8 @@
 //! [`memory::MemWebhooks`], a backend for tests.
 //!
 //! Paths are the legacy internal ones (`/repositories/{id}/hooks...`,
-//! `/organizations/{id}/hooks...`). Mount with
+//! `/organizations/{organization_id}/hooks...`, the parameter named as
+//! the accounts crate names it so the routers merge). Mount with
 //! `.merge(gitvault_api_webhooks::routes::<B>().with_state(backend))`.
 
 mod body;
@@ -208,26 +209,26 @@ pub fn routes<B: WebhooksBackend>() -> Router<Arc<B>> {
             post(repo_redeliver::<B>),
         )
         // orgs/list-webhooks, orgs/create-webhook
-        .route("/organizations/{id}/hooks", get(org_list::<B>).post(org_create::<B>))
+        .route("/organizations/{organization_id}/hooks", get(org_list::<B>).post(org_create::<B>))
         // orgs/get-webhook, orgs/update-webhook, orgs/delete-webhook
         .route(
-            "/organizations/{id}/hooks/{hook_id}",
+            "/organizations/{organization_id}/hooks/{hook_id}",
             get(org_get::<B>).patch(org_update::<B>).delete(org_delete::<B>),
         )
         // orgs/get-webhook-config-for-org, orgs/update-webhook-config-for-org (PATCH, POST)
         .route(
-            "/organizations/{id}/hooks/{hook_id}/config",
+            "/organizations/{organization_id}/hooks/{hook_id}/config",
             get(org_config_get::<B>).patch(org_config_update::<B>).post(org_config_update::<B>),
         )
         // orgs/ping-webhook
-        .route("/organizations/{id}/hooks/{hook_id}/pings", post(org_ping::<B>))
+        .route("/organizations/{organization_id}/hooks/{hook_id}/pings", post(org_ping::<B>))
         // orgs/list-webhook-deliveries
-        .route("/organizations/{id}/hooks/{hook_id}/deliveries", get(org_deliveries::<B>))
+        .route("/organizations/{organization_id}/hooks/{hook_id}/deliveries", get(org_deliveries::<B>))
         // orgs/get-webhook-delivery
-        .route("/organizations/{id}/hooks/{hook_id}/deliveries/{delivery_id}", get(org_delivery::<B>))
+        .route("/organizations/{organization_id}/hooks/{hook_id}/deliveries/{delivery_id}", get(org_delivery::<B>))
         // orgs/redeliver-webhook-delivery
         .route(
-            "/organizations/{id}/hooks/{hook_id}/deliveries/{delivery_id}/attempts",
+            "/organizations/{organization_id}/hooks/{hook_id}/deliveries/{delivery_id}/attempts",
             post(org_redeliver::<B>),
         )
 }
