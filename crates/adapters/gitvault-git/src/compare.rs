@@ -17,6 +17,7 @@ use gitvault_core::error::GitError;
 use gitvault_core::ids::RepoId;
 use gitvault_core::refs::Oid;
 
+use crate::parse::{commit_fields, parse_actor_lenient};
 use crate::{GitCli, RepoLocator};
 
 /// Legacy `GitVault::Diff::DEFAULT_MAX_FILES`.
@@ -139,42 +140,22 @@ pub trait CompareReader: Send + Sync {
 
 pub use crate::rev::valid_rev;
 
-/// `Name <email> 1700000000 +0000` from an author or committer header.
-fn parse_signature(v: &str) -> Signature {
-    let (name, rest) = v.split_once(" <").unwrap_or((v, ""));
-    let (email, rest) = rest.split_once('>').unwrap_or((rest, ""));
-    let time = rest.split_whitespace().next().and_then(|t| t.parse().ok()).unwrap_or(0);
-    Signature { name: name.to_owned(), email: email.to_owned(), time }
-}
-
-/// Parses a raw commit object.
+/// Parses a raw commit with the shared header parser. Identities are read
+/// leniently and invalid parent lines skipped, as this endpoint always has.
 fn parse_commit(oid: Oid, body: &[u8]) -> Result<CommitSummary, GitError> {
-    let text = String::from_utf8_lossy(body);
-    let (headers, message) = text.split_once("\n\n").unwrap_or((&text, ""));
-    let mut tree = None;
-    let mut parents = Vec::new();
-    let mut author = None;
-    let mut committer = None;
-    let mut signed = false;
-    for line in headers.lines() {
-        let Some((key, value)) = line.split_once(' ') else { continue };
-        match key {
-            "tree" => tree = Oid::new(value),
-            "parent" => parents.extend(Oid::new(value)),
-            "author" => author = Some(parse_signature(value)),
-            "committer" => committer = Some(parse_signature(value)),
-            "gpgsig" | "gpgsig-sha256" => signed = true,
-            _ => {}
-        }
-    }
+    let f = commit_fields(&String::from_utf8_lossy(body));
     let bad = || GitError::Protocol(format!("malformed commit {}", oid.as_str()));
+    let sig = |raw: &str| {
+        let a = parse_actor_lenient(raw);
+        Signature { name: a.name, email: a.email, time: a.time }
+    };
     Ok(CommitSummary {
-        tree: tree.ok_or_else(bad)?,
-        parents,
-        author: author.ok_or_else(bad)?,
-        committer: committer.ok_or_else(bad)?,
-        message: message.trim_end().to_owned(),
-        signed,
+        tree: f.tree.ok_or_else(bad)?,
+        parents: f.parents.into_iter().flatten().collect(),
+        author: sig(f.author.as_deref().ok_or_else(bad)?),
+        committer: sig(f.committer.as_deref().ok_or_else(bad)?),
+        message: f.message.trim_end().to_owned(),
+        signed: f.signature.is_some(),
         oid,
     })
 }

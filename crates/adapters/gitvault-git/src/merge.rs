@@ -27,6 +27,7 @@ use gitvault_core::error::GitError;
 use gitvault_core::ids::RepoId;
 use gitvault_core::refs::Oid;
 use crate::runner::{Cancel, GitRunner, Output};
+use crate::parse::parse_commit;
 use crate::RepoLocator;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -208,35 +209,12 @@ impl<L: RepoLocator> GitMerger<L> {
                 Ok(tree) => tree,
                 Err(paths) => return Ok(MergeResult::Conflict { paths }),
             };
-            let meta = self
-                .ok(
-                    dir,
-                    &[
-                        "log",
-                        "-1",
-                        "--format=%an%x00%ae%x00%ad%x00%B",
-                        "--date=raw",
-                        "--end-of-options",
-                        commit,
-                    ],
-                    &[],
-                )
-                .await?;
-            let mut parts = meta.splitn(4, '\0');
-            let (Some(name), Some(email), Some(date), Some(message)) =
-                (parts.next(), parts.next(), parts.next(), parts.next())
-            else {
-                return Err(GitError::Protocol(format!(
-                    "unexpected log output for {commit}"
-                )));
-            };
-            let mut date = date.split_whitespace();
-            let author = Ident {
-                name: name.to_owned(),
-                email: email.to_owned(),
-                time: date.next().and_then(|t| t.parse().ok()).unwrap_or(0),
-                tz: date.next().unwrap_or("+0000").to_owned(),
-            };
+            let raw = self.ok(dir, &["cat-file", "commit", commit], &[]).await?;
+            let bad = || GitError::Protocol(format!("unexpected commit object {commit}"));
+            let original = Oid::new(commit).and_then(|oid| parse_commit(oid, &raw)).ok_or_else(bad)?;
+            let message = original.message.as_str();
+            let a = original.author;
+            let author = Ident { name: a.name, email: a.email, time: a.time, tz: a.tz };
             let new = self
                 .commit_tree(
                     dir,

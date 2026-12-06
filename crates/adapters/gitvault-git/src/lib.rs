@@ -61,6 +61,7 @@ pub mod compare;
 pub mod hooks;
 pub mod merge;
 pub mod objects;
+pub mod parse;
 pub mod rev;
 pub mod runner;
 
