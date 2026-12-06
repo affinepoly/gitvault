@@ -15,6 +15,8 @@ use gitvault_api_accounts::{routes, Plan, Profile};
 use gitvault_authz::{OrgRole, Owner, RepoFacts, Visibility};
 use gitvault_core::auth::{Action, CredentialGrant, CredentialKind, Grant, Principal, RepoFacts as CoreFacts};
 use gitvault_core::RepoId;
+use gitvault_auth::token::{FineGrantedAccess, Grant as GrantFor, PermissionLevel, RepositorySelection, Target};
+use gitvault_auth::TokenGrant;
 use gitvault_orgs::{OrgId, OrgStore, Organization};
 use gitvault_users::{AccountType, NewUser, User, UserStore};
 
@@ -122,7 +124,51 @@ pub async fn world_with(tweak: impl FnOnce(&mut gitvault_api_accounts::AccountsC
         Principal::Installation { installation_id: 7, bot_id: 900, grant: Grant::new(ReadOnlyPat) },
     );
 
+    // Classic tokens with account scopes, and fine-grained tokens with
+    // account permissions, all for octocat.
+    for (name, scopes) in [
+        ("pat_user", &["user"][..]),
+        ("pat_read_user", &["read:user"][..]),
+        ("pat_email", &["user:email"][..]),
+        ("pat_read_org", &["read:org"][..]),
+        ("pat_admin_org", &["admin:org"][..]),
+        ("pat_repo", &["repo"][..]),
+    ] {
+        b.authn.insert_principal(name, classic(octo.id.0, scopes));
+    }
+    b.authn.insert_principal("fg_emails", fine_grained(octo.id.0, Target::User(octo.id.0), &[("emails", PermissionLevel::Write)]));
+    b.authn.insert_principal(
+        "fg_members",
+        fine_grained(octo.id.0, Target::Organization(acme.id.0), &[("members", PermissionLevel::Write)]),
+    );
+    b.authn.insert_principal(
+        "fg_acme_contents",
+        fine_grained(octo.id.0, Target::Organization(acme.id.0), &[("contents", PermissionLevel::Write)]),
+    );
+
     World { b: Arc::new(b), octo, member, outsider, spammer, acme, private_repo, public_repo }
+}
+
+/// A classic personal access token with `scopes` for user `id`.
+pub fn classic(id: u64, scopes: &[&str]) -> Principal {
+    let grant = TokenGrant::Classic {
+        kind: CredentialKind::PersonalAccessToken,
+        scopes: scopes.iter().map(|s| s.to_string()).collect(),
+    };
+    Principal::with_grant(id, Arc::new(grant))
+}
+
+/// A fine-grained token for user `id` with one grant.
+pub fn fine_grained(id: u64, target: Target, perms: &[(&str, PermissionLevel)]) -> Principal {
+    let grant = TokenGrant::FineGrained(FineGrantedAccess {
+        grants: vec![GrantFor {
+            target,
+            repository_selection: RepositorySelection::None,
+            repository_ids: vec![],
+            permissions: perms.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
+        }],
+    });
+    Principal::with_grant(id, Arc::new(grant))
 }
 
 pub struct Res {

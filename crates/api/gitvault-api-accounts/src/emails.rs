@@ -11,9 +11,11 @@ use serde_json::{json, Value};
 
 use gitvault_api::repos::RError;
 use gitvault_api::shared::request::Authed;
+use gitvault_core::auth::account;
 use gitvault_users::{UserEmail, UserId, UserStore, UsersError};
 
 use crate::body::email_hash;
+
 use crate::common::*;
 use crate::AccountsBackend;
 
@@ -35,7 +37,7 @@ pub async fn list<B: AccountsBackend>(
 ) -> Response {
     respond(&*b, async {
         let p = caller(&*b, &auth, &headers)?;
-        let id = full_user(&p)?;
+        let id = scoped_user(&p, &account::LIST_USER_EMAILS)?;
         let all: Vec<_> = emails_of(&*b, id).await?.iter().map(email_hash).collect();
         let url = format!("{}/user/emails", b.config().urls.api_base);
         let (page, link) = paginate(&all, &q, url, raw.as_deref());
@@ -103,7 +105,7 @@ pub async fn add<B: AccountsBackend>(
 ) -> Response {
     respond(&*b, async {
         let p = caller(&*b, &auth, &headers)?;
-        let id = full_user(&p)?;
+        let id = scoped_user(&p, &account::WRITE_USER_EMAILS)?;
         let emails = string_list(requested_emails(parse_body(&body)?), true)?;
         for e in &emails {
             match b.users().add_email(UserId(id), e).await {
@@ -127,7 +129,7 @@ pub async fn delete<B: AccountsBackend>(
 ) -> Response {
     respond(&*b, async {
         let p = caller(&*b, &auth, &headers)?;
-        let id = full_user(&p)?;
+        let id = scoped_user(&p, &account::WRITE_USER_EMAILS)?;
         let emails = string_list(requested_emails(parse_body(&body)?), false)?;
         for e in &emails {
             let current = emails_of(&*b, id).await?;
@@ -162,7 +164,7 @@ pub async fn visibility<B: AccountsBackend>(
             return Err(RError::new(422, "Email visibility cannot be toggled in this environment."));
         }
         let p = caller(&*b, &auth, &headers)?;
-        let id = full_user(&p)?;
+        let id = scoped_user(&p, &account::WRITE_USER_EMAILS)?;
         let data = parse_object(&body)?;
         let wanted = match data.get("visibility") {
             None | Some(Value::Null) => return Err(invalid("\"visibility\" wasn't supplied.")),

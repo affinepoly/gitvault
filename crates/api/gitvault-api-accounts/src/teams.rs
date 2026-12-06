@@ -16,7 +16,7 @@ use serde_json::{json, Map, Value};
 use gitvault_api::repos::RError;
 use gitvault_api::shared::request::{parse_repo_id, Authed};
 use gitvault_authz::AbilityStore;
-use gitvault_core::auth::{Action, Authorizer, Decision, Principal};
+use gitvault_core::auth::{account, AccountScope, Action, Authorizer, Decision, Principal};
 use gitvault_orgs::{OrgError, OrgStore, Organization, Team, TeamId, TeamPrivacy, TeamValidationError as E};
 use gitvault_users::User;
 
@@ -69,6 +69,8 @@ fn permission_error(permission: &str) -> Option<RError> {
 
 struct Ctx {
     p: Principal,
+    /// The endpoint's account scope (its `control_access` verb).
+    scope: &'static AccountScope,
     account: User,
     org: Organization,
     teams: Vec<Team>,
@@ -77,7 +79,7 @@ struct Ctx {
 
 impl Ctx {
     fn subject(&self) -> Option<u64> {
-        org_subject(&self.p)
+        org_subject(&self.p, self.scope, &self.org)
     }
     fn owner(&self) -> bool {
         is_owner(&self.org, self.subject())
@@ -104,20 +106,28 @@ impl Ctx {
     }
 }
 
-async fn ctx<B: AccountsBackend>(b: &B, auth: &Authed, headers: &HeaderMap, login: &str) -> Res<Ctx> {
+async fn ctx<B: AccountsBackend>(
+    b: &B,
+    auth: &Authed,
+    headers: &HeaderMap,
+    login: &str,
+    scope: &'static AccountScope,
+) -> Res<Ctx> {
     let p = caller(b, auth, headers)?;
     let (account, org) = find_org(b, login).await?;
     let teams = b.orgs().list_teams(org.id).await.map_err(org_err)?;
-    let my_teams = match org_subject(&p) {
+    let my_teams = match org_subject(&p, scope, &org) {
         Some(id) => b.abilities().teams_of(id).map_err(|_| RError::status(500))?,
         None => Vec::new(),
     };
-    Ok(Ctx { p, account, org, teams, my_teams })
+    Ok(Ctx { p, scope, account, org, teams, my_teams })
 }
 
-/// A narrowing credential cannot show `read:org`/`admin:org` yet.
-fn refuse_credential(p: &Principal) -> Res<()> {
-    match credential_message(p) {
+/// A grant that can see the organization but lacks the endpoint's scope is
+/// told so (403 with its message); other missing scopes leave the caller a
+/// non-member.
+fn refuse_credential(c: &Ctx) -> Res<()> {
+    match org_credential_message(&c.p, c.scope, &c.org) {
         Some(m) => Err(RError::new(403, m)),
         None => Ok(()),
     }
@@ -145,8 +155,8 @@ pub async fn list<B: AccountsBackend>(
     headers: HeaderMap,
 ) -> Response {
     respond(&*b, async {
-        let c = ctx(&*b, &auth, &headers, &login).await?;
-        refuse_credential(&c.p)?;
+        let c = ctx(&*b, &auth, &headers, &login, &account::READ_ORG_MEMBERS).await?;
+        refuse_credential(&c)?;
         if !c.member() {
             return Err(deny(&c.p, true, Some(FORBID)));
         }
@@ -168,10 +178,10 @@ pub async fn get<B: AccountsBackend>(
     headers: HeaderMap,
 ) -> Response {
     respond(&*b, async {
-        let c = ctx(&*b, &auth, &headers, &login).await?;
+        let c = ctx(&*b, &auth, &headers, &login, &account::GET_TEAM).await?;
         let team = c.by_id(&slug)?;
         if !c.visible(&team) {
-            return Err(deny(&c.p, false, credential_message(&c.p)));
+            return Err(deny(&c.p, false, org_credential_message(&c.p, c.scope, &c.org)));
         }
         Ok(obj(StatusCode::OK, &body(&*b, &c, &team, true)))
     })
@@ -225,8 +235,8 @@ pub async fn create<B: AccountsBackend>(
     raw_body: Bytes,
 ) -> Response {
     respond(&*b, async {
-        let c = ctx(&*b, &auth, &headers, &login).await?;
-        refuse_credential(&c.p)?;
+        let c = ctx(&*b, &auth, &headers, &login, &account::CREATE_TEAM).await?;
+        refuse_credential(&c)?;
         // `create_team` -> `team_creator`: org members.
         if !c.member() {
             return Err(deny(&c.p, true, Some(FORBID)));
@@ -274,7 +284,7 @@ pub async fn create<B: AccountsBackend>(
 /// `admin_team` (orgs_access.rb:224-234) without team maintainers: owners.
 /// No forbidden message is set, so a refusal is a 404.
 fn require_team_admin(c: &Ctx) -> Res<()> {
-    refuse_credential(&c.p)?;
+    refuse_credential(c)?;
     if c.owner() {
         Ok(())
     } else {
@@ -291,7 +301,7 @@ pub async fn update<B: AccountsBackend>(
     raw_body: Bytes,
 ) -> Response {
     respond(&*b, async {
-        let mut c = ctx(&*b, &auth, &headers, &login).await?;
+        let mut c = ctx(&*b, &auth, &headers, &login, &account::ADMIN_TEAM).await?;
         let mut team = c.by_id(&slug)?;
         require_team_admin(&c)?;
         let data = parse_object(&raw_body)?;
@@ -346,7 +356,7 @@ pub async fn delete<B: AccountsBackend>(
 ) -> Response {
     respond(&*b, async {
         parse_body(&raw_body)?;
-        let c = ctx(&*b, &auth, &headers, &login).await?;
+        let c = ctx(&*b, &auth, &headers, &login, &account::ADMIN_TEAM).await?;
         let mut team = c.by_id(&slug)?;
         require_team_admin(&c)?;
         team.deleted = true;
@@ -372,9 +382,9 @@ pub async fn children<B: AccountsBackend>(
     headers: HeaderMap,
 ) -> Response {
     respond(&*b, async {
-        let c = ctx(&*b, &auth, &headers, &login).await?;
+        let c = ctx(&*b, &auth, &headers, &login, &account::GET_TEAM).await?;
         let team = c.by_id(&slug)?;
-        refuse_credential(&c.p)?;
+        refuse_credential(&c)?;
         if !c.visible(&team) {
             return Err(deny(&c.p, true, Some(FORBID)));
         }
@@ -399,7 +409,7 @@ pub async fn check_repo<B: AccountsBackend>(
     headers: HeaderMap,
 ) -> Response {
     respond(&*b, async {
-        let c = ctx(&*b, &auth, &headers, &login).await?;
+        let c = ctx(&*b, &auth, &headers, &login, &account::GET_TEAM_REPO).await?;
         let team = c.by_id(&slug)?;
         let repo = parse_repo_id(&id)?;
         // `team_repo_reader`: the caller sees the team and can read the repository.

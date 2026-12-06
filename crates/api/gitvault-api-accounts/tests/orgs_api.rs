@@ -38,9 +38,21 @@ async fn org_body_by_viewer() {
     assert_eq!(r.json["billing_email"], "billing@acme.test");
     assert_eq!(r.json["default_repository_permission"], "none");
 
-    // a token does not prove read:org yet: public view
+    // a token without an org scope: public view
     let r = get(&w, "/orgs/acme", Some("pat")).await;
     assert!(r.json.get("total_private_repos").is_none());
+    // `read:org` reads the member view and the plan; settings need
+    // `admin:org` (or `repo`)
+    let r = get(&w, "/orgs/acme", Some("pat_read_org")).await;
+    assert_eq!(r.json["total_private_repos"], 2);
+    assert_eq!(r.json["billing_email"], Value::Null);
+    assert_eq!(r.json["plan"]["seats"], 5);
+    for t in ["pat_admin_org", "pat_repo"] {
+        let r = get(&w, "/orgs/acme", Some(t)).await;
+        assert_eq!(r.json["billing_email"], "billing@acme.test", "{t}");
+    }
+    // the plan comes with the private views (organizations_dependency.rb:109)
+    assert_eq!(get(&w, "/orgs/acme", Some("pat_repo")).await.json["plan"]["seats"], 5);
 }
 
 #[tokio::test]
@@ -158,7 +170,16 @@ async fn set_membership() {
     assert_eq!(r.json["message"], "You must be an admin to add or update an organization membership.");
     let r = call(&w, Method::PUT, "/orgs/acme/memberships/stranger", None, Some("{}")).await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    // a classic token without `admin:org`/`repo` acts as a non-owner
     let r = put(&w, "stranger", "pat", "{}").await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert_eq!(r.json["message"], "You must be an admin to add or update an organization membership.");
+    let r = put(&w, "stranger", "pat_read_org", "{}").await;
+    assert_eq!(r.json["message"], "You must be an admin to add or update an organization membership.");
+    // a fine-grained token that sees the organization without
+    // `members: write` is told what it lacks
+    let r = put(&w, "stranger", "fg_acme_contents", "{}").await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
     assert_eq!(r.json["message"], "Resource not accessible by personal access token");
 }
 
@@ -222,4 +243,22 @@ async fn outside_collaborators() {
     assert_eq!(r.status, StatusCode::NO_CONTENT);
     let org = w.b.orgs.get_org(OrgId(w.acme.id.0)).await.unwrap();
     assert!(!org.is_outside_collaborator(gitvault_orgs::UserId(w.member.id.0)));
+}
+
+#[tokio::test]
+async fn org_member_scopes() {
+    let w = world_with(|c| c.bypass_org_invites = true).await;
+    // `org_member_reader` accepts `read:org`, `repo` and `user`.
+    for t in ["pat_read_org", "pat_repo", "pat_user", "pat_admin_org", "fg_members"] {
+        let r = get(&w, "/orgs/acme/members", Some(t)).await;
+        assert_eq!(r.json.as_array().map(Vec::len), Some(2), "{t}");
+    }
+    // Without it, the caller is a non-member: no private members.
+    let r = get(&w, "/orgs/acme/members", Some("pat_email")).await;
+    assert_eq!(r.json.as_array().map(Vec::len), Some(0));
+    // `admin:org` and `members: write` manage memberships.
+    for t in ["pat_admin_org", "fg_members"] {
+        let r = put(&w, "stranger", t, "{}").await;
+        assert_eq!(r.status, StatusCode::OK, "{t}");
+    }
 }

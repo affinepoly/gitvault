@@ -453,6 +453,7 @@ dependencies = [
  "axum",
  "base64",
  "gitvault-api",
+ "gitvault-auth",
  "gitvault-authz",
  "gitvault-core",
  "gitvault-orgs",

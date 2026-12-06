@@ -79,8 +79,16 @@ async fn create_validation_and_access() {
     assert_eq!(r.json["message"], "Must have admin rights to Repository.");
     let r = call(&w, Method::POST, "/orgs/acme/teams", None, Some(r#"{"name":"x"}"#)).await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    // a classic token without `admin:org`/`repo` acts as a non-owner
     let r = create(&w, "pat", r#"{"name":"x"}"#).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert_eq!(r.json["message"], "Must have admin rights to Repository.");
+    let r = create(&w, "fg_acme_contents", r#"{"name":"x"}"#).await;
     assert_eq!(r.json["message"], "Resource not accessible by personal access token");
+    for (t, name) in [("pat_admin_org", "a1"), ("pat_repo", "a2"), ("fg_members", "a3")] {
+        let r = create(&w, t, &format!(r#"{{"name":"{name}"}}"#)).await;
+        assert_eq!(r.status, StatusCode::CREATED, "{t}");
+    }
 }
 
 #[tokio::test]

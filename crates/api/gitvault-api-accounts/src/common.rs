@@ -10,7 +10,7 @@ use serde_json::Value;
 use gitvault_api::platform::{LinkCollection, Paginator};
 use gitvault_api::repos::RError;
 use gitvault_api::shared::request::{principal, Authed};
-use gitvault_core::auth::Principal;
+use gitvault_core::auth::{AccountFacts, AccountScope, Principal};
 use gitvault_core::StorageError;
 use gitvault_orgs::{OrgError, OrgId, OrgStore, Organization};
 use gitvault_users::{User, UserId, UserStore};
@@ -78,14 +78,21 @@ pub fn signed_in_user(p: &Principal) -> Res<u64> {
     }
 }
 
-/// Like [`signed_in_user`], and the credential must not narrow: account
-/// scopes cannot be checked yet, so a token is refused (fail closed).
-pub fn full_user(p: &Principal) -> Res<u64> {
+/// Like [`signed_in_user`], and the credential must carry `scope` on the
+/// user's own account: a classic token without it is a 404, a grant that
+/// can see the account a 403 with its message.
+pub fn scoped_user(p: &Principal, scope: &AccountScope) -> Res<u64> {
     let id = signed_in_user(p)?;
-    if let Some(m) = credential_message(p) {
-        return Err(RError::new(403, m));
-    }
+    p.account_credential(scope, &user_facts(id)).map_err(|m| deny(p, false, m))?;
     Ok(id)
+}
+
+pub fn user_facts(id: u64) -> AccountFacts {
+    AccountFacts { id, is_org: false }
+}
+
+pub fn org_facts(id: u64) -> AccountFacts {
+    AccountFacts { id, is_org: true }
 }
 
 pub fn storage(e: &StorageError) -> RError {
@@ -149,10 +156,19 @@ pub fn is_member(org: &Organization, user: Option<u64>) -> bool {
     user.is_some_and(|u| org.member_role(ou(u)).is_some())
 }
 
-/// The caller's id as an org-role subject. A narrowing credential cannot
-/// prove `read:org`/`admin:org`, so it acts as a non-member.
-pub fn org_subject(p: &Principal) -> Option<u64> {
-    p.user_id()
+/// The caller's id as an org-role subject for an access check: the signed-in
+/// person whose credential carries `scope` on the organization. Anyone else
+/// (anonymous callers, installations, tokens without the scope) acts as a
+/// non-member.
+pub fn org_subject(p: &Principal, scope: &AccountScope, org: &Organization) -> Option<u64> {
+    let id = p.person_id()?;
+    p.has_account_scope(scope, &org_facts(org.id.0)).then_some(id)
+}
+
+/// The credential's 403 message for `scope` on the organization, when the
+/// credential is what is missing and it may say so.
+pub fn org_credential_message(p: &Principal, scope: &AccountScope, org: &Organization) -> Option<&'static str> {
+    p.account_credential(scope, &org_facts(org.id.0)).err().flatten()
 }
 
 /// Page-number pagination over an in-memory list, with the `Link` header.

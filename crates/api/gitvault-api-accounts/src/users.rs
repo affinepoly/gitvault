@@ -8,7 +8,7 @@ use axum::response::Response;
 
 use gitvault_api::repos::RError;
 use gitvault_api::shared::request::Authed;
-use gitvault_core::auth::Principal;
+use gitvault_core::auth::{account, Principal};
 use gitvault_users::User;
 
 use crate::body::{user_hash, UserOpts, UserView};
@@ -16,15 +16,20 @@ use crate::common::*;
 use crate::details::AccountDetails;
 use crate::AccountsBackend;
 
-/// `response_key` (users.rb:419-427): `read_user_private` holds for the
-/// account itself. A narrowing credential cannot show the `user` scope yet,
-/// so it gets the full (public) view.
+/// `response_key` (users.rb:419-427): `read_user_private` (the account
+/// itself, with `read:user` on a classic token; never a granular actor).
 fn view_for(p: &Principal, user: &User) -> UserView {
-    if p.user_id() == Some(user.id.0) {
+    if p.person_id() == Some(user.id.0) && p.has_account_scope(&account::READ_USER_PRIVATE, &user_facts(user.id.0)) {
         UserView::Private
     } else {
         UserView::Full
     }
+}
+
+/// `access_allowed?(:read_user_plan, resource: user)` (users.rb:27):
+/// `user_plan_reader` (the account itself; `user` scope or `plan: read`).
+fn plan_for(p: &Principal, user: &User) -> bool {
+    p.person_id() == Some(user.id.0) && p.has_account_scope(&account::READ_USER_PLAN, &user_facts(user.id.0))
 }
 
 /// users/get-authenticated (users.rb:19-36).
@@ -41,7 +46,7 @@ pub async fn get_authenticated<B: AccountsBackend>(
         let profile = b.details().profile(id);
         let opts = UserOpts {
             view,
-            plan: view == UserView::Private,
+            plan: plan_for(&p, &user),
             exclude_email: false,
             check_email_claimed: true,
         };
@@ -71,7 +76,7 @@ pub async fn get_by_login<B: AccountsBackend>(
         let view = view_for(&p, &user);
         let opts = UserOpts {
             view,
-            plan: view == UserView::Private,
+            plan: view == UserView::Private && plan_for(&p, &user),
             exclude_email: matches!(p, Principal::Anonymous),
             check_email_claimed: false,
         };

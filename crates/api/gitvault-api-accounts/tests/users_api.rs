@@ -64,8 +64,8 @@ async fn authenticated_user_private_body_in_legacy_order() {
 
 #[tokio::test]
 async fn token_gets_public_view_of_self() {
-    // Account scopes cannot be checked yet: a narrowing credential sees the
-    // full (public) view, never private fields.
+    // Without `read:user` (or `user`) a token sees the full (public) view,
+    // never private fields.
     let w = world().await;
     let r = get(&w, "/user", Some("pat")).await;
     assert_eq!(r.status, StatusCode::OK);
@@ -113,4 +113,23 @@ async fn unknown_and_hidden_users_are_404() {
     // a spammy account still sees itself
     let r = get(&w, "/users/spammy", Some("spammy")).await;
     assert_eq!(r.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn read_user_scope_shows_the_private_view() {
+    let w = world().await;
+    let r = get(&w, "/user", Some("pat_read_user")).await;
+    assert_eq!(r.json["user_view_type"], "private");
+    assert_eq!(r.json["two_factor_authentication"], true);
+    // the private view carries the plan (user_dependency.rb:239)
+    assert_eq!(r.json["plan"]["name"], "pro");
+    let r = get(&w, "/user", Some("pat_user")).await;
+    assert_eq!(r.json["user_view_type"], "private");
+    assert_eq!(r.json["plan"]["name"], "pro");
+    // `user:email` is a child of `user`, not of `read:user`.
+    let r = get(&w, "/user", Some("pat_email")).await;
+    assert_eq!(r.json["user_view_type"], "public");
+    // Granular actors never get the private view (users.rb:422).
+    let r = get(&w, "/user", Some("fg_emails")).await;
+    assert_eq!(r.json["user_view_type"], "public");
 }

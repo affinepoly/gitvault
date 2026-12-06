@@ -112,10 +112,36 @@ async fn visibility_disabled_environment() {
 async fn email_endpoints_refuse_anonymous_tokens_and_apps() {
     let w = world().await;
     assert_eq!(get(&w, "/user/emails", None).await.status, StatusCode::UNAUTHORIZED);
+    // A classic token without `user:email` (scopes never set a forbidden
+    // message: UserWithScopesAuthorizer).
     let r = get(&w, "/user/emails", Some("pat")).await;
-    assert_eq!(r.status, StatusCode::FORBIDDEN);
-    assert_eq!(r.json["message"], "Resource not accessible by personal access token");
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
     let r = call(&w, Method::POST, "/user/emails", Some("inst"), Some("[]")).await;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
     assert_eq!(r.json["message"], "Resource not accessible by integration");
+}
+
+#[tokio::test]
+async fn email_scopes_follow_the_scope_hierarchy() {
+    let w = world().await;
+    // `user:email` and its parent `user` list emails; `read:user` does not.
+    for t in ["pat_email", "pat_user"] {
+        assert_eq!(get(&w, "/user/emails", Some(t)).await.status, StatusCode::OK, "{t}");
+    }
+    assert_eq!(get(&w, "/user/emails", Some("pat_read_user")).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(get(&w, "/user/emails", Some("pat_repo")).await.status, StatusCode::NOT_FOUND);
+    // Adding needs `user` (user_editor).
+    let add = |t: &'static str| call(&w, Method::POST, "/user/emails", Some(t), Some(r#"["new@example.com"]"#));
+    assert_eq!(add("pat_email").await.status, StatusCode::NOT_FOUND);
+    assert_eq!(add("pat_user").await.status, StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn fine_grained_tokens_need_the_emails_permission_on_the_user() {
+    let w = world().await;
+    assert_eq!(get(&w, "/user/emails", Some("fg_emails")).await.status, StatusCode::OK);
+    let r = call(&w, Method::POST, "/user/emails", Some("fg_emails"), Some(r#"["fg@example.com"]"#)).await;
+    assert_eq!(r.status, StatusCode::CREATED);
+    // A grant for another account cannot see the user: 404.
+    assert_eq!(get(&w, "/user/emails", Some("fg_members")).await.status, StatusCode::NOT_FOUND);
 }

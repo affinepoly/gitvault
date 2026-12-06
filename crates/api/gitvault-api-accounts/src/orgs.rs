@@ -13,7 +13,7 @@ use serde_json::Value;
 use gitvault_api::repos::RError;
 use gitvault_api::shared::request::Authed;
 use gitvault_authz::AbilityStore;
-use gitvault_core::auth::Principal;
+use gitvault_core::auth::{account, Principal};
 use gitvault_orgs::{MemberRole, OrgError, OrgStore, Organization};
 use gitvault_users::User;
 
@@ -28,18 +28,16 @@ use crate::AccountsBackend;
 /// (members) is `private`, anyone else `full`. `get_org_plan` follows
 /// membership.
 fn org_body<B: AccountsBackend>(b: &B, p: &Principal, account: &User, org: &Organization, view: Option<OrgView>) -> Obj {
-    let subject = org_subject(p);
-    let member = is_member(org, subject);
-    let view = view.unwrap_or(if is_owner(org, subject) {
+    let view = view.unwrap_or(if is_owner(org, org_subject(p, &account::VIEW_ORG_SETTINGS, org)) {
         OrgView::OwnerPrivate
-    } else if member {
+    } else if is_member(org, org_subject(p, &account::READ_ORG_MEMBERS, org)) {
         OrgView::Private
     } else {
         OrgView::Full
     });
     let opts = OrgOpts {
         view,
-        plan: member && view != OrgView::Simple,
+        plan: is_member(org, org_subject(p, &account::GET_ORG_PLAN, org)) && view != OrgView::Simple,
         signed_in: p.actor_id().is_some(),
         base_permission: b.abilities().org_base_permission(org.id.0).ok().flatten(),
     };
@@ -88,7 +86,7 @@ pub async fn list_members<B: AccountsBackend>(
     respond(&*b, async {
         let p = caller(&*b, &auth, &headers)?;
         let (_, org) = find_org(&*b, &login).await?;
-        let subject = org_subject(&p);
+        let subject = org_subject(&p, &account::READ_ORG_MEMBERS, &org);
         let filters: Vec<&str> = q.get("filter").map(|f| f.split(',').collect()).unwrap_or_default();
         let wants_2fa = filters.iter().any(|f| *f == "2fa_disabled" || *f == "2fa_insecure");
         if wants_2fa && !is_owner(&org, subject) {
@@ -136,7 +134,7 @@ pub async fn check_member<B: AccountsBackend>(
         let p = caller(&*b, &auth, &headers)?;
         let (_, org) = find_org(&*b, &login).await?;
         let user = this_user(&*b, &username).await?;
-        let subject = org_subject(&p);
+        let subject = org_subject(&p, &account::READ_ORG_MEMBERS, &org);
         // `get_member`: the user themself or an org member.
         let can_view_private = subject == Some(user.id.0) || is_member(&org, subject);
         if !can_view_private {
@@ -156,13 +154,14 @@ pub async fn check_member<B: AccountsBackend>(
     .await
 }
 
-/// `v4_manage_org_users` (orgs_access.rb:170-179): org owners. A narrowing
-/// credential is refused with its message.
+/// `manage_org_users` (orgs_access.rb:115-122): org owners, with `admin:org`
+/// or `repo` on a classic token, `members: write` on a fine-grained one. A
+/// grant that can see the organization is refused with its message.
 fn require_owner(p: &Principal, org: &Organization, challenge: bool, forbidden: Option<&str>) -> Res<u64> {
-    if let (Some(m), Principal::Actor { .. }) = (credential_message(p), p) {
+    if let (Some(m), Principal::Actor { .. }) = (org_credential_message(p, &account::MANAGE_ORG_USERS, org), p) {
         return Err(RError::new(403, m));
     }
-    match org_subject(p) {
+    match org_subject(p, &account::MANAGE_ORG_USERS, org) {
         Some(id) if is_owner(org, Some(id)) => Ok(id),
         _ => Err(deny(p, challenge, forbidden)),
     }
@@ -228,9 +227,9 @@ pub async fn get_membership<B: AccountsBackend>(
         let user = this_user(&*b, &username).await?;
         let forbidden =
             format!("You must be a member of {} to see membership information for {}.", account.login, user.login);
-        let subject = org_subject(&p);
+        let subject = org_subject(&p, &account::READ_ORG_MEMBERS, &org);
         if !(subject == Some(user.id.0) || is_member(&org, subject)) {
-            let message = credential_message(&p).map_or(forbidden, str::to_owned);
+            let message = org_credential_message(&p, &account::READ_ORG_MEMBERS, &org).map_or(forbidden, str::to_owned);
             return Err(deny(&p, true, Some(&message)));
         }
         if !is_member(&org, Some(user.id.0)) {

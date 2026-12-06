@@ -17,10 +17,13 @@
 //! - identity comes from the shared `Principal` (`shared::request::principal`);
 //! - repository checks go through the `Authorizer` (so token grants narrow);
 //! - organization roles come from the `Organization` aggregate;
-//! - account scopes (`user`, `user:email`, `read:org`, `admin:org`) are not
-//!   expressible by `CredentialGrant` yet, so a narrowing credential gets the
-//!   public view on reads and a 403 with its kind's message on private reads
-//!   and writes (fail closed). See `docs` in the crate report.
+//! - account scopes come from `gitvault_core::auth::account` (one per legacy
+//!   verb): a classic token needs the verb's scopes (`user`, `user:email`,
+//!   `read:org`, `admin:org`, ...), a fine-grained token its permission on
+//!   the account (`emails`, `members`, `organization_administration`, ...).
+//!   Without them a read gets the public view and a private read or write
+//!   is the endpoint's denial (a 403 with the credential's message when the
+//!   grant can see the account).
 
 pub mod details;
 pub mod json;
