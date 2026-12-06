@@ -1,0 +1,15 @@
+[package]
+name = "gitvault-gists"
+description = "Gists: records, file validation, forks, stars, comments and history, ported from packages/gists and app/api/gists*.rb."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-git = { path = "../../adapters/gitvault-git" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread"] }
+tempfile = "3"
