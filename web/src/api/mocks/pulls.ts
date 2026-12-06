@@ -591,6 +591,44 @@ export const pullMockRoutes: MockRoute[] = [
   },
 ];
 
+/**
+ * Branches, tags and comparisons for the pull request composer: `main` plus the head branch of
+ * every mock pull request; comparing `main...head` returns that pull request's commits and files.
+ */
+export const compareMockRoutes: MockRoute[] = [
+  {
+    method: 'GET',
+    path: re('/branches'),
+    handler: (_m, url) =>
+      paginate(
+        [{ name: 'main', commit: { sha: BASE_SHA, url: `${API}/commits/${BASE_SHA}` }, protected: true }, ...PULLS.filter((p) => !p.pull.merged).map((p) => ({ name: p.pull.head.ref, commit: { sha: p.pull.head.sha, url: `${API}/commits/${p.pull.head.sha}` }, protected: false }))],
+        url,
+        100,
+      ),
+  },
+  { method: 'GET', path: re(String.raw`/git/matching-refs/tags`), handler: () => json([]) },
+  {
+    method: 'GET',
+    path: re(String.raw`/compare/(.+)\.\.\.(.+)`),
+    handler: (m) => {
+      const head = decodeURIComponent(m[4] ?? '');
+      const p = PULLS.find((x) => x.pull.head.ref === head);
+      const commits = p?.commits ?? [];
+      const baseCommit = commit(affinepoly, 400, 'Initial commit', BASE_SHA);
+      return json({
+        status: commits.length ? 'ahead' : 'identical',
+        ahead_by: commits.length,
+        behind_by: 0,
+        total_commits: commits.length,
+        base_commit: baseCommit,
+        merge_base_commit: baseCommit,
+        commits,
+        files: p?.files ?? [],
+      });
+    },
+  },
+];
+
 /** Legacy pulls/list-commits sets no collection size: a plain page slice without `Link`. */
 function sliceNoLink<T>(items: T[], url: URL): T[] {
   const perPage = Math.min(250, Math.max(1, Number(url.searchParams.get('per_page') ?? 30) || 30));

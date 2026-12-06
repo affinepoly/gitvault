@@ -4,8 +4,8 @@
  */
 import { registerMockRoutes } from '../../mock';
 import { issueMockRoutes } from './issues';
-import { pullMockRoutes } from './pulls';
+import { compareMockRoutes, pullMockRoutes } from './pulls';
 
 export function registerIssueAndPullMocks(): void {
-  registerMockRoutes([...pullMockRoutes, ...issueMockRoutes]);
+  registerMockRoutes([...pullMockRoutes, ...compareMockRoutes, ...issueMockRoutes]);
 }
