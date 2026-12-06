@@ -1,0 +1,18 @@
+/* Filter bar above the repository list (legacy FilteredListPageLayout.FilterBar spacing). */
+.filterBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--base-size-8);
+  align-items: center;
+}
+
+.search {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+/* Legacy OrgReposListContent.module.css `.repositoriesListWrapper`. */
+.listWrapper {
+  margin-top: var(--base-size-16);
+  margin-bottom: var(--base-size-16);
+}

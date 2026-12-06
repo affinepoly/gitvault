@@ -1,0 +1,102 @@
+/* Pinned / popular repository cards. `.content`, `.desc` and `.meta` follow the
+   surviving legacy rules (bundles/profile/pinned-items.scss); the box and grid
+   use the legacy Box / d-flex flex-wrap gutter values (css-legacy box.scss:
+   1px border, 6px radius, 16px padding; 16px gutter, two columns from 768px). */
+@custom-media --viewportRange-regular (min-width: 48rem);
+
+.grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--base-size-16);
+  margin: 0 0 var(--base-size-24);
+  padding: 0;
+  list-style: none;
+}
+
+@media (--viewportRange-regular) {
+  .grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.item {
+  display: flex;
+  padding: var(--base-size-16);
+  background-color: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.content {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  min-width: 0;
+}
+
+.icon {
+  flex-shrink: 0;
+  color: var(--fgColor-muted);
+}
+
+.name {
+  overflow: hidden;
+  color: var(--fgColor-accent);
+  font-size: var(--text-body-size-medium);
+  font-weight: var(--base-text-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.owner {
+  font-weight: var(--base-text-weight-normal);
+}
+
+.label {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.forkNote {
+  margin: var(--base-size-4) 0 0;
+  color: var(--fgColor-muted);
+  font-size: var(--text-body-size-small);
+}
+
+.desc {
+  flex: 1 0 auto;
+  margin: var(--base-size-8) 0 var(--base-size-16);
+  color: var(--fgColor-muted);
+  font-size: var(--text-body-size-small);
+}
+
+.metaRow {
+  margin: 0;
+  color: var(--fgColor-muted);
+  font-size: var(--text-body-size-small);
+}
+
+.meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-4);
+}
+
+.meta + .meta {
+  margin-left: var(--base-size-16);
+}
+
+.metaLink {
+  color: var(--fgColor-muted);
+}
+
+.metaLink:hover {
+  color: var(--fgColor-accent);
+  text-decoration: none;
+}
