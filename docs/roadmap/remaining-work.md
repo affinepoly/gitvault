@@ -136,6 +136,14 @@ There are no performance numbers yet. Measure the application, find where time a
   - the bottlenecks found, ranked by impact, each with its evidence and a proposed fix;
   - a baseline that later runs compare against.
 
+### 12. Continuous improvement of the Rust code
+
+Starts once items 1 to 11 are done, and then continues for as long as there is work. New code follows these rules from now on, so it needs no rework later.
+
+- **No free functions** except `main` and a few justified helpers. Behaviour lives on types: `pub struct X` with `impl X`, or on traits.
+- **Rustdoc on every public item**, in one shape: a summary line, then `# Parameters:` (one bullet per argument), `# Note` (caveats and recommended values), `# Returns` and `# Errors`. Sections with nothing to say are left out.
+- Each pass covers one crate at a time. It moves free functions onto types, brings the docs into that shape and turns on `missing_docs` for the crate. Each pass keeps `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings` green, and changes no behaviour.
+
 ## Tracking
 
 Update this page when an item starts or finishes. Link the commits or pull requests in the item. Keep `unserved.tsv` and the parity documents as the source of truth for route coverage.
