@@ -243,6 +243,10 @@ fn v6_blocked(ip: Ipv6Addr, allow_loopback: bool) -> bool {
         || (s[0] & 0xffc0) == 0xfec0 // site local (deprecated)
         || (s[0] == 0x2001 && s[1] == 0x0db8) // documentation
         || (s[0] == 0x0064 && s[1] == 0xff9b) // NAT64 can reach private v4
+        // Tunnels that embed an IPv4 address, which may be a private one:
+        || s[0] == 0x2002 // 6to4, 2002::/16
+        || (s[0] == 0x2001 && s[1] == 0x0000) // Teredo, 2001::/32
+        || (s[..6] == [0; 6] && !ip.is_loopback()) // IPv4-compatible, ::/96 (deprecated)
 }
 
 #[cfg(test)]
@@ -321,5 +325,31 @@ mod tests {
             assert!(check_resolved_addr(a.parse().unwrap(), false).is_ok(), "{a}");
         }
         assert!(check_resolved_addr("127.0.0.1".parse().unwrap(), true).is_ok());
+    }
+
+    /// 6to4, Teredo and IPv4-compatible addresses embed an IPv4 address
+    /// (possibly a private one): blocked as whole ranges.
+    #[test]
+    fn ipv4_embedding_ranges() {
+        for a in [
+            "2002:7f00:1::1",  // 6to4 of 127.0.0.1
+            "2002:0a00:0001::", // 6to4 of 10.0.0.1
+            "2002:0808:0808::1", // 6to4 of a public address: still a tunnel
+            "2001:0:4136:e378:8000:63bf:3fff:fdd2", // Teredo
+            "2001::1",
+            "::10.0.0.1", // IPv4-compatible
+            "::127.0.0.1",
+            "::8.8.8.8",
+        ] {
+            let ip: IpAddr = a.parse().unwrap();
+            assert!(check_resolved_addr(ip, false).is_err(), "{a}");
+            assert!(check_resolved_addr(ip, true).is_err(), "{a} with loopback allowed");
+        }
+        // Neighbours of those ranges stay allowed.
+        for a in ["2003::1", "2001:4860:4860::8888", "2001:1::1", "::1:0:0:0:1"] {
+            assert!(check_resolved_addr(a.parse().unwrap(), false).is_ok(), "{a}");
+        }
+        // Loopback remains governed by allow_loopback.
+        assert!(check_resolved_addr("::1".parse().unwrap(), true).is_ok());
     }
 }
