@@ -1,0 +1,10 @@
+[package]
+name = "gitvault-api-meta"
+description = "Utility REST endpoints (root, meta, rate_limit, emojis, zen, octocat, versions, gitignore templates, licenses, codes of conduct, markdown) ported from app/api/root.rb, meta.rb and friends."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
