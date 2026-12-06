@@ -6,6 +6,7 @@
 //! that rewrite is not part of this crate yet.
 
 pub mod encode;
+mod extract_ref;
 mod refs;
 pub mod response;
 
@@ -143,6 +144,11 @@ pub fn router<B: Backend>(backend: Arc<B>) -> Router {
         .route(
             "/repositories/{id}/git/matching-refs/",
             get(refs::matching_all::<B>),
+        )
+        // internal extract-ref
+        .route(
+            "/repositories/{id}/git/extract-ref/{*rest}",
+            get(extract_ref::extract_ref::<B>),
         )
         .with_state(backend)
 }

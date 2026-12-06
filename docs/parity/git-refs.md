@@ -15,7 +15,7 @@ Rust: `crates/gitvault-api` (`src/refs.rs`), tested end to end in `tests/refs_ap
 | `git/create-ref` | `POST /repositories/{id}/git/refs` | ported, with gaps below |
 | `git/update-ref` | `PATCH`, `POST`, `PUT /repositories/{id}/git/refs/*` | ported, with gaps below |
 | `git/delete-ref` | `DELETE /repositories/{id}/git/refs/*` | ported, with gaps below |
-| internal `extract-ref` | `GET /repositories/{id}/git/extract-ref/*` | **not ported** (needs `RefShaPathExtractor`) |
+| internal `extract-ref` | `GET /repositories/{id}/git/extract-ref/*` | ported (`gitvault_core::extract`). Gaps: no short-sha expansion, no `@{n}` reflog syntax, no `Last-Modified` |
 
 ## Reproduced exactly
 

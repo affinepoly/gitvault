@@ -325,6 +325,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-authz"
+version = "0.1.0"
+dependencies = [
+ "gitvault-core",
+]
+
+[[package]]
 name = "gitvault-core"
 version = "0.1.0"
 dependencies = [
@@ -341,12 +348,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-orgs"
+version = "0.1.0"
+dependencies = [
+ "gitvault-core",
+]
+
+[[package]]
 name = "gitvault-store-mysql"
 version = "0.1.0"
 dependencies = [
  "gitvault-core",
  "sqlx",
  "tokio",
+]
+
+[[package]]
+name = "gitvault-users"
+version = "0.1.0"
+dependencies = [
+ "gitvault-core",
 ]
 
 [[package]]

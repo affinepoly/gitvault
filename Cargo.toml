@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/gitvault-core", "crates/gitvault-store-mysql", "crates/gitvault-git", "crates/gitvault-api"]
+members = ["crates/gitvault-core", "crates/gitvault-store-mysql", "crates/gitvault-git", "crates/gitvault-api", "crates/gitvault-users", "crates/gitvault-orgs", "crates/gitvault-authz"]
 
 [workspace.package]
 edition = "2021"

@@ -1,0 +1,7 @@
+[package]
+name = "gitvault-orgs"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+gitvault-core = { path = "../gitvault-core" }
