@@ -7,3 +7,11 @@ edition = "2021"
 version = "0.1.0"
 license = "MIT"
 publish = false
+
+# Faster development builds: line tables only for workspace crates, no debug
+# info for dependencies (incremental compilation is already the dev default).
+[profile.dev]
+debug = 1
+
+[profile.dev.package."*"]
+debug = false
