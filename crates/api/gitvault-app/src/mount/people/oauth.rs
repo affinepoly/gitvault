@@ -23,9 +23,9 @@ use axum::Router;
 use serde_json::{Map, Value};
 
 use gitvault_api::ApiConfig;
-use gitvault_api_oauth::gitvault_oauth::memory::{MemOAuthStore, MemRateLimits};
-use gitvault_api_oauth::gitvault_oauth::service::OAuthConfig;
-use gitvault_api_oauth::gitvault_oauth::{OAuthClient, OAuthService, Users};
+use gitvault_oauth::memory::{MemOAuthStore, MemRateLimits};
+use gitvault_oauth::service::OAuthConfig;
+use gitvault_oauth::{OAuthClient, OAuthService, Users};
 use gitvault_api_oauth::{OAuthBackend, ScopedInstallation};
 use gitvault_auth::store::StoreError;
 use gitvault_auth::token::StoredToken;

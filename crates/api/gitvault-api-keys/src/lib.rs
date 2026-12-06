@@ -31,9 +31,6 @@ use gitvault_keys::service::KeyPorts;
 use gitvault_keys::validate::KeyRules;
 
 pub use policy::{CredentialDecision, KeyCredentialPolicy, KeyKind, Need, TokenPolicy};
-/// The keys domain whose ports [`KeysBackend`] names, for assemblies that
-/// do not depend on it directly.
-pub use gitvault_keys;
 
 /// Deployment settings.
 #[derive(Clone, Debug)]

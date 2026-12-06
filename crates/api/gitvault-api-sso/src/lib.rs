@@ -23,9 +23,6 @@ mod handlers;
 pub mod memory;
 
 pub use enforce::{enforce, partial_results, sso_forbidden};
-/// The SSO domain whose ports [`SsoBackend`] names, for assemblies that do
-/// not depend on it directly.
-pub use gitvault_sso;
 
 use std::future::Future;
 use std::sync::Arc;

@@ -12,7 +12,7 @@ use std::sync::Arc;
 use axum::Router;
 
 use gitvault_api::repos::ReposBackend;
-use gitvault_api_accounts::gitvault_users::{EmailPolicy, LoginPolicy, UsersService};
+use gitvault_users::{EmailPolicy, LoginPolicy, UsersService};
 use gitvault_api_accounts::{AccountDetails, AccountsBackend, AccountsConfig, MemDetails, Profile, TeamDetails};
 use gitvault_api::app::{AppAuthz, RepoAbilities};
 use gitvault_auth::{MemTokenStore, TokenAuthenticator};

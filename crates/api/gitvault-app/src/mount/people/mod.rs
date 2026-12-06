@@ -13,12 +13,7 @@
 //! Mounted: accounts, apps, audit, billing, gists, keys, meta, moderation,
 //! oauth, scim, sso.
 //!
-//! Held back: meta's `POST /markdown` and `POST /markdown/raw` (see
-//! [`meta`]). Each submodule documents its wiring and what fails closed.
-//!
-//! The endpoint crates re-export the domain crates their backend traits
-//! name (`gitvault_users`, `gitvault_apps`, ...), which this crate does not
-//! depend on directly.
+//! Each submodule documents its wiring and what fails closed.
 
 pub mod accounts;
 pub mod apps;
@@ -39,7 +34,7 @@ use axum::http::Method;
 use axum::Router;
 use serde_json::Value;
 
-use gitvault_api_audit::gitvault_audit::MemAuditLog;
+use gitvault_audit::MemAuditLog;
 
 use crate::state::{Core, Full};
 
@@ -106,7 +101,11 @@ pub fn skip_auth(path: &str) -> bool {
 /// (applications.rb:43-53), which only reads the token.
 pub fn write_exempt(method: &Method, path: &str) -> bool {
     let segs: Vec<&str> = path.trim_start_matches('/').split('/').collect();
-    *method == Method::POST && matches!(segs.as_slice(), ["applications", id, "token"] if !id.is_empty())
+    // Check-token only reads (applications.rb:43); the renderer is
+    // `read_from_replicas` (markdown.rb:15, 36).
+    *method == Method::POST
+        && (matches!(segs.as_slice(), ["applications", id, "token"] if !id.is_empty())
+            || matches!(segs.as_slice(), ["markdown"] | ["markdown", "raw"]))
 }
 
 /// `simple_user_hash(user)` for user id `id` (accounts' serializer over the

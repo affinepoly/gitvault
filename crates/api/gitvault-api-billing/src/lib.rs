@@ -33,9 +33,6 @@ use gitvault_billing_usage::budget::RepoRef;
 use gitvault_billing_usage::{BudgetStore, UsageStore};
 use gitvault_core::auth::{Authenticator, Decision, Principal};
 
-/// The usage domain whose stores [`BillingBackend`] names, for assemblies
-/// that do not depend on it directly.
-pub use gitvault_billing_usage;
 
 /// The abilities the billing endpoints check (`control_access` names).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

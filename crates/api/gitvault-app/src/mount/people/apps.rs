@@ -34,9 +34,9 @@ use gitvault_api::repos::ReposConfig;
 use gitvault_api::ApiConfig;
 use gitvault_api::app::RepoAbilities;
 use gitvault_api_accounts::{simple_user, user_hash, AccountDetails, UserOpts, UserView};
-use gitvault_api_apps::gitvault_apps::memory::{MemAppStore, MemTokenStore as MemInstallationTokens};
-use gitvault_api_apps::gitvault_apps::ports::{AppStore, RepoInfo, RepositoryDirectory};
-use gitvault_api_apps::gitvault_apps::{
+use gitvault_apps::memory::{MemAppStore, MemTokenStore as MemInstallationTokens};
+use gitvault_apps::ports::{AppStore, RepoInfo, RepositoryDirectory};
+use gitvault_apps::{
     AccessGrant, Account, AccountKind, AppService, Installation, InstallationId, Integration, IntegrationId,
     IntegrationVersion, RepositorySelection,
 };

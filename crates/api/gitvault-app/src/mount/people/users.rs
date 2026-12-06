@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::future::{ready, Future};
 use std::sync::{Arc, Mutex};
 
-use gitvault_api_accounts::gitvault_users::{
+use gitvault_users::{
     AccountType, EmailId, MemUserStore, NewUser, ReservedLogin, User, UserEmail, UserId, UserStore,
 };
 use gitvault_core::StorageError;

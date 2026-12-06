@@ -12,9 +12,9 @@ use std::sync::{Arc, Mutex};
 
 use axum::Router;
 
-use gitvault_api_audit::gitvault_audit::search::Target;
-use gitvault_api_audit::gitvault_audit::time::Millis;
-use gitvault_api_audit::gitvault_audit::MemAuditLog;
+use gitvault_audit::search::Target;
+use gitvault_audit::time::Millis;
+use gitvault_audit::MemAuditLog;
 use gitvault_api_audit::{AuditBackend, AuditSettings};
 use gitvault_orgs::{BusinessId, MemOrgStore, Organization};
 

@@ -20,8 +20,8 @@ use std::sync::Arc;
 use axum::Router;
 
 use gitvault_api::ApiConfig;
-use gitvault_api_billing::gitvault_billing_usage::budget::RepoRef;
-use gitvault_api_billing::gitvault_billing_usage::{MemBudgets, MemUsage};
+use gitvault_billing_usage::budget::RepoRef;
+use gitvault_billing_usage::{MemBudgets, MemUsage};
 use gitvault_api_billing::{
     BillingAccounts, BillingAction, BillingAuthorizer, BillingBackend, BillingResource, EnterpriseAccount, OrgAccount,
     UserAccount,

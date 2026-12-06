@@ -42,9 +42,6 @@ use gitvault_auth::{Clock, TokenStore};
 use gitvault_oauth::ports::{OAuthStore, RateLimits, Users};
 use gitvault_oauth::{OAuthClient, OAuthService};
 
-/// The OAuth domain whose ports [`OAuthBackend`] names, for assemblies that
-/// do not depend on it directly.
-pub use gitvault_oauth;
 
 /// A scoped installation created for `POST /applications/{client_id}/token/scoped`.
 #[derive(Clone, Debug, PartialEq)]

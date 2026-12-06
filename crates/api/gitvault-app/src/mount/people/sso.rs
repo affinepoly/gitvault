@@ -17,14 +17,14 @@ use std::sync::Arc;
 
 use axum::Router;
 
-use gitvault_api_sso::gitvault_sso::access::MemAccountGrants;
-use gitvault_api_sso::gitvault_sso::credential::{CredentialFacts, CredentialRef};
-use gitvault_api_sso::gitvault_sso::memory::{MemFacts, MemSso};
-use gitvault_api_sso::gitvault_sso::store::{CredentialDirectory, Directory};
+use gitvault_sso::access::MemAccountGrants;
+use gitvault_sso::credential::{CredentialFacts, CredentialRef};
+use gitvault_sso::memory::{MemFacts, MemSso};
+use gitvault_sso::store::{CredentialDirectory, Directory};
 use gitvault_api_sso::memory::MemEnterpriseMembers;
 use gitvault_api_sso::{SsoBackend, SsoSettings};
 use gitvault_api_accounts::AccountDetails;
-use gitvault_api_audit::gitvault_audit::MemAuditLog;
+use gitvault_audit::MemAuditLog;
 use gitvault_auth::format::TokenKind;
 use gitvault_auth::token::TokenAccess;
 use gitvault_core::StorageError;

@@ -16,15 +16,15 @@ use std::sync::Arc;
 
 use axum::Router;
 
-use gitvault_api_accounts::gitvault_users::EmailState;
-use gitvault_api_gists::gitvault_gists::memory::{mem_refs, MemGistGit, MemGistRefs, MemGistStore};
-use gitvault_api_gists::gitvault_gists::model::GistUser;
-use gitvault_api_gists::gitvault_gists::ports::{GistCredentials, GistUsers, SystemClock};
-use gitvault_api_gists::gitvault_gists::GistService;
+use gitvault_users::EmailState;
+use gitvault_gists::memory::{mem_refs, MemGistGit, MemGistRefs, MemGistStore};
+use gitvault_gists::model::GistUser;
+use gitvault_gists::ports::{GistCredentials, GistUsers, SystemClock};
+use gitvault_gists::GistService;
 use gitvault_api_gists::{GistsBackend, GistsConfig, Service};
-use gitvault_api_moderation::gitvault_moderation::memory::MemBlocks;
-use gitvault_api_moderation::gitvault_moderation::ports::BlockStore;
-use gitvault_api_moderation::gitvault_moderation::{AccountId, Timestamp};
+use gitvault_moderation::memory::MemBlocks;
+use gitvault_moderation::ports::BlockStore;
+use gitvault_moderation::{AccountId, Timestamp};
 use gitvault_auth::{MemTokenStore, TokenAuthenticator};
 use gitvault_core::auth::{Credential, Principal};
 use gitvault_repos::store::AccountLookup;

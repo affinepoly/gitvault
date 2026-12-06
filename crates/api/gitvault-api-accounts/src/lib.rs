@@ -46,9 +46,6 @@ use gitvault_orgs::OrgStore;
 use gitvault_users::{UserStore, UsersService};
 
 pub use body::{simple_user, team_node_id, user_hash, UserOpts, UserView};
-/// The users domain [`AccountsBackend::Users`] stores implement, for
-/// assemblies that do not depend on it directly.
-pub use gitvault_users;
 pub use details::{AccountDetails, MemDetails, Plan, Profile, TeamDetails};
 
 /// Deployment settings.

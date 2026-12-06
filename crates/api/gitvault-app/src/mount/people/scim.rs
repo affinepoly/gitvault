@@ -11,10 +11,10 @@ use std::sync::Arc;
 
 use axum::Router;
 
-use gitvault_api_audit::gitvault_audit::MemAuditLog;
+use gitvault_audit::MemAuditLog;
 use gitvault_api_scim::ScimBackend;
-use gitvault_api_sso::gitvault_sso::access::MemAccountGrants;
-use gitvault_api_sso::gitvault_sso::memory::{MemFacts, MemInvitations, MemSso};
+use gitvault_sso::access::MemAccountGrants;
+use gitvault_sso::memory::{MemFacts, MemInvitations, MemSso};
 use gitvault_orgs::MemOrgStore;
 
 use super::sso::UserNames;

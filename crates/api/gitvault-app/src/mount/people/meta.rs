@@ -4,11 +4,13 @@
 //! The platform state (rate-limit counters, versions) is the core
 //! platform, so `/rate_limit` reports what the platform layer charges.
 //!
-//! Held back: `POST /markdown` and `POST /markdown/raw`. The renderer's
-//! sanitizer has no nesting-depth limit (a deeply nested body can overflow
-//! the stack) and keeps user `id` / `name` attributes unprefixed (DOM
-//! clobbering; legacy prefixes `user-content-`,
-//! `lib/github/goomba.rb:233-235`).
+//! `POST /markdown` and `POST /markdown/raw` render without a repository
+//! context and without user or issue lookups: `@mentions` and `#123`
+//! stay text, so a render reveals nothing about repositories or users the
+//! caller may not see. The renderer caps nesting depth and the sanitizer
+//! prefixes user `id` / `name` attributes with `user-content-`
+//! (`lib/github/goomba.rb:233-235`); gitvault-api-meta tests both, and its
+//! allow-list against legacy goomba's.
 
 use std::hash::{BuildHasher, RandomState};
 use std::sync::Arc;
@@ -52,16 +54,16 @@ impl MetaBackend for Full {
     fn random_index(&self, n: usize) -> usize {
         (RandomState::new().hash_one(self.now()) as usize) % n.max(1)
     }
-    /// Only the markdown endpoints ask, and they are not mounted.
+    /// No repository context (see the module docs).
     fn markdown_repository(&self, _authed: &Authed, _nwo: &str) -> Option<String> {
         None
     }
-    /// Only the markdown endpoints ask, and they are not mounted.
+    /// No lookups (see the module docs).
     fn markdown_lookups(&self, _authed: &Authed) -> Box<dyn MarkdownLookups + '_> {
         Box::new(NoLookups)
     }
 }
 
 pub fn routes() -> Router<Arc<Full>> {
-    gitvault_api_meta::routes_without_markdown::<Full>()
+    gitvault_api_meta::routes::<Full>()
 }

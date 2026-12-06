@@ -29,6 +29,15 @@ gitvault-pulls = { path = "../../domain/gitvault-pulls" }
 gitvault-review-comments = { path = "../../domain/gitvault-review-comments" }
 gitvault-search = { path = "../../domain/gitvault-search" }
 gitvault-timeline = { path = "../../domain/gitvault-timeline" }
+gitvault-users = { path = "../../domain/gitvault-users" }
+gitvault-apps = { path = "../../domain/gitvault-apps" }
+gitvault-audit = { path = "../../domain/gitvault-audit" }
+gitvault-billing-usage = { path = "../../domain/gitvault-billing-usage" }
+gitvault-gists = { path = "../../domain/gitvault-gists" }
+gitvault-keys = { path = "../../domain/gitvault-keys" }
+gitvault-moderation = { path = "../../domain/gitvault-moderation" }
+gitvault-oauth = { path = "../../domain/gitvault-oauth" }
+gitvault-sso = { path = "../../domain/gitvault-sso" }
 gitvault-checks = { path = "../../domain/gitvault-checks" }
 gitvault-migrations = { path = "../../domain/gitvault-migrations" }
 gitvault-repo-admin = { path = "../../domain/gitvault-repo-admin" }

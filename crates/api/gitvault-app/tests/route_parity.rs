@@ -85,6 +85,31 @@ const EXTRAS: &[(&str, &str, &str)] = &[
         "/repositories/{id}/releases/{release_id}/assets",
         "repos/upload-release-asset, served by legacy's uploads host after the policy checks (policies.rb:34)",
     ),
+    (
+        "GET",
+        "/login/oauth/authorize",
+        "oauth#request_access on the web host (routes.rb:2452); no browser session here, so it never grants",
+    ),
+    (
+        "POST",
+        "/login/oauth/authorize",
+        "oauth#authorize on the web host (routes.rb:2453); no browser session here, so it never grants",
+    ),
+    (
+        "GET",
+        "/login/oauth/access_token",
+        "oauth/access_tokens#create on the web host (routes.rb:2454)",
+    ),
+    (
+        "POST",
+        "/login/oauth/access_token",
+        "oauth/access_tokens#create on the web host (routes.rb:2454)",
+    ),
+    (
+        "POST",
+        "/login/device/code",
+        "oauth#request_device_authorization on the web host (routes.rb:2456)",
+    ),
 ];
 
 /// Legacy routes that a dispatcher receives but answers 404 for (not
@@ -505,7 +530,9 @@ async fn routes_match_legacy_in_both_directions() {
             served.push(r);
         }
     }
-    assert!(served.len() > 50, "only {} served routes found", served.len());
+    // Floor: the full assembly serves 472 (Rust ⊆ legacy); a drop means
+    // the probe or a mount broke.
+    assert!(served.len() >= 450, "only {} served routes found", served.len());
 
     // 1. Rust ⊆ legacy.
     let mut missing = Vec::new();

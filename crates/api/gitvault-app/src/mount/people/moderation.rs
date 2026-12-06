@@ -23,12 +23,12 @@ use std::sync::Arc;
 use axum::Router;
 
 use gitvault_api::repos::ReposConfig;
-use gitvault_api_accounts::gitvault_users::User;
+use gitvault_users::User;
 use gitvault_api_accounts::{user_hash, AccountDetails, UserOpts, UserView};
-use gitvault_api_moderation::gitvault_moderation::interaction::RepoRef;
-use gitvault_api_moderation::gitvault_moderation::memory::{MemBlocks, MemLimits};
-use gitvault_api_moderation::gitvault_moderation::ports::{Directory, OrgRelation};
-use gitvault_api_moderation::gitvault_moderation::{
+use gitvault_moderation::interaction::RepoRef;
+use gitvault_moderation::memory::{MemBlocks, MemLimits};
+use gitvault_moderation::ports::{Directory, OrgRelation};
+use gitvault_moderation::{
     Account, AccountId, AccountKind, RepoId, Settings, Timestamp,
 };
 use gitvault_api_moderation::{Ability, ModerationBackend, ModerationLookups};

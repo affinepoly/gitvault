@@ -147,7 +147,7 @@ async fn accounts_orgs_and_collaborators() {
 }
 
 #[tokio::test]
-async fn meta_is_mounted_without_markdown() {
+async fn meta_is_mounted() {
     let w = world();
     let r = w.send_as("GET", "/zen", None, None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
@@ -163,11 +163,26 @@ async fn meta_is_mounted_without_markdown() {
     assert_eq!(r.body["spdx_id"], "MIT");
     let r = w.send_as("GET", "/", None, None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
-    // Held back: the renderer is not served.
-    for path in ["/markdown", "/markdown/raw"] {
-        let r = w.send("POST", path, Some(json!({"text": "# hi"}))).await;
-        assert_eq!(r.status, StatusCode::NOT_FOUND, "{path}: {}", r.raw);
-    }
+    // The renderer: user ids are prefixed, scripts dropped, and mentions
+    // and issue references stay text (no lookups).
+    let text = "# hi\n\n<a name=\"x\" id=\"y\">a</a><script>alert(1)</script> @octo #1";
+    let r = w.send("POST", "/markdown", Some(json!({"text": text, "mode": "gfm", "context": "octo/hello"}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(
+        r.raw,
+        "<h1>hi</h1>\n<p><a name=\"user-content-x\" id=\"user-content-y\">a</a>&lt;script&gt;alert(1)&lt;/script&gt; @octo #1</p>",
+    );
+    let req = axum::http::Request::builder()
+        .method("POST")
+        .uri("/markdown/raw")
+        .header("x-client-ip", "10.0.0.1")
+        .header("content-type", "text/plain")
+        .body(axum::body::Body::from("**b**"))
+        .unwrap();
+    let res = tower::ServiceExt::oneshot(w.app.clone(), req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let bytes = http_body_util::BodyExt::collect(res.into_body()).await.unwrap().to_bytes();
+    assert!(String::from_utf8_lossy(&bytes).contains("<strong>b</strong>"));
 }
 
 #[tokio::test]
@@ -204,9 +219,9 @@ async fn sso_and_scim_are_mounted() {
 
     // With SAML on acme (sso's stores), scim reaches the access decision:
     // the token cannot carry organization SCIM permissions.
-    use gitvault_api_sso::gitvault_sso::provider::SamlProvider;
-    use gitvault_api_sso::gitvault_sso::store::{OrgFacts, SsoStore};
-    use gitvault_api_sso::gitvault_sso::{OrgId, ProviderId, ProviderTarget};
+    use gitvault_sso::provider::SamlProvider;
+    use gitvault_sso::store::{OrgFacts, SsoStore};
+    use gitvault_sso::{OrgId, ProviderId, ProviderTarget};
     let sso = &w.full.people.sso;
     sso.facts.set_org(OrgId(2), OrgFacts { business_plus: true, soft_deleted: false });
     let provider = SamlProvider::new(ProviderId(1), ProviderTarget::Org(OrgId(2)), "https://idp.test/sso", "cert", 0);
@@ -274,7 +289,7 @@ async fn keys_are_mounted() {
     // CoreUsers.
     let r = w.send("POST", "/user/keys", Some(json!({"title": "laptop", "key": ED25519}))).await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.raw);
-    use gitvault_api_accounts::gitvault_users::UserId;
+    use gitvault_users::UserId;
     w.full.people.accounts.users.add_email(UserId(OCTO), "octo@example.com").await.unwrap();
     let r = w.send("POST", "/user/keys", Some(json!({"title": "laptop", "key": ED25519}))).await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
@@ -340,12 +355,15 @@ fn skip_auth_and_write_exempt() {
     assert!(write_exempt(&Method::POST, "/applications/abc/token"));
     assert!(!write_exempt(&Method::PATCH, "/applications/abc/token"));
     assert!(!write_exempt(&Method::POST, "/applications/abc/token/scoped"));
-    assert!(!write_exempt(&Method::POST, "/markdown"));
+    assert!(write_exempt(&Method::POST, "/markdown"));
+    assert!(write_exempt(&Method::POST, "/markdown/raw"));
+    assert!(!write_exempt(&Method::GET, "/markdown"));
+    assert!(!write_exempt(&Method::POST, "/markdown/x"));
 }
 
 /// A public app (id 7, `my-app`) owned by acme, in the apps registry.
 fn seed_app(full: &gitvault_app::Full) {
-    use gitvault_api_apps::gitvault_apps::{Account as AppAccount, AppState, Integration, IntegrationId, IntegrationVersion, Visibility};
+    use gitvault_apps::{Account as AppAccount, AppState, Integration, IntegrationId, IntegrationVersion, Visibility};
     use gitvault_api_apps::AppDetails;
     let app = Integration {
         id: IntegrationId(7),

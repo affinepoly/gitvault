@@ -36,9 +36,6 @@ use gitvault_core::{RepoId, StorageError};
 
 pub use caller::{Caller, UserAuth};
 pub use jwt_auth::AppJwt;
-/// The apps domain whose ports [`AppsBackend`] names, for assemblies that
-/// do not depend on it directly.
-pub use gitvault_apps;
 
 /// Deployment settings for app bodies.
 #[derive(Clone, Debug)]
