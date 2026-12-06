@@ -24,6 +24,7 @@ async function start() {
   if (mockEnabled()) {
     await import('./mock/accounts');
     (await import('./api/mocks/settings')).registerSettingsMocks();
+    (await import('./api/mocks/reviews')).registerReviewMocks();
     (await import('./api/mocks')).registerIssueAndPullMocks();
     (await import('./api/mocks/repo-tabs')).registerRepoTabMocks();
     installMockFetch();
