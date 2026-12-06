@@ -1468,6 +1468,7 @@ dependencies = [
  "gitvault-core",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

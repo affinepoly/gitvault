@@ -10,6 +10,7 @@
 //! it and shapes a [`SearchResponse`].
 
 pub mod backend;
+pub mod consumer;
 pub mod documents;
 pub mod error;
 pub mod fields;
@@ -22,6 +23,7 @@ pub mod range;
 pub mod response;
 pub mod visibility;
 
+pub use consumer::{IssueDocuments, IssueIndexWriter, IssueIndexer};
 pub use backend::{search, SearchBackend, SearchHits, SearchRequest, SortKey, SortOrder};
 pub use documents::{Document, Index};
 pub use error::SearchError;

@@ -33,6 +33,22 @@ impl MemorySearchBackend {
         self.docs.write().expect("lock").retain(|d| !(d.index == index && d.id == id));
     }
 
+    /// Removes every document of `index` that `stale` matches and adds
+    /// `doc`, in one step (searches never see neither or both).
+    pub fn replace_where(&self, index: Index, stale: impl Fn(&Document) -> bool, doc: Option<Document>) {
+        let mut docs = self.docs.write().expect("lock");
+        docs.retain(|d| !(d.index == index && stale(d)));
+        if let Some(doc) = doc {
+            docs.retain(|d| !(d.index == doc.index && d.id == doc.id && d.doc_type == doc.doc_type));
+            docs.push(doc);
+        }
+    }
+
+    /// A copy of every document of `index`.
+    pub fn documents(&self, index: Index) -> Vec<Document> {
+        self.docs.read().expect("lock").iter().filter(|d| d.index == index).cloned().collect()
+    }
+
     pub fn len(&self) -> usize {
         self.docs.read().expect("lock").len()
     }
