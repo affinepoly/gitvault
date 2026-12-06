@@ -1229,6 +1229,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-fuzz"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64",
+ "flate2",
+ "gitvault-api",
+ "gitvault-api-meta",
+ "gitvault-app",
+ "gitvault-auth",
+ "gitvault-blobs",
+ "gitvault-core",
+ "gitvault-git",
+ "gitvault-git-http",
+ "gitvault-git-transport",
+ "gitvault-keys",
+ "gitvault-lfs",
+ "gitvault-migrations",
+ "gitvault-oauth",
+ "gitvault-repo-admin",
+ "gitvault-repos",
+ "http-body-util",
+ "ring",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
+ "url",
+]
+
+[[package]]
 name = "gitvault-gists"
 version = "0.1.0"
 dependencies = [

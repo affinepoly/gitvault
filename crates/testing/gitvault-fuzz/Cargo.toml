@@ -1,0 +1,38 @@
+[package]
+name = "gitvault-fuzz"
+description = "Dev-only fuzz and property harnesses for the parsers of untrusted input, driven by a seeded generator from `cargo test` (see docs/testing/fuzzing.md)."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Targets.
+gitvault-api-meta = { path = "../../api/gitvault-api-meta" }
+gitvault-migrations = { path = "../../domain/gitvault-migrations" }
+gitvault-keys = { path = "../../domain/gitvault-keys" }
+gitvault-repo-admin = { path = "../../domain/gitvault-repo-admin" }
+gitvault-oauth = { path = "../../domain/gitvault-oauth" }
+gitvault-git-transport = { path = "../../adapters/gitvault-git-transport" }
+gitvault-git-http = { path = "../../api/gitvault-git-http" }
+gitvault-lfs = { path = "../../api/gitvault-lfs" }
+gitvault-app = { path = "../../api/gitvault-app" }
+
+# In-process worlds for the HTTP targets.
+gitvault-api = { path = "../../api/gitvault-api" }
+gitvault-auth = { path = "../../domain/gitvault-auth" }
+gitvault-blobs = { path = "../../domain/gitvault-blobs" }
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-git = { path = "../../adapters/gitvault-git" }
+gitvault-repos = { path = "../../domain/gitvault-repos" }
+
+axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio"] }
+base64 = "0.22"
+flate2 = "1"
+http-body-util = "0.1"
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt"] }
+tower = { version = "0.5", features = ["util"] }
+url = "2"
+ring = "0.17"
