@@ -1,0 +1,22 @@
+[package]
+name = "gitvault-api-sso"
+description = "Organization credential authorization endpoints, enterprise self-removal, and the SAML SSO enforcement response helpers, ported from app/api/organizations_credential_authorizations.rb, enterprise_self_removal.rb and app/platform/authorization.rb."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-api = { path = "../gitvault-api" }
+gitvault-audit = { path = "../../domain/gitvault-audit" }
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-orgs = { path = "../../domain/gitvault-orgs" }
+gitvault-sso = { path = "../../domain/gitvault-sso" }
+axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio"] }
+serde_json = "1"
+url = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
