@@ -2,7 +2,9 @@
 //! crate) over HTTP.
 //!
 //! Repositories are read and written through the git CLI under
-//! `GITVAULT_GIT_ROOT` (`<root>/<repo_id>.git`). Every other store is the
+//! `GITVAULT_GIT_ROOT` (`<root>/<repo_id>.git`), and served to git clients
+//! over smart HTTP on the same listener (`/{owner}/{repo}.git/...`) and,
+//! with `GITVAULT_SSH_BIND`, over SSH. Every other store is the
 //! in-memory adapter, so accounts, repository rows, tokens, grants,
 //! protections and releases start empty and are lost on exit. See
 //! `config.rs` for the settings.
@@ -13,7 +15,11 @@ mod dev_seed;
 use std::sync::Arc;
 
 use gitvault_api::app::{AppConfig, AppState};
+use gitvault_app::mount::git::GitConfig;
 use gitvault_app::{AnyHooks, Full};
+use gitvault_git_http::GitHttpSettings;
+use gitvault_git_ssh::host_key::HostKey;
+use gitvault_git_ssh::{SshServer, SshSettings};
 use gitvault_git::hooks::ScriptHooks;
 use gitvault_git::{FlatLocator, GitCli};
 
@@ -35,13 +41,115 @@ async fn main() {
         Some(dir) => AnyHooks::Scripts(ScriptHooks::new(dir, locator.clone(), cfg.hook_timeout)),
         None => AnyHooks::default(),
     };
-    let core = AppState::new(git, hooks, app_cfg).with_ephemeral_writes(cfg.allow_ephemeral_writes);
-    let full = Arc::new(Full::new(core));
+    let core = AppState::new(git, hooks, app_cfg)
+        .with_ephemeral_writes(cfg.allow_ephemeral_writes)
+        .with_ssh_base(cfg.git.ssh.as_ref().map(|s| s.url_base.clone()));
+    let git_config = match GitHost::config(&cfg) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("gitvault-server: invalid configuration: {e}");
+            std::process::exit(2);
+        }
+    };
+    let full = Arc::new(Full::new(core).with_git(git_config));
     seed_if_configured(&cfg, &full, &locator).await;
+    let ssh = match GitHost::start_ssh(&cfg, full.clone()).await {
+        Ok(task) => task,
+        Err(e) => {
+            eprintln!("gitvault-server: SSH: {e}");
+            std::process::exit(2);
+        }
+    };
     let result = serve(&cfg, full).await;
+    if let Some(task) = ssh {
+        task.abort();
+    }
     if let Err(e) = result {
         eprintln!("gitvault-server: {e}");
         std::process::exit(1);
+    }
+}
+
+/// The git transports' settings and the SSH listener.
+struct GitHost;
+
+impl GitHost {
+    /// `mount::git` settings from the configuration.
+    ///
+    /// # Parameters:
+    /// - `cfg`: the server configuration.
+    ///
+    /// # Errors
+    /// When the LFS token secret file cannot be read or is unsafe.
+    fn config(cfg: &Config) -> Result<GitConfig, String> {
+        let g = &cfg.git;
+        let http = GitHttpSettings {
+            max_pack_bytes: g.max_pack_bytes,
+            timeout: g.timeout,
+            max_concurrent: g.max_concurrent,
+            ..GitHttpSettings::default()
+        };
+        let lfs_token_secret = match &g.lfs_token_secret_file {
+            Some(path) => Self::read_secret(path)?,
+            None => Self::random_secret()?,
+        };
+        Ok(GitConfig {
+            http,
+            lfs_root: g.lfs_root.clone(),
+            lfs_token_secret,
+            lfs_max_object_bytes: g.lfs_max_object_bytes,
+        })
+    }
+
+    fn read_secret(path: &std::path::Path) -> Result<Vec<u8>, String> {
+        use std::os::unix::fs::PermissionsExt;
+        let name = "GITVAULT_LFS_TOKEN_SECRET_FILE";
+        let meta = std::fs::metadata(path).map_err(|e| format!("{name}: {e}"))?;
+        if meta.permissions().mode() & 0o077 != 0 {
+            return Err(format!("{name}: must not be readable by group or others (chmod 600)"));
+        }
+        let bytes = std::fs::read(path).map_err(|e| format!("{name}: {e}"))?;
+        let trimmed = bytes.trim_ascii().to_vec();
+        if trimmed.len() < 32 {
+            return Err(format!("{name}: must hold at least 32 bytes"));
+        }
+        Ok(trimmed)
+    }
+
+    fn random_secret() -> Result<Vec<u8>, String> {
+        let mut key = vec![0u8; 32];
+        ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut key)
+            .map_err(|_| "no system randomness for the LFS token key".to_owned())?;
+        Ok(key)
+    }
+
+    /// Binds and runs the SSH server when `GITVAULT_SSH_BIND` is set.
+    ///
+    /// # Parameters:
+    /// - `cfg`: the server configuration.
+    /// - `full`: the application state.
+    ///
+    /// # Returns
+    /// The server task, or `None` without SSH.
+    ///
+    /// # Errors
+    /// When the host key cannot be loaded or the address cannot be bound.
+    async fn start_ssh(cfg: &Config, full: Arc<Full>) -> Result<Option<tokio::task::JoinHandle<()>>, String> {
+        let Some(ssh) = &cfg.git.ssh else { return Ok(None) };
+        let key = HostKey::load(&ssh.host_key, ssh.generate_host_key)?;
+        let listener = tokio::net::TcpListener::bind(ssh.bind).await.map_err(|e| format!("{}: {e}", ssh.bind))?;
+        eprintln!(
+            "gitvault-server: SSH on {} (host key {}, clone URLs {}owner/name.git)",
+            listener.local_addr().map_err(|e| e.to_string())?,
+            ssh.host_key.display(),
+            ssh.url_base
+        );
+        let server = SshServer::new(full, SshSettings::new(key));
+        Ok(Some(tokio::spawn(async move {
+            if let Err(e) = server.run(listener).await {
+                eprintln!("gitvault-server: SSH server stopped: {e}");
+            }
+        })))
     }
 }
 

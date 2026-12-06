@@ -14,8 +14,19 @@
 //! | `GITVAULT_HOOK_TIMEOUT_SECS` | no | `30` |
 //! | `GITVAULT_ALLOW_EPHEMERAL_WRITES` | no | `false`: every mutating request (anything but GET, HEAD and OPTIONS) is refused with 503, because every store but git is in memory and would lose the write on restart. `true` (or `1`) accepts them; for development only. A repository created through the API gets its bare git directory under `GITVAULT_GIT_ROOT`. |
 //! | `GITVAULT_DEV_SEED_TOKEN_FILE` | no | none: no development seed. When set, a development user, a sample repository (with issues, a label, a comment, a second branch, an open pull request and a release) and an organization with a team are created (see `dev_seed.rs`), and a new random token is written to this path (which must not exist yet). Development only. |
+//! | `GITVAULT_GIT_MAX_PACK_BYTES` | no | `2147483648` (2 GiB): the largest pack a push may send (HTTP and SSH) |
+//! | `GITVAULT_GIT_TIMEOUT_SECS` | no | `600`: the longest a fetch or push may take |
+//! | `GITVAULT_GIT_MAX_CONCURRENT` | no | `32`: fetches and pushes served at once (HTTP and SSH); more are refused (HTTP 503) instead of queued |
+//! | `GITVAULT_SSH_BIND` | no | none: no SSH server. An address such as `0.0.0.0:2222` serves git over SSH (`git-upload-pack`, `git-receive-pack`, `git-lfs-authenticate`) for registered keys |
+//! | `GITVAULT_SSH_HOST_KEY` | with `GITVAULT_SSH_BIND` | the server's host key: an unencrypted OpenSSH private key file, mode 0600 |
+//! | `GITVAULT_SSH_GENERATE_HOST_KEY` | no | `false`. `true` creates an Ed25519 host key at `GITVAULT_SSH_HOST_KEY` when the file does not exist. Development only: clients pin host keys, so production keys are provisioned |
+//! | `GITVAULT_SSH_PUBLIC_HOST` | no | the web base's host with the `GITVAULT_SSH_BIND` port: the `host[:port]` rendered in `ssh_url` (`git@host:owner/name.git` on port 22, `ssh://git@host:port/owner/name.git` otherwise) |
+//! | `GITVAULT_LFS_ROOT` | no | none: Git LFS answers that it is disabled. An existing directory where LFS objects are stored |
+//! | `GITVAULT_LFS_TOKEN_SECRET_FILE` | no | a random key per process (LFS links and SSH LFS grants then stop working on restart and do not work across replicas). A file of at least 32 bytes, mode 0600, read at startup; its content is never printed |
+//! | `GITVAULT_LFS_MAX_OBJECT_BYTES` | no | `5368709120` (5 GiB): the largest LFS object accepted |
 //!
-//! No setting here is a secret. `GITVAULT_MYSQL_URL` would hold one (a
+//! No setting here is a secret (`GITVAULT_LFS_TOKEN_SECRET_FILE` names a
+//! file that holds one). `GITVAULT_MYSQL_URL` would hold one (a
 //! password in the URL); MySQL is not wired into the server yet, so the
 //! variable is refused, and its value is never echoed.
 
@@ -37,6 +48,30 @@ pub struct Config {
     pub dev_seed_token_file: Option<PathBuf>,
     /// `GITVAULT_ALLOW_EPHEMERAL_WRITES`.
     pub allow_ephemeral_writes: bool,
+    /// The git transports and LFS.
+    pub git: GitHostConfig,
+}
+
+/// Settings of git over HTTP and SSH, and of LFS.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GitHostConfig {
+    pub max_pack_bytes: u64,
+    pub timeout: Duration,
+    pub max_concurrent: usize,
+    pub ssh: Option<SshConfig>,
+    pub lfs_root: Option<PathBuf>,
+    pub lfs_token_secret_file: Option<PathBuf>,
+    pub lfs_max_object_bytes: u64,
+}
+
+/// The SSH listener.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SshConfig {
+    pub bind: SocketAddr,
+    pub host_key: PathBuf,
+    pub generate_host_key: bool,
+    /// What `ssh_url` starts with: `git@host:` or `ssh://git@host:port/`.
+    pub url_base: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -164,6 +199,7 @@ impl Config {
             Some("true" | "1") => true,
             Some(_) => return Err(err("GITVAULT_ALLOW_EPHEMERAL_WRITES", "must be true, false, 1 or 0")),
         };
+        let git = GitHostConfig::from_lookup(&get, &web_base)?;
         Ok(Self {
             bind,
             api_base,
@@ -175,9 +211,121 @@ impl Config {
             hook_timeout,
             dev_seed_token_file,
             allow_ephemeral_writes,
+            git,
         })
     }
 }
+
+impl GitHostConfig {
+    /// A positive number, or the default when unset.
+    fn positive(get: &impl Fn(&str) -> Option<String>, variable: &'static str, default: u64) -> Result<u64, ConfigError> {
+        match get(variable) {
+            None => Ok(default),
+            Some(v) => match v.parse::<u64>() {
+                Ok(n) if n > 0 => Ok(n),
+                _ => Err(err(variable, "must be a positive integer")),
+            },
+        }
+    }
+
+    fn flag(get: &impl Fn(&str) -> Option<String>, variable: &'static str) -> Result<bool, ConfigError> {
+        match get(variable).as_deref() {
+            None | Some("false" | "0") => Ok(false),
+            Some("true" | "1") => Ok(true),
+            Some(_) => Err(err(variable, "must be true, false, 1 or 0")),
+        }
+    }
+
+    /// Reads the git and LFS settings.
+    ///
+    /// # Parameters:
+    /// - `get`: the lookup, empty values already removed.
+    /// - `web_base`: the web base, whose host `ssh_url` uses by default.
+    ///
+    /// # Errors
+    /// The first invalid setting.
+    fn from_lookup(get: &impl Fn(&str) -> Option<String>, web_base: &str) -> Result<Self, ConfigError> {
+        let max_pack_bytes = Self::positive(get, "GITVAULT_GIT_MAX_PACK_BYTES", 2 << 30)?;
+        let timeout = Duration::from_secs(Self::positive(get, "GITVAULT_GIT_TIMEOUT_SECS", 600)?);
+        let max_concurrent = Self::positive(get, "GITVAULT_GIT_MAX_CONCURRENT", 32)? as usize;
+        let ssh = match get("GITVAULT_SSH_BIND") {
+            None => None,
+            Some(v) => {
+                let bind: SocketAddr =
+                    v.parse().map_err(|_| err("GITVAULT_SSH_BIND", "must be an address such as 0.0.0.0:2222"))?;
+                let host_key = PathBuf::from(
+                    get("GITVAULT_SSH_HOST_KEY").ok_or_else(|| err("GITVAULT_SSH_HOST_KEY", "is required with GITVAULT_SSH_BIND"))?,
+                );
+                let generate_host_key = Self::flag(get, "GITVAULT_SSH_GENERATE_HOST_KEY")?;
+                if !generate_host_key && !host_key.is_file() {
+                    return Err(err("GITVAULT_SSH_HOST_KEY", "does not exist (set GITVAULT_SSH_GENERATE_HOST_KEY=true in development)"));
+                }
+                let public = match get("GITVAULT_SSH_PUBLIC_HOST") {
+                    Some(h) if SshConfig::valid_host(&h) => h,
+                    Some(_) => return Err(err("GITVAULT_SSH_PUBLIC_HOST", "must be host or host:port")),
+                    None => format!("{}:{}", SshConfig::web_host(web_base), bind.port()),
+                };
+                Some(SshConfig { bind, host_key, generate_host_key, url_base: SshConfig::url_base(&public) })
+            }
+        };
+        let lfs_root = get("GITVAULT_LFS_ROOT").map(PathBuf::from);
+        if lfs_root.as_ref().is_some_and(|d| !d.is_dir()) {
+            return Err(err("GITVAULT_LFS_ROOT", "is not a directory"));
+        }
+        let lfs_token_secret_file = get("GITVAULT_LFS_TOKEN_SECRET_FILE").map(PathBuf::from);
+        if lfs_token_secret_file.as_ref().is_some_and(|f| !f.is_file()) {
+            return Err(err("GITVAULT_LFS_TOKEN_SECRET_FILE", "is not a file"));
+        }
+        let lfs_max_object_bytes = Self::positive(get, "GITVAULT_LFS_MAX_OBJECT_BYTES", 5 << 30)?;
+        Ok(Self { max_pack_bytes, timeout, max_concurrent, ssh, lfs_root, lfs_token_secret_file, lfs_max_object_bytes })
+    }
+}
+
+impl SshConfig {
+    /// The host of `web_base`, without its port.
+    fn web_host(web_base: &str) -> &str {
+        let authority = web_base.split("://").nth(1).unwrap_or(web_base).split('/').next().unwrap_or("");
+        match authority.strip_prefix('[') {
+            Some(rest) => rest.split_once(']').map_or(authority, |(ip, _)| &authority[..ip.len() + 2]),
+            None => authority.split(':').next().unwrap_or(authority),
+        }
+    }
+
+    /// Splits `host[:port]` (IPv6 hosts in brackets).
+    fn split(public: &str) -> Option<(&str, Option<&str>)> {
+        match public.strip_prefix('[') {
+            Some(rest) => {
+                let (ip, tail) = rest.split_once(']')?;
+                let port = match tail {
+                    "" => None,
+                    t => Some(t.strip_prefix(':')?),
+                };
+                Some((&public[..ip.len() + 2], port))
+            }
+            None => Some(match public.split_once(':') {
+                Some((h, p)) => (h, Some(p)),
+                None => (public, None),
+            }),
+        }
+    }
+
+    /// `host` or `host:port`: a DNS name, IPv4 or bracketed IPv6 address.
+    fn valid_host(public: &str) -> bool {
+        let Some((host, port)) = Self::split(public) else { return false };
+        let host_ok = !host.is_empty() && host.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':' | b'[' | b']'));
+        host_ok && port.is_none_or(|p| (1..=5).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))
+    }
+
+    /// The `ssh_url` prefix for `host[:port]`: scp form on port 22 (or
+    /// without a port), the `ssh://` form otherwise.
+    fn url_base(public: &str) -> String {
+        match Self::split(public) {
+            Some((host, None | Some("22"))) => format!("git@{host}:"),
+            _ => format!("ssh://git@{public}/"),
+        }
+    }
+}
+
 
 #[cfg(test)]
 mod tests {
@@ -242,6 +390,50 @@ mod tests {
         let e = load(&[("GITVAULT_API_BASE", "https://x.test"), ("GITVAULT_GIT_ROOT", "/definitely/not/here")])
             .unwrap_err();
         assert_eq!(e.variable, "GITVAULT_GIT_ROOT");
+    }
+
+    #[test]
+    fn git_host_settings() {
+        let root = tmp();
+        let base = [("GITVAULT_API_BASE", "http://127.0.0.1:8097"), ("GITVAULT_GIT_ROOT", root.as_str())];
+        let c = load(&base).unwrap();
+        assert_eq!(c.git.ssh, None);
+        assert_eq!(c.git.max_pack_bytes, 2 << 30);
+        assert_eq!(c.git.max_concurrent, 32);
+        assert_eq!(c.git.lfs_root, None);
+        let with = |extra: &[(&str, &str)]| {
+            let mut v = base.to_vec();
+            v.extend_from_slice(extra);
+            load(&v)
+        };
+        let key = std::env::temp_dir().join("gitvault-config-test-missing-key");
+        let key = key.to_str().unwrap();
+        assert_eq!(with(&[("GITVAULT_SSH_BIND", "127.0.0.1:2222")]).unwrap_err().variable, "GITVAULT_SSH_HOST_KEY");
+        assert_eq!(
+            with(&[("GITVAULT_SSH_BIND", "127.0.0.1:2222"), ("GITVAULT_SSH_HOST_KEY", key)]).unwrap_err().variable,
+            "GITVAULT_SSH_HOST_KEY"
+        );
+        let ssh = with(&[("GITVAULT_SSH_BIND", "0.0.0.0:2222"), ("GITVAULT_SSH_HOST_KEY", key), ("GITVAULT_SSH_GENERATE_HOST_KEY", "true")])
+            .unwrap()
+            .git
+            .ssh
+            .unwrap();
+        assert_eq!(ssh.url_base, "ssh://git@127.0.0.1:2222/");
+        assert_eq!(SshConfig::url_base("gitvault.example:22"), "git@gitvault.example:");
+        assert_eq!(SshConfig::url_base("gitvault.example"), "git@gitvault.example:");
+        assert_eq!(SshConfig::url_base("[::1]:2222"), "ssh://git@[::1]:2222/");
+        assert_eq!(SshConfig::web_host("http://[::1]:8080/x"), "[::1]");
+        assert_eq!(SshConfig::web_host("https://gitvault.example"), "gitvault.example");
+        let bad = with(&[
+            ("GITVAULT_SSH_BIND", "0.0.0.0:2222"),
+            ("GITVAULT_SSH_HOST_KEY", key),
+            ("GITVAULT_SSH_GENERATE_HOST_KEY", "true"),
+            ("GITVAULT_SSH_PUBLIC_HOST", "h/x"),
+        ]);
+        assert_eq!(bad.unwrap_err().variable, "GITVAULT_SSH_PUBLIC_HOST");
+        assert_eq!(with(&[("GITVAULT_GIT_MAX_CONCURRENT", "0")]).unwrap_err().variable, "GITVAULT_GIT_MAX_CONCURRENT");
+        assert_eq!(with(&[("GITVAULT_LFS_ROOT", "/definitely/not/here")]).unwrap_err().variable, "GITVAULT_LFS_ROOT");
+        assert_eq!(with(&[("GITVAULT_LFS_ROOT", &root)]).unwrap().git.lfs_root, Some(PathBuf::from(&root)));
     }
 
     #[test]
