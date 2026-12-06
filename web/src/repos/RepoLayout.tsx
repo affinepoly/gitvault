@@ -42,7 +42,7 @@ function repoTabs(loc: RepoLoc, repo: Repo): LocalNavTab[] {
 }
 
 /** Tab owning a sub-path; Code also owns tree, blob, branches, refs, compare, releases and commits (as in the legacy app). */
-const TAB_OF: Record<string, string> = { issues: 'issues', pulls: 'pull-requests', pull: 'pull-requests', actions: 'actions', projects: 'projects', wiki: 'wiki', security: 'security', pulse: 'insights', graphs: 'insights', settings: 'settings' };
+const TAB_OF: Record<string, string> = { issues: 'issues', pulls: 'pull-requests', pull: 'pull-requests', actions: 'actions', projects: 'projects', wiki: 'wiki', security: 'security', pulse: 'insights', graphs: 'insights', network: 'insights', forks: 'insights', community: 'insights', settings: 'settings' };
 
 export function RepoLayout() {
   const { owner = '', repo: name = '' } = useParams();

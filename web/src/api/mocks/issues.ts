@@ -83,6 +83,8 @@ export const issueMockRoutes: MockRoute[] = [
         owner: { login: m[1] },
         visibility: 'public',
         has_issues: true,
+        // Admin view of the sample repository, so write controls show in mock mode.
+        permissions: { admin: true, maintain: true, push: true, triage: true, pull: true },
         open_issues_count: issues.filter((i) => i.state === 'open').length,
       }),
   },

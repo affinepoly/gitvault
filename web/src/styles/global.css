@@ -48,3 +48,10 @@ body {
   left: var(--base-size-8);
 }
 
+
+/* Gap utilities used by ported legacy markup; @primer/css 22 no longer ships them.
+   Values follow the Primer spacing scale (legacy utilities/flexbox gap-*). */
+.gap-1 { gap: var(--base-size-4); }
+.gap-2 { gap: var(--base-size-8); }
+.gap-3 { gap: var(--base-size-16); }
+.gap-4 { gap: var(--base-size-24); }
