@@ -1,0 +1,90 @@
+/* Legacy source: packages/actions-workflows/components/workflow-runs/WorkflowRunListItem.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.ListItem {
+  min-width: 0;
+
+  --core-grid-template-columns: min-content min-content minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.Title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.DisruptiveListItem {
+  padding-block: var(--base-size-8);
+}
+
+.DisruptiveTitle {
+  color: var(--fgColor-muted);
+  font-weight: var(--base-text-weight-semibold);
+  line-height: var(--text-title-lineHeight-small);
+}
+
+.MainContent {
+  min-width: 0;
+}
+
+.Metadata {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.MetadataContainer {
+  display: grid;
+  inline-size: 100%;
+  padding-block-end: var(--base-size-8);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 11.25rem);
+}
+
+.TimingMetadata {
+  inline-size: 100%;
+  max-inline-size: 100%;
+  justify-self: start;
+}
+
+.Branch {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.ActionBar {
+  padding-block-start: var(--base-size-4);
+  align-items: flex-start;
+}
+
+@media (max-width: 1011px) {
+  .ListItem {
+    --core-grid-template-columns: min-content min-content minmax(0, 1fr);
+
+    grid-template-rows: repeat(3, auto);
+    grid-template-areas:
+      'selection status primary actions'
+      'selection status main-content actions'
+      'selection status metadata actions';
+  }
+
+  .MetadataContainer {
+    display: flex;
+    inline-size: 100%;
+    max-inline-size: none;
+    flex-flow: column nowrap;
+  }
+
+  .Metadata {
+    flex: none;
+    inline-size: auto;
+    white-space: normal;
+  }
+
+  .BranchPlaceholder {
+    display: none;
+  }
+}

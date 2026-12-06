@@ -1,0 +1,126 @@
+/* Legacy source: packages/actions-workflows/components/workflow-runs/WorkflowRunsList.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.Container {
+  overflow: hidden;
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.Metadata {
+  color: var(--fgColor-muted);
+}
+
+.EmptyState {
+  padding: var(--base-size-32);
+}
+
+.SkeletonListItem {
+  --core-grid-template-columns: min-content min-content minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.SkeletonIcon {
+  border-radius: var(--borderRadius-full);
+}
+
+.SkeletonTitle {
+  width: min(28rem, 70%);
+}
+
+.SkeletonDescription {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  margin-block-start: var(--base-size-8);
+}
+
+.SkeletonWorkflowName {
+  width: min(10rem, 35%);
+}
+
+.SkeletonRunNumber {
+  width: var(--base-size-32);
+}
+
+.SkeletonMetadataContainer {
+  display: grid;
+  width: 100%;
+  padding-block-end: var(--base-size-8);
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 11.25rem);
+}
+
+.SkeletonMetadata {
+  min-width: 0;
+  padding-block-start: var(--base-size-8);
+}
+
+.SkeletonBranch {
+  width: 8rem;
+}
+
+.SkeletonTimingMetadata {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--base-size-4);
+  padding-block-start: var(--base-size-8);
+}
+
+.SkeletonDate {
+  width: 7rem;
+}
+
+.SkeletonDuration {
+  width: 4rem;
+}
+
+@media (max-width: 1011px) {
+  .SkeletonListItem {
+    --core-grid-template-columns: min-content min-content minmax(0, 1fr);
+
+    grid-template-rows: repeat(3, auto);
+    grid-template-areas:
+      'selection status primary actions'
+      'selection status main-content actions'
+      'selection status metadata actions';
+  }
+
+  .SkeletonMetadataContainer {
+    display: flex;
+    width: 100%;
+    flex-flow: column nowrap;
+  }
+
+  .SkeletonMetadata {
+    width: auto;
+    flex: none;
+  }
+}
+
+@media (max-width: 543px) {
+  .Container {
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .Metadata {
+    height: auto;
+    padding: 0 0 var(--base-size-8);
+    background: transparent;
+    border: 0;
+  }
+
+  .Items {
+    overflow: hidden;
+    border: var(--borderWidth-thin) solid var(--borderColor-default);
+    border-radius: var(--borderRadius-medium);
+  }
+}

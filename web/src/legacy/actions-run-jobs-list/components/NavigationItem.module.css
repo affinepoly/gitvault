@@ -1,0 +1,29 @@
+/* Legacy source: packages/actions-run-jobs-list/components/NavigationItem.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+/* NavigationItem - show rerun button on hover */
+
+/* Item with trailing action - show/hide on hover */
+.itemWithTrailingAction {
+  /* Hide the rerun button by default */
+  & .rerunButton {
+    visibility: hidden;
+  }
+
+  /* Show rerun button when item is hovered or focused */
+  &:hover .rerunButton,
+  &:focus-within .rerunButton {
+    visibility: visible;
+  }
+}
+
+/* Style for the TrailingAction wrapper */
+.rerunButton {
+  /* Ensure button doesn't shrink */
+  flex-shrink: 0;
+}

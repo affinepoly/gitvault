@@ -1,0 +1,74 @@
+/* Legacy source: packages/actions-workflows/components/WorkflowSidebar.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+/* Filter bar */
+.filterBar {
+  display: flex;
+  align-items: center;
+  margin-block: var(--base-size-6);
+  margin-inline: var(--base-size-8);
+}
+
+.filterControl {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.managementFooter {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin-block-start: calc(-1 * var(--base-size-8));
+  padding-block-start: var(--base-size-8);
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.managementNav > [data-component='ActionList'] {
+  padding-block: 0;
+}
+
+/* Unpinned: hidden by default, shown on hover */
+.pinButton {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--base-duration-200) var(--base-easing-easeInOut);
+  cursor: pointer;
+}
+
+.navItem:hover .pinButton,
+.navItem:focus-within .pinButton {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none), (pointer: coarse), (any-pointer: coarse) {
+  .pinButton {
+    opacity: 1;
+    pointer-events: auto;
+    transition: none;
+  }
+}
+
+/* Pinned: always visible but muted, full opacity on hover */
+.pinnedIcon {
+  opacity: 0.4;
+  transition: opacity var(--base-duration-200) var(--base-easing-easeInOut);
+  cursor: pointer;
+}
+
+.navItem:hover .pinnedIcon,
+.navItem:focus-within .pinnedIcon {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pinButton,
+  .pinnedIcon {
+    transition: none;
+  }
+}

@@ -1,0 +1,28 @@
+/* Legacy source: packages/actions-run-jobs-list/StatusIcon.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+/* Rotating animation for in-progress spinner */
+.animRotate {
+  animation: rotate-keyframes 1s linear infinite;
+}
+
+@keyframes rotate-keyframes {
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+/* Neutral check color - matches the Ruby 'neutral-check' class */
+.neutralCheck {
+  color: var(--fgColor-muted, var(--color-fg-muted));
+}
+
+/* Pending icon color - matches the Ruby 'hx_dot-fill-pending-icon' class */
+.pendingIcon {
+  color: var(--fgColor-attention, var(--color-fg-attention));
+}

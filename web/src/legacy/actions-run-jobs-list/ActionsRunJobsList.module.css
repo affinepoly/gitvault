@@ -1,0 +1,35 @@
+/* Legacy source: packages/actions-run-jobs-list/ActionsRunJobsList.module.css (unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+/* ActionsRunJobsList styles */
+
+.container {
+  padding-left: var(--base-size-8);
+  padding-right: var(--base-size-8);
+  /* CSS containment to limit style recalculation scope during filter changes */
+  contain: layout style;
+}
+
+.jobsHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--base-size-6) var(--base-size-8);
+}
+
+.jobsHeading {
+  font-size: var(--text-body-size-small);
+  font-weight: var(--base-text-weight-semibold);
+  color: var(--fgColor-muted);
+}
+
+.spinnerContainer {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
