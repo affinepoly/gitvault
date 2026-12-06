@@ -176,13 +176,12 @@ fn build<B: ActionsBackend>(all: bool) -> Router<Arc<B>> {
             get(settings::get_retention::<B>).put(settings::put_retention::<B>),
         )
         .route(&format!("{r}/actions/cache/usage"), get(settings::cache_usage::<B>));
-    let logs = format!("{r}/actions/runs/{{run_id}}/logs");
     if !all {
-        return router.route(&logs, axum::routing::delete(runs::delete_logs::<B>));
+        return router.route(&format!("{r}/actions/runs/{{run_id}}/logs"), axum::routing::delete(runs::delete_logs::<B>));
     }
     router = router
         .route(&format!("{r}/actions/workflows/{{workflow_id}}/dispatches"), post(workflows::dispatch::<B>))
-        .route(&logs, get(runs::logs::<B>).delete(runs::delete_logs::<B>))
+        .route(&format!("{r}/actions/runs/{{run_id}}/logs"), get(runs::logs::<B>).delete(runs::delete_logs::<B>))
         .route(&format!("{r}/actions/runs/{{run_id}}/attempts/{{attempt}}/logs"), get(runs::attempt_logs::<B>))
         .route(&format!("{r}/actions/runs/{{run_id}}/approve"), post(runs::approve::<B>))
         .route(&format!("{r}/actions/runs/{{run_id}}/rerun"), post(runs::rerun::<B>))
