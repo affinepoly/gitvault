@@ -1,0 +1,205 @@
+/*
+ * Security tab layout and the server-rendered boxes it used, rebuilt with primitives tokens
+ * (`@primer/css` 22 dropped the global .Box / .Box-row / .Box-header classes).
+ * Sources: /work/decoded/app/views/layouts/repository/_security.html.erb (sidebar layout),
+ * views/repos/security/overview.html.erb, components/repos/security/{policy,security_show_page}_component,
+ * components/code_scanning/{table,alert_table_row}_component, views/repos/advisories/_row.
+ */
+
+/* layouts/repository/_security: `d-md-flex flex-md-items-stretch`, min-height 80vh. */
+.Layout {
+  min-height: 80vh;
+
+  @media (min-width: 768px) {
+    display: flex;
+    align-items: stretch;
+  }
+}
+
+/* `business-global-sidebar` with `min-width: 278px`. */
+.Sidebar {
+  padding: var(--base-size-16) var(--base-size-8);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
+
+  @media (min-width: 768px) {
+    min-width: 278px;
+    max-width: 278px;
+    border-bottom: 0;
+    border-right: var(--borderWidth-thin) solid var(--borderColor-default);
+  }
+}
+
+/* `tmp-pt-4 tmp-px-3 tmp-px-md-6 tmp-pb-6 d-flex flex-justify-center` > `col-12 container-xl`. */
+.Main {
+  width: 100%;
+  min-width: 0;
+  padding: var(--base-size-16) var(--base-size-16) var(--base-size-40);
+
+  @media (min-width: 768px) {
+    padding-inline: var(--base-size-40);
+  }
+}
+
+.MainInner {
+  max-width: 1280px;
+  margin-inline: auto;
+}
+
+/* Primer::Beta::Subhead (hide_border) heading. */
+.Subhead {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  margin-bottom: var(--base-size-16);
+}
+
+.SubheadHeading {
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: var(--text-title-size-medium);
+  font-weight: var(--base-text-weight-normal);
+}
+
+/* .Box */
+.Box {
+  background-color: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.BoxHeader {
+  padding: var(--base-size-16);
+  margin: calc(var(--borderWidth-thin) * -1) calc(var(--borderWidth-thin) * -1) 0;
+  background-color: var(--bgColor-muted);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-top-left-radius: var(--borderRadius-medium);
+  border-top-right-radius: var(--borderRadius-medium);
+}
+
+.Condensed .BoxHeader {
+  padding: var(--base-size-8) var(--base-size-16);
+}
+
+.BoxTitle {
+  margin: 0;
+  font-size: var(--text-body-size-medium);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.BoxBody {
+  padding: var(--base-size-16);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
+
+  &:last-child {
+    border-bottom: 0;
+  }
+}
+
+.BoxFooter {
+  padding: var(--base-size-8) var(--base-size-16);
+  background-color: var(--bgColor-muted);
+  border-top: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-bottom-left-radius: var(--borderRadius-medium);
+  border-bottom-right-radius: var(--borderRadius-medium);
+}
+
+.BoxList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* .Box-row (+ Box-row--focus-gray hover) */
+.BoxRow {
+  padding: var(--base-size-16);
+  list-style: none;
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+
+  &:first-of-type {
+    border-top-color: transparent;
+  }
+
+  &:last-of-type {
+    border-bottom-left-radius: var(--borderRadius-medium);
+    border-bottom-right-radius: var(--borderRadius-medium);
+  }
+}
+
+.Condensed .BoxRow {
+  padding: var(--base-size-8) var(--base-size-16);
+}
+
+.BoxRowHover:hover {
+  background-color: var(--bgColor-muted);
+}
+
+/* Box header directly followed by rows: the first row keeps its top border transparent. */
+.BoxHeader + .BoxList > .BoxRow:first-of-type {
+  border-top-color: transparent;
+}
+
+/* Primer::LayoutComponent (side: :right) of SecurityShowPageComponent. */
+.ShowPage {
+  display: grid;
+  gap: var(--base-size-24);
+  grid-template-columns: minmax(0, 1fr);
+
+  @media (min-width: 768px) {
+    grid-template-columns: minmax(0, 1fr) 256px;
+  }
+
+  @media (min-width: 1012px) {
+    grid-template-columns: minmax(0, 1fr) 296px;
+  }
+}
+
+.ShowSidebar {
+  margin-top: var(--base-size-8);
+}
+
+/* Dependabot package/affected/patched header (gutter, col-5/col-4/col-3). */
+.PackageGrid {
+  display: grid;
+  grid-template-columns: 5fr 4fr 3fr;
+  column-gap: var(--base-size-16);
+}
+
+.PackageCell {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Code scanning location box (repos/scanning/_location): path header + highlighted line + message. */
+.CodeLine {
+  display: flex;
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-small);
+  background-color: var(--bgColor-attention-muted);
+}
+
+.CodeLineNumber {
+  min-width: var(--base-size-48, 48px);
+  padding: 0 var(--base-size-8);
+  text-align: right;
+  color: var(--fgColor-muted);
+  user-select: none;
+}
+
+.CodeMessage {
+  margin: var(--base-size-8) var(--base-size-16) var(--base-size-16);
+  padding: var(--base-size-8) var(--base-size-16);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-left: var(--borderWidth-thick, 2px) solid var(--borderColor-attention-emphasis);
+  border-radius: var(--borderRadius-medium);
+  background-color: var(--bgColor-default);
+}
+
+.RuleHelpCollapsed {
+  max-height: 180px;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, black 60%, transparent);
+}
