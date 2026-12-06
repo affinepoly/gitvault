@@ -63,9 +63,3 @@
   }
 }
 
-/* Temporary: @primer/css core.css is imported unlayered, so its `h3 { font-size: 20px }` beats the
- * list-view title rules in `@layer recipes`. Restore the list-view values (Title.module.css .heading)
- * until the shell imports Primer CSS into a lower cascade layer; then delete this rule. */
-.listContainer :global(h3[data-testid='list-view-item-title']) {
-  font-size: var(--text-body-size-large);
-}
