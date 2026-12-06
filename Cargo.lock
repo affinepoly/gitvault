@@ -1183,6 +1183,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-release-assets"
+version = "0.1.0"
+dependencies = [
+ "gitvault-core",
+ "tokio",
+]
+
+[[package]]
 name = "gitvault-repo-admin"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,13 @@
+[package]
+name = "gitvault-release-assets"
+description = "Release assets: model, name sanitization, validations and the asset store port, ported from packages/releases/app/models/release_asset.rb and Storage::Uploadable."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
