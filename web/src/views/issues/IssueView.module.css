@@ -1,0 +1,8 @@
+/* Centers the legacy ContentWrapper rows (max-width 1280px each) the way the legacy page frame did. */
+.page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: var(--base-size-16);
+  padding-bottom: var(--base-size-16);
+}
