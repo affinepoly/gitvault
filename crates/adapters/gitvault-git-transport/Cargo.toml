@@ -1,0 +1,16 @@
+[package]
+name = "gitvault-git-transport"
+description = "Git smart-protocol transport on gitvault-git's runner: ref advertisement, upload-pack, and receiving a push into an object quarantine without touching refs."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-git = { path = "../gitvault-git" }
+tokio = { version = "1", features = ["rt", "macros"] }
+tempfile = "3"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
