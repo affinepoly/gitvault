@@ -1,0 +1,17 @@
+[package]
+name = "gitvault-store-mysql-notify"
+description = "MySQL adapters for the notify ports (subscriptions, inbox entries, settings, processed events) over the legacy newsies tables."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-notify = { path = "../../domain/gitvault-notify" }
+gitvault-store-mysql = { path = "../gitvault-store-mysql" }
+sqlx = { version = "0.9", default-features = false, features = ["mysql", "runtime-tokio"] }
+tokio = { version = "1", features = ["sync"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

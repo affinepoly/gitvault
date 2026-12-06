@@ -1,0 +1,7 @@
+# Fundamental 03: one schema domain, one keyspace, one owner.
+owner = "notifications"
+keyspace = "notifications"
+sharding_key = "none"   # legacy keyspace is unsharded (db/topology, db/vschema)
+source = "db/mysql2-structure.sql"
+tables = ["notification_subscription_events", "notification_subscriptions", "notification_thread_subscriptions", "notification_thread_type_subscriptions", "notification_user_settings", "notification_processed_events"]
+# notification_processed_events is rewrite-owned (0002), not from the legacy dump.
