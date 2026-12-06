@@ -145,7 +145,7 @@ Run on 2026-12-06 against MySQL 8, with `--ignored --test-threads=1`:
 | `tests/repos.rs` | 2 | pass |
 | `tests/webhooks.rs` | 4 | pass |
 | gitvault-app `tests/mysql_e2e.rs` (writes through the HTTP API, then a rebuild from fresh state reads them back) | 1 | pass |
-| gitvault-setup `tests/mysql_integration.rs` | see the setup run | |
+| gitvault-setup `tests/mysql_integration.rs` (migrate and setup twice, idempotent) | 1 | pass |
 
 - Bugs these runs found, all fixed:
   - `map_error` matched MySQL error numbers against the SQLSTATE, so `Conflict` and `Deadlock` were never produced.
