@@ -213,8 +213,18 @@ impl PullStore for Pulls {
     async fn reviews(&self, pull: PullRequestId) -> Result<Vec<Review>, StorageError> {
         self.inner.reviews(pull).await
     }
+    /// Saves the review; a review saved out of pending gets its
+    /// `submitted_at` (`PullRequestReview#set_submitted_at`, called by
+    /// every submit path), so reviews a single inline comment creates as
+    /// COMMENTED are dated too.
     async fn save_review(&self, review: &Review) -> Result<(), StorageError> {
         self.inner.save_review(review).await?;
+        if review.state != gitvault_pulls::reviews::ReviewState::Pending
+            && self.inner.review_submitted_at(review.id).await?.is_none()
+        {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            self.inner.set_review_submitted_at(review.id, now).await?;
+        }
         self.changed(review.pull, IssueChange::Reviews).await
     }
     async fn record_dismissal(&self, event: &ReviewDismissed) -> Result<(), StorageError> {

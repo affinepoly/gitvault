@@ -131,3 +131,37 @@ async fn a_submitted_review_publishes_its_comments_at_once() {
     let r = w.send_as("GET", "/repos/octo/hello/pulls/1/comments", Some(&hubot), None).await;
     assert_eq!(len(&r.body), 2, "{}", r.raw);
 }
+
+#[tokio::test]
+async fn submitted_reviews_carry_submitted_at() {
+    let (w, hubot) = collab_world();
+    let r = w
+        .send_as("POST", "/repos/octo/hello/pulls", Some(&hubot), Some(json!({"title": "F", "head": "feature", "base": "main"})))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    // A single inline comment creates a COMMENTED review.
+    let r = w
+        .send(
+            "POST",
+            "/repos/octo/hello/pulls/1/comments",
+            Some(json!({"body": "nit", "path": "feature.txt", "line": 1, "commit_id": w.feature_sha})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    // A pending review submitted through /events.
+    let r = w.send("POST", "/repos/octo/hello/pulls/1/reviews", Some(json!({"body": "later"}))).await;
+    let pending = r.body["id"].as_u64().unwrap();
+    assert!(r.body["submitted_at"].is_null(), "{}", r.raw);
+    let r = w
+        .send("POST", &format!("/repos/octo/hello/pulls/1/reviews/{pending}/events"), Some(json!({"event": "COMMENT"})))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert!(r.body["submitted_at"].is_string(), "{}", r.raw);
+
+    let r = w.send("GET", "/repos/octo/hello/pulls/1/reviews", None).await;
+    let reviews = r.body.as_array().unwrap();
+    assert_eq!(reviews.len(), 2, "{}", r.raw);
+    for review in reviews {
+        assert!(review["submitted_at"].is_string(), "{}", r.raw);
+    }
+}
