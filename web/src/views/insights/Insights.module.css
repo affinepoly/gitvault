@@ -1,0 +1,156 @@
+/*
+ * Server-rendered legacy pieces of the Insights pages, rebuilt with tokens because their global
+ * classes are gone from @primer/css 22: Primer::Beta::Subhead (`.Subhead`, `.Subhead-heading`),
+ * Primer::Alpha::TabNav (`.tabnav`, `.tabnav-tab`), Primer::Beta::BorderBox (`.Box`,
+ * `.Box-header`, `.Box-row`) and the network tree lines (`.network-tree` svgs). Values follow
+ * @primer/css-legacy (subhead.scss, navigation/tabnav.scss, box/box.scss).
+ */
+.subhead {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  padding-bottom: var(--base-size-8);
+  margin-bottom: var(--base-size-16);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.subheadPlain {
+  border-bottom: 0;
+}
+
+.subheadHeading {
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: 24px;
+  font-weight: var(--base-text-weight-normal);
+}
+
+.subheadDescription {
+  flex: 1 100%;
+  font-size: var(--text-body-size-medium);
+  color: var(--fgColor-muted);
+}
+
+.tabnav {
+  display: flex;
+  align-items: flex-end;
+  margin-top: 0;
+  margin-bottom: var(--base-size-16);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
+}
+
+.tabnavTabs {
+  display: flex;
+  flex: 1;
+  margin-bottom: calc(var(--borderWidth-thin) * -1);
+}
+
+.tabnavTab {
+  display: inline-block;
+  flex-shrink: 0;
+  padding: var(--base-size-8) var(--base-size-16);
+  font-size: var(--text-body-size-medium);
+  line-height: 23px;
+  color: var(--fgColor-muted);
+  text-decoration: none;
+  background-color: transparent;
+  border: var(--borderWidth-thin) solid transparent;
+  border-bottom: 0;
+}
+
+.tabnavTab:hover {
+  color: var(--fgColor-default);
+  text-decoration: none;
+}
+
+.tabnavTab[aria-current]:not([aria-current='false']) {
+  color: var(--fgColor-default);
+  background-color: var(--bgColor-default);
+  border-color: var(--borderColor-default);
+  border-radius: var(--borderRadius-medium) var(--borderRadius-medium) 0 0;
+}
+
+.tabnavExtra {
+  align-self: center;
+  margin-bottom: var(--base-size-8);
+}
+
+.box {
+  background-color: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.boxHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--base-size-16);
+  margin: calc(var(--borderWidth-thin) * -1) calc(var(--borderWidth-thin) * -1) 0;
+  background-color: var(--bgColor-muted);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-top-left-radius: var(--borderRadius-medium);
+  border-top-right-radius: var(--borderRadius-medium);
+}
+
+.boxRow {
+  padding: var(--base-size-16);
+  margin-top: calc(var(--borderWidth-thin) * -1);
+  list-style-type: none;
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.boxRow:first-child {
+  border-top-color: transparent;
+}
+
+.boxRow:last-child {
+  border-bottom-right-radius: var(--borderRadius-medium);
+  border-bottom-left-radius: var(--borderRadius-medium);
+}
+
+.forkDetails {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: var(--base-size-4);
+}
+
+.forkDetail {
+  margin-right: var(--base-size-24);
+  font-size: var(--text-body-size-small);
+}
+
+.forkHeading {
+  font-size: var(--text-body-size-large);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--base-size-8);
+}
+
+.tree {
+  font-size: var(--text-body-size-medium);
+  line-height: 20px;
+}
+
+.treeRow {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-4);
+  height: 26px;
+}
+
+.treeLine {
+  width: 24px;
+  height: 26px;
+  flex: none;
+  color: var(--borderColor-default);
+}
+
+.networkGraph {
+  position: relative;
+  overflow: hidden;
+}
