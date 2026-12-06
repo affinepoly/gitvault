@@ -142,3 +142,65 @@ pub trait FilterFacts {
         events: &'a [Event],
     ) -> impl Future<Output = Result<FilterContext, ActivityError>> + Send + 'a;
 }
+
+/// A shared event store is an event store (the in-process relay borrows
+/// the application's).
+impl<T: EventStore + Sync + ?Sized> EventStore for &T {
+    fn insert<'a>(
+        &'a self,
+        source: SourceKey,
+        event: NewEvent,
+        keys: Vec<TimelineKey>,
+    ) -> impl Future<Output = Result<EventId, ActivityError>> + Send + 'a {
+        (**self).insert(source, event, keys)
+    }
+
+    fn ids<'a>(&'a self, key: &'a TimelineKey) -> impl Future<Output = Result<Vec<EventId>, ActivityError>> + Send + 'a {
+        (**self).ids(key)
+    }
+
+    fn get_all<'a>(&'a self, ids: &'a [EventId]) -> impl Future<Output = Result<Vec<Event>, ActivityError>> + Send + 'a {
+        (**self).get_all(ids)
+    }
+}
+
+/// A shared directory is a directory (the in-process relay borrows the
+/// application state).
+impl<T: ActivityDirectory + Sync + ?Sized> ActivityDirectory for &T {
+    fn repository(&self, repo: RepoId) -> impl Future<Output = Result<Option<RepoFacts>, ActivityError>> + Send + '_ {
+        (**self).repository(repo)
+    }
+    fn user(&self, user: UserId) -> impl Future<Output = Result<Option<UserFacts>, ActivityError>> + Send + '_ {
+        (**self).user(user)
+    }
+    fn subscribers(&self, repo: RepoId) -> impl Future<Output = Result<Vec<UserId>, ActivityError>> + Send + '_ {
+        (**self).subscribers(repo)
+    }
+    fn readers(
+        &self,
+        repo: RepoId,
+        candidates: Vec<UserId>,
+    ) -> impl Future<Output = Result<Vec<UserId>, ActivityError>> + Send + '_ {
+        (**self).readers(repo, candidates)
+    }
+    fn org_members(&self, org: UserId) -> impl Future<Output = Result<Vec<UserId>, ActivityError>> + Send + '_ {
+        (**self).org_members(org)
+    }
+    fn push_commits<'a>(
+        &'a self,
+        repo: RepoId,
+        before: &'a str,
+        after: &'a str,
+    ) -> impl Future<Output = Result<PushCommits, ActivityError>> + Send + 'a {
+        (**self).push_commits(repo, before, after)
+    }
+    fn issue(&self, issue_id: u64) -> impl Future<Output = Result<Option<IssueFacts>, ActivityError>> + Send + '_ {
+        (**self).issue(issue_id)
+    }
+    fn pull_request(&self, issue_id: u64) -> impl Future<Output = Result<Option<PullFacts>, ActivityError>> + Send + '_ {
+        (**self).pull_request(issue_id)
+    }
+    fn comment(&self, comment_id: u64) -> impl Future<Output = Result<Option<Json>, ActivityError>> + Send + '_ {
+        (**self).comment(comment_id)
+    }
+}

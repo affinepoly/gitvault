@@ -199,6 +199,40 @@ async fn pull_response<B: PullsBackend>(
     Ok(json_response(status, &serial::pull(b, p, repo, &pull, &meta, &counts, requested, full)))
 }
 
+/// Pull request bodies for other crates (`pull_request_hash`).
+pub struct PullJson;
+
+impl PullJson {
+    /// `pull_request_hash(pull, full: true)`, the body of pulls/get, as
+    /// activity events carry it (`attributes/pull_request.rb`).
+    ///
+    /// # Parameters:
+    /// - `b`: the backend.
+    /// - `p`: who reads it (the activity consumer reads anonymously).
+    /// - `repo`: the pull request's repository.
+    /// - `pull`: the pull request.
+    ///
+    /// # Note
+    /// Visibility is the caller's to check.
+    ///
+    /// # Returns
+    /// The body as JSON text in legacy field order, or `None` when a store
+    /// or git read fails.
+    pub async fn full<B: PullsBackend>(
+        b: &B,
+        p: &Principal,
+        repo: &RepoInfo,
+        mut pull: PullRequest,
+    ) -> Option<String> {
+        let f = full(b, p, &mut pull).await.ok()?;
+        let meta = b.pulls().meta(pull.id).await.ok()?;
+        let counts = b.pull_counts(&pull, p);
+        let f = serial::Full { comments: counts.comments, review_comments: counts.review_comments, ..f };
+        let requested = requested_users(b, &pull).await.ok()?;
+        serde_json::to_string(&serial::pull(b, p, repo, &pull, &meta, &counts, requested, Some(f))).ok()
+    }
+}
+
 pub(crate) async fn simple_pull_response<B: PullsBackend>(
     b: &B,
     p: &Principal,

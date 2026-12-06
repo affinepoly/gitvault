@@ -227,6 +227,41 @@ pub trait TimelineBackend: Send + Sync + 'static {
     }
 }
 
+/// Issue comment bodies for other crates (`issue_comment_hash`).
+pub struct CommentJson;
+
+impl CommentJson {
+    /// `issue_comment_hash(comment)` as an anonymous reader sees it, as
+    /// activity events carry it (`attributes/issue_comment.rb`).
+    ///
+    /// # Parameters:
+    /// - `b`: the backend.
+    /// - `repo`: the issue's repository.
+    /// - `issue`: the issue the comment is on.
+    /// - `comment`: the comment.
+    ///
+    /// # Note
+    /// Visibility is the caller's to check.
+    ///
+    /// # Returns
+    /// The body as JSON text in legacy field order, or `None` when the
+    /// reaction counts cannot be read.
+    pub async fn rest<B: TimelineBackend>(
+        b: &B,
+        repo: &RepoInfo,
+        issue: &Issue,
+        comment: &gitvault_timeline::comment::IssueComment,
+    ) -> Option<String> {
+        use gitvault_timeline::reaction::ReactionSubject;
+        let counts =
+            gitvault_timeline::service::reaction_counts(b.reactions(), ReactionSubject::IssueComment(comment.id), true)
+                .await
+                .ok()?;
+        let facts = json::CommentFacts { counts, viewer: None };
+        serde_json::to_string(&json::comment_hash(b, repo, issue, comment, &facts, json::CommentShape::Rest)).ok()
+    }
+}
+
 /// The routes, without state. Legacy operation ids in comments.
 pub fn routes<B: TimelineBackend>() -> Router<Arc<B>> {
     Router::new()

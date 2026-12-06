@@ -22,7 +22,7 @@
 
 mod common;
 mod handlers;
-pub use handlers::REVIEW_POLICY_UNKNOWN;
+pub use handlers::{PullJson, REVIEW_POLICY_UNKNOWN};
 pub mod memory;
 mod reviews;
 mod serial;
