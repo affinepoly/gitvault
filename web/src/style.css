@@ -21,22 +21,9 @@ a:hover { text-decoration: underline; }
 h1, h2, h3 { font-weight: var(--base-text-weight-semibold); }
 h2 { font-size: var(--text-body-size-large); margin: var(--base-size-24) 0 var(--base-size-8); }
 
-/* icons: static SVG masks */
-.icon { display: inline-block; flex: none; width: 16px; height: 16px; vertical-align: text-bottom;
-  background-color: currentColor; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
-.icon-repo { --icon: url("icons/repo.svg"); }
-.icon-lock { --icon: url("icons/lock.svg"); }
-.icon-code { --icon: url("icons/code.svg"); }
-.icon-git-branch { --icon: url("icons/git-branch.svg"); }
-.icon-tag { --icon: url("icons/tag.svg"); }
-.icon-git-compare { --icon: url("icons/git-compare.svg"); }
-.icon-git-commit { --icon: url("icons/git-commit.svg"); }
-.icon-file { --icon: url("icons/file.svg"); }
-.icon-file-directory { --icon: url("icons/file-directory.svg"); color: var(--fgColor-accent); }
-.icon-file-submodule { --icon: url("icons/file-submodule.svg"); color: var(--fgColor-accent); }
-.icon-shield { --icon: url("icons/shield.svg"); }
-.icon-chevron-right { --icon: url("icons/chevron-right.svg"); }
-.icon-history { --icon: url("icons/history.svg"); }
+/* icons: Octicons (@primer/octicons-react) rendered as inline SVG, fill = currentColor */
+.icon { display: inline-block; flex: none; vertical-align: text-bottom; fill: currentColor; }
+.icon-file-directory, .icon-file-submodule { color: var(--fgColor-accent); }
 
 /* app header */
 .top { display: flex; align-items: center; justify-content: space-between; gap: var(--base-size-16);
@@ -188,3 +175,17 @@ table.Box thead th { background: var(--bgColor-muted); border-top: 0; color: var
 .error { border: var(--borderWidth-thin) solid var(--fgColor-danger); background: var(--bgColor-danger-muted); color: var(--fgColor-default);
   padding: var(--base-size-12) var(--base-size-16); border-radius: var(--borderRadius-medium); }
 @media (prefers-reduced-motion: no-preference) { a, button, .icon { transition: color 0.1s, background-color 0.1s, transform 0.1s; } }
+
+/* Primer utility classes used by imported legacy components */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.fgColor-success { color: var(--fgColor-success); }
+.fgColor-danger { color: var(--fgColor-danger); }
+.text-small { font-size: var(--text-body-size-small); }
+.text-bold { font-weight: 600; }
+.ml-1 { margin-left: var(--base-size-4); }
+.diffstat-pair { display: inline-flex; }
+
+/* code tab: file tree pane + content (legacy repos-file-tree-view split) */
+.code-layout { display: grid; grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr); gap: var(--base-size-24); align-items: start; }
+.code-main { min-width: 0; }
+@media (max-width: calc(48rem - 0.02px)) { .code-layout { grid-template-columns: minmax(0, 1fr); } }
