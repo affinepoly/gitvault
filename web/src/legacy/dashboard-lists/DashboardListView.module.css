@@ -89,6 +89,7 @@
 }
 
 .EmptyState {
+  position: relative;
   padding: var(--base-size-16);
 }
 
@@ -97,6 +98,12 @@
   color: var(--fgColor-muted);
   font-size: var(--text-body-size-medium);
   text-align: center;
+}
+
+/* The empty-state message reuses ItemTitle for its type, but is not a link: no whole-row overlay
+   (without a positioned row it covered the page, header buttons included). */
+.emptyTitle::after {
+  content: none;
 }
 
 .EmptyStateTitleInner {
