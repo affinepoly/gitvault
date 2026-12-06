@@ -4,7 +4,8 @@
 //! Legacy sources (relative to `/work/decoded/app/api`): `users.rb`,
 //! `user_emails.rb`, `organizations.rb`, `organization_members.rb`,
 //! `organization_outside_collaborators.rb`, `organization_teams.rb`,
-//! `organization_team_repositories.rb`, `repository_collaborators.rb`.
+//! `organization_team_repositories.rb`, `repository_collaborators.rb`,
+//! `repositories.rb` (list-teams).
 //!
 //! Paths are the legacy internal routes (`/user/:user_id`,
 //! `/organizations/:organization_id`, `/organizations/:org_id/team/:team_id`,
@@ -141,6 +142,10 @@ pub fn routes<B: AccountsBackend>() -> Router<Arc<B>> {
             "/organizations/{organization_id}/team/{team_id}/repositories/{id}",
             get(teams::check_repo::<B>),
         )
+        // repos/list-collaborators (repository_collaborators.rb:12)
+        .route("/repositories/{id}/collaborators", get(collaborators::list::<B>))
+        // repos/list-teams (repositories.rb:1291)
+        .route("/repositories/{id}/teams", get(collaborators::teams::<B>))
         // repos/check-collaborator (repository_collaborators.rb:112). The
         // parameter is `username`, as legacy names it: repo-admin serves PUT
         // on the same path, and axum merges the two method routers.

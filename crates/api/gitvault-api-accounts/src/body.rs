@@ -377,7 +377,8 @@ pub fn team_simple(cfg: &ReposConfig, org_login: &str, t: &Team, d: Option<&Team
 }
 
 /// `team_hash`. `full` carries the organization body for the `full: true`
-/// variant; `parent` is the parent team, if any.
+/// variant; `parent` is the parent team, if any; `access_source` is the
+/// `team_access_source` of the `repo:` option (repos/list-teams).
 pub fn team_hash(
     cfg: &ReposConfig,
     org_login: &str,
@@ -385,8 +386,12 @@ pub fn team_hash(
     d: Option<&TeamDetails>,
     parent: Option<(&Team, Option<&TeamDetails>)>,
     full: Option<Obj>,
+    access_source: Option<&str>,
 ) -> Obj {
     let mut h = team_simple(cfg, org_login, t, d);
+    if let Some(source) = access_source {
+        h.set("access_source", source);
+    }
     if let Some(org) = full {
         let dd = d.cloned().unwrap_or_else(|| TeamDetails::new(0));
         h.set("created_at", time(dd.created_at))

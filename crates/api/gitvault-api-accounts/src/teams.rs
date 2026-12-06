@@ -142,7 +142,7 @@ fn body<B: AccountsBackend>(b: &B, c: &Ctx, t: &Team, full: bool) -> Obj {
         let opts = OrgOpts { view: OrgView::Full, plan: false, signed_in: true, base_permission: None };
         org_hash(cfg, &c.account, b.details().profile(c.account.id.0).as_ref(), &opts)
     });
-    team_hash(cfg, &c.account.login, t, details.as_ref(), parent, org)
+    team_hash(cfg, &c.account.login, t, details.as_ref(), parent, org, None)
 }
 
 /// teams/list (organization_teams.rb:28-59).
