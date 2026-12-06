@@ -1,0 +1,22 @@
+[package]
+name = "gitvault-api-apps"
+description = "GitVault App REST endpoints (app JWT auth, installations, installation tokens), ported from app/api/integrations.rb, integration_installations.rb, github_apps.rb and users.rb."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-api = { path = "../gitvault-api" }
+gitvault-apps = { path = "../../domain/gitvault-apps" }
+gitvault-auth = { path = "../../domain/gitvault-auth" }
+gitvault-core = { path = "../../core/gitvault-core" }
+axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio"] }
+base64 = "0.22"
+serde_json = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+jsonwebtoken = "9.3"

@@ -419,6 +419,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-api-apps"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64",
+ "gitvault-api",
+ "gitvault-apps",
+ "gitvault-auth",
+ "gitvault-core",
+ "http-body-util",
+ "jsonwebtoken",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "gitvault-apps"
 version = "0.1.0"
 dependencies = [
