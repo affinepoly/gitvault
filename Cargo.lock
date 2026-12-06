@@ -906,6 +906,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-api-scim"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "gitvault-api",
+ "gitvault-audit",
+ "gitvault-core",
+ "gitvault-orgs",
+ "gitvault-sso",
+ "http-body-util",
+ "serde_json",
+ "tokio",
+ "tower",
+ "url",
+]
+
+[[package]]
 name = "gitvault-api-search"
 version = "0.1.0"
 dependencies = [
@@ -934,6 +951,23 @@ dependencies = [
  "serde_json",
  "tokio",
  "tower",
+]
+
+[[package]]
+name = "gitvault-api-sso"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "gitvault-api",
+ "gitvault-audit",
+ "gitvault-core",
+ "gitvault-orgs",
+ "gitvault-sso",
+ "http-body-util",
+ "serde_json",
+ "tokio",
+ "tower",
+ "url",
 ]
 
 [[package]]

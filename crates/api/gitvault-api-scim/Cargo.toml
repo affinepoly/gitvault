@@ -1,0 +1,22 @@
+[package]
+name = "gitvault-api-scim"
+description = "SCIM 2.0 provisioning endpoints for organizations and enterprises, ported from app/api/organizations_scim.rb, enterprise_users_scim.rb and app/api/scim/group_scim.rb."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-api = { path = "../gitvault-api" }
+gitvault-audit = { path = "../../domain/gitvault-audit" }
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-orgs = { path = "../../domain/gitvault-orgs" }
+gitvault-sso = { path = "../../domain/gitvault-sso" }
+axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio"] }
+serde_json = "1"
+url = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
