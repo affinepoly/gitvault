@@ -85,6 +85,21 @@ test('pull timeline merges reviews and groups consecutive commits by author', ()
   assert.deepEqual(kinds, ['labels', 'commits:2', 'review', 'commits:1', 'review']);
 });
 
+test('pull timeline skips the server timeline copies of commits and reviews, which carry no created_at', () => {
+  const mp = PULLS.find((p) => p.pull.number === 48)!;
+  const label = makeEvent('labeled', USERS.dana, 30, { label: { name: 'x', color: '000000' } });
+  // What the server sends for a pull request: committed (author.date only), reviewed
+  // (submitted_at) and line-commented entries, none with created_at.
+  const serverCopies = [
+    { event: 'committed', sha: 'abc', author: { name: 'dana', email: 'd@x', date: '2026-12-06T10:00:00Z' } },
+    { event: 'reviewed', id: 9, state: 'commented', submitted_at: '2026-12-06T11:00:00Z' },
+    { event: 'line-commented', comments: [] },
+  ] as unknown as Parameters<typeof buildPullEntries>[0];
+  const entries = buildPullEntries([label, ...serverCopies], mp.reviews, mp.commits);
+  const kinds = entries.map((e) => (e.kind === 'commits' ? `commits:${e.commits.length}` : e.kind));
+  assert.deepEqual(kinds, ['labels', 'commits:2', 'review', 'commits:1', 'review']);
+});
+
 test('pull rows take labels and assignees from the issue side; page filters apply', () => {
   const mp = PULLS.find((p) => p.pull.number === 46)!;
   const issue = issues.find((i) => i.number === 46);

@@ -20,6 +20,9 @@ export type TimelineEntry =
   | { kind: 'review'; key: string; review: Review }
   | { kind: 'commits'; key: string; actor: SimpleUser | null; createdAt: string; commits: Commit[] };
 
+/** Pull request timeline events that carry no `created_at` and are rendered from their own endpoints. */
+const PULL_OWN_EVENTS = new Set<string>(['committed', 'reviewed', 'line-commented', 'commit-commented']);
+
 const NAMES = { comment: 'commented', labels: 'labeled', assignees: 'assigned', review: 'reviewed', commits: 'committed' } as const;
 const eventName = (e: TimelineEntry) => (e.kind === 'event' ? e.item.event : NAMES[e.kind]);
 
@@ -56,7 +59,10 @@ export function buildPullEntries(items: TimelineItem[], reviews: Review[], commi
       }),
     ),
   ];
-  const all = [...buildEntries(items), ...extra]
+  // The pull request timeline also lists commits, reviews and review comments; they come from
+  // their own endpoints above (with their own dates), so skip the timeline's copies.
+  const own = items.filter((i) => !PULL_OWN_EVENTS.has(i.event));
+  const all = [...buildEntries(own), ...extra]
     .map((e, i) => ({ e, i, t: entryTime(e) }))
     .sort((a, b) => (a.t || 0) - (b.t || 0) || a.i - b.i)
     .map((x) => x.e);
@@ -109,6 +115,9 @@ export function buildEntries(items: TimelineItem[]): TimelineEntry[] {
         });
       continue;
     }
+    // An entry without a usable date (an event type this page does not know) is left out rather
+    // than crashing the date formatting.
+    if (!Number.isFinite(Date.parse(item.created_at ?? ''))) continue;
     out.push({ kind: 'event', key: `e${item.id}`, item });
   }
   return out;
