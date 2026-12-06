@@ -68,6 +68,27 @@ pub fn required_permission(action: Action) -> Option<(&'static str, Level)> {
         Action::ReadStatuses => Some(("statuses", Level::Read)),
         Action::ReadDeployments => Some(("deployments", Level::Read)),
         Action::ReadChecks => Some(("checks", Level::Read)),
+        Action::ReadIssues => Some(("issues", Level::Read)),
+        Action::WriteIssues => Some(("issues", Level::Write)),
+        Action::ReadPullRequests => Some(("pull_requests", Level::Read)),
+        Action::WritePullRequests => Some(("pull_requests", Level::Write)),
+        Action::ReadDiscussions => Some(("discussions", Level::Read)),
+        Action::WriteDiscussions => Some(("discussions", Level::Write)),
+        Action::ReadActions => Some(("actions", Level::Read)),
+        Action::WriteActions => Some(("actions", Level::Write)),
+        Action::ReadSecrets => Some(("secrets", Level::Read)),
+        Action::WriteSecrets => Some(("secrets", Level::Write)),
+        Action::ReadVariables => Some(("actions_variables", Level::Read)),
+        Action::WriteVariables => Some(("actions_variables", Level::Write)),
+        Action::ReadPages => Some(("pages", Level::Read)),
+        Action::WritePages => Some(("pages", Level::Write)),
+        // `pages: write`, plus `administration: write` (`decide`).
+        Action::AdminPages => Some(("pages", Level::Write)),
+        Action::ReadRepoHooks => Some(("repository_hooks", Level::Read)),
+        Action::WriteRepoHooks | Action::AdminRepoHooks => Some(("repository_hooks", Level::Write)),
+        // `contents: read`, plus all repositories and `administration:
+        // write` (`decide`).
+        Action::Fork => Some(("contents", Level::Read)),
         Action::AdminRepo => None,
     }
 }
@@ -82,11 +103,7 @@ pub fn decide(
     repo_owner: Account,
     repo_public: bool,
 ) -> Decision {
-    if matches!(
-        action,
-        Action::ReadRefs | Action::ReadMetadata | Action::ReadStatuses | Action::ReadDeployments | Action::ReadChecks
-    ) && repo_public
-    {
+    if action.public_read() && repo_public {
         return Decision::Allow;
     }
     if action == Action::ReadMetadata {
@@ -98,7 +115,16 @@ pub fn decide(
     let levels = repository_permission_levels(grant, repo, repo_owner);
     let at_least = |r: &str, min: Level| levels.get(r).is_some_and(|l| *l >= min);
     let contents_too = action != Action::WriteWorkflowRef || at_least("contents", Level::Write);
-    if at_least(resource, min) && contents_too {
+    let administration_too = match action {
+        Action::AdminPages => at_least("administration", Level::Write),
+        // `installed_on_all_repositories?` on the repository's owner.
+        Action::Fork => {
+            grant.repositories == crate::installation::RepositorySelection::All
+                && at_least("administration", Level::Write)
+        }
+        _ => true,
+    };
+    if at_least(resource, min) && contents_too && administration_too {
         Decision::Allow
     } else {
         Decision::Deny
@@ -264,5 +290,47 @@ mod tests {
         );
         assert_eq!(p.account_credential(&acct::UPDATE_ORG, &o), Err(Some("Resource not accessible by integration")));
         assert_eq!(p.account_credential(&acct::UPDATE_ORG, &AccountFacts { id: 11, is_org: true }), Err(None));
+    }
+
+    /// Installations on the repository-resource actions: each needs its
+    /// permission; public reads are open to any app; pages admin and fork
+    /// need more.
+    #[test]
+    fn resource_actions_need_their_permission() {
+        let owner = Account::org(10);
+        let r1 = RepoId::new(1).unwrap();
+        #[rustfmt::skip]
+        let table: &[(&str, Action, Action)] = &[
+            ("issues", Action::ReadIssues, Action::WriteIssues),
+            ("pull_requests", Action::ReadPullRequests, Action::WritePullRequests),
+            ("discussions", Action::ReadDiscussions, Action::WriteDiscussions),
+            ("actions", Action::ReadActions, Action::WriteActions),
+            ("secrets", Action::ReadSecrets, Action::WriteSecrets),
+            ("actions_variables", Action::ReadVariables, Action::WriteVariables),
+            ("pages", Action::ReadPages, Action::WritePages),
+            ("repository_hooks", Action::ReadRepoHooks, Action::AdminRepoHooks),
+        ];
+        let sel = || RepositorySelection::Selected([r1].into_iter().collect());
+        for (perm, read, write) in table {
+            let r = grant(&[(perm, Level::Read)], sel());
+            let w = grant(&[(perm, Level::Write)], sel());
+            assert_eq!(decide(&r, *read, r1, owner, false), Decision::Allow, "{perm}");
+            assert_eq!(decide(&r, *write, r1, owner, false), Decision::Deny, "{perm}");
+            assert_eq!(decide(&w, *write, r1, owner, false), Decision::Allow, "{perm}");
+        }
+        let none = grant(&[], sel());
+        for a in [Action::ReadIssues, Action::ReadPullRequests, Action::ReadDiscussions, Action::ReadActions] {
+            assert_eq!(decide(&none, a, r1, owner, true), Decision::Allow, "{a:?} public");
+        }
+        for a in [Action::ReadSecrets, Action::ReadVariables, Action::ReadPages, Action::ReadRepoHooks] {
+            assert_eq!(decide(&none, a, r1, owner, true), Decision::Deny, "{a:?} never public");
+        }
+        let pages = grant(&[("pages", Level::Write)], sel());
+        assert_eq!(decide(&pages, Action::AdminPages, r1, owner, false), Decision::Deny);
+        let pages = grant(&[("pages", Level::Write), ("administration", Level::Write)], sel());
+        assert_eq!(decide(&pages, Action::AdminPages, r1, owner, false), Decision::Allow);
+        let fork = [("contents", Level::Read), ("administration", Level::Write)];
+        assert_eq!(decide(&grant(&fork, sel()), Action::Fork, r1, owner, false), Decision::Deny);
+        assert_eq!(decide(&grant(&fork, RepositorySelection::All), Action::Fork, r1, owner, false), Decision::Allow);
     }
 }

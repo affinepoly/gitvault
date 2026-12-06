@@ -208,6 +208,18 @@ impl<S: AbilityStore> AbilityAuthorizer<S> {
             _ => Decision::Deny,
         }
     }
+    /// Read access without the public shortcut: the user must hold read.
+    fn signed_in_read(&self, principal: &Principal, repo: RepoId) -> Decision {
+        let Some(id) = principal.user_id() else { return Decision::Deny };
+        match self.store.repo(repo) {
+            Ok(Some(f)) if f.visibility == Visibility::Public => Decision::Allow,
+            Ok(Some(_)) => match effective_permission(&self.store, id, repo) {
+                Ok(eff) if eff.at_least(AbilityAction::Read) => Decision::Allow,
+                _ => Decision::Deny,
+            },
+            _ => Decision::Deny,
+        }
+    }
     /// Separate from `AdminRepo` because legacy treats it as its own fine-grained permission.
     pub fn bypass_branch_protection(&self, principal: &Principal, repo: RepoId) -> Decision {
         self.allow(principal, Level::BypassBranchProtection, repo)
@@ -221,7 +233,29 @@ impl<S: AbilityStore> Authorizer for AbilityAuthorizer<S> {
             | Action::ReadMetadata
             | Action::ReadStatuses
             | Action::ReadDeployments
-            | Action::ReadChecks => Level::Read,
+            | Action::ReadChecks
+            | Action::ReadIssues
+            | Action::ReadPullRequests
+            | Action::ReadDiscussions
+            | Action::ReadActions => Level::Read,
+            // `repo_pages_reader` and `repo_forker` need a user: a signed-in
+            // reader.
+            Action::ReadPages | Action::Fork => return self.signed_in_read(principal, repo),
+            // Coarse write (`parent.async_permit?(actor, :write)`).
+            Action::WriteIssues
+            | Action::WritePullRequests
+            | Action::WriteDiscussions
+            | Action::WriteActions
+            | Action::WritePages
+            // `contents.writable_by?(user)` (secrets and variables).
+            | Action::ReadSecrets
+            | Action::WriteSecrets
+            | Action::ReadVariables
+            | Action::WriteVariables => Level::Write,
+            // `async_can_toggle_page_settings?`, `async_can_manage_webhooks?`.
+            Action::AdminPages | Action::ReadRepoHooks | Action::WriteRepoHooks | Action::AdminRepoHooks => {
+                Level::Admin
+            }
             // A user who may write may write workflow files; only credentials
             // need more (`workflow` scope, `workflows: write`).
             Action::WriteRef

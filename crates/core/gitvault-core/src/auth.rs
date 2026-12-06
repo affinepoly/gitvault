@@ -379,6 +379,102 @@ pub enum Action {
     /// custom roles can grant it without admin, and archived or locked
     /// repositories deny it even to admins.
     BypassBranchProtection,
+
+    // Repository resources. Unless noted: everyone on a public repository
+    // for the reads (`access.allow(:everyone) { resource.public? }`); for a
+    // user the repository's coarse permission (`IntegrationInstallation::
+    // AbilityCollection#async_has_coarse_grained_permission?`: read for the
+    // reads, write for the writes); classic tokens `oauth_allows_access?`
+    // (`repo`, or `public_repo` on a public repository); fine-grained
+    // tokens and apps the resource's permission at that level.
+    /// Read issues and their comments (`issue_reader`, `roles.rb:2588`).
+    ReadIssues,
+    /// Create or change issues (`issue_writer`, `roles.rb:2596`):
+    /// `issues: write`.
+    WriteIssues,
+    /// Read pull requests (`pull_request_reader`, `roles.rb:2956`).
+    ReadPullRequests,
+    /// Create or change pull requests (`pull_request_writer`,
+    /// `roles.rb:2965`): `pull_requests: write`.
+    WritePullRequests,
+    /// Read discussions (`list_discussions`, `discussions_access.rb:24`,
+    /// `repo_discussion_reader`).
+    ReadDiscussions,
+    /// Create or change discussions (`discussions: write`).
+    WriteDiscussions,
+    /// Read workflows, runs, jobs and artifacts (`read_actions`,
+    /// `actions_access.rb:11`, `actions_reader`, `roles.rb:3575`): users by
+    /// `contents` (read), granular actors `actions: read`.
+    ReadActions,
+    /// Run, cancel or delete workflow runs (`actions_writer`,
+    /// `roles.rb:3622`): users by `contents` (write), granular actors
+    /// `actions: write`.
+    WriteActions,
+    /// List repository secrets, names only (`repo_actions_secrets_reader`,
+    /// `roles.rb:4030`): never public; users need write access (`contents`
+    /// writable); classic tokens the `repo` scope (never `public_repo`);
+    /// granular actors `secrets: read`.
+    ReadSecrets,
+    /// Create, update or delete repository secrets
+    /// (`repo_actions_secrets_writer`, `roles.rb:4016`): as `ReadSecrets`
+    /// with `secrets: write`.
+    WriteSecrets,
+    /// Read repository variables (`repo_actions_variables_reader`,
+    /// `roles.rb:4289`): as `ReadSecrets` with `actions_variables: read`.
+    ReadVariables,
+    /// Change repository variables (`repo_actions_variables_writer`,
+    /// `roles.rb:4275`): `actions_variables: write`.
+    WriteVariables,
+    /// Read the Pages site (`read_pages`, `repos_access.rb:455`,
+    /// `repo_pages_reader`, `roles.rb:728`): never public (a signed-in
+    /// user); `pages: read`.
+    ReadPages,
+    /// Request builds, deploy (`write_pages`, `repo_pages_writer`,
+    /// `roles.rb:735`): `pages: write`.
+    WritePages,
+    /// Create, configure or delete the Pages site (`admin_pages`,
+    /// `repo_pages_admin`, `roles.rb:742-756`): users need admin
+    /// (`async_can_toggle_page_settings?`; maintainers through an enterprise
+    /// organization are not modelled); granular actors `pages: write` and
+    /// `administration: write`.
+    AdminPages,
+    /// Read repository webhooks (`repo_hook_reader`, `roles.rb:1028`, scope
+    /// `read:repo_hook`, no `oauth_allows_access?`): never public; users
+    /// need `can_manage_webhooks?` (admin); granular actors
+    /// `repository_hooks: read`.
+    ReadRepoHooks,
+    /// Create or change webhooks (`repo_hook_writer`, scope
+    /// `write:repo_hook`): `repository_hooks: write`.
+    WriteRepoHooks,
+    /// Delete webhooks (`repo_hook_admin`, scope `admin:repo_hook`):
+    /// `repository_hooks: write`.
+    AdminRepoHooks,
+    /// Fork the repository (`create_fork`, `repos_access.rb:117`,
+    /// `repo_forker`, `roles.rb:933-951`): `oauth_allows_access?` and
+    /// `contents` readable; granular actors also need every repository of
+    /// their target (`installed_on_all_repositories?`) and `administration:
+    /// write`. Forking into an organization also needs
+    /// `org.can_create_repository?`, which the endpoint checks.
+    Fork,
+}
+
+impl Action {
+    /// The reads that `access.allow(:everyone) { resource.public? }` grants
+    /// on a public repository, whatever the credential.
+    pub fn public_read(self) -> bool {
+        matches!(
+            self,
+            Action::ReadRefs
+                | Action::ReadMetadata
+                | Action::ReadStatuses
+                | Action::ReadDeployments
+                | Action::ReadChecks
+                | Action::ReadIssues
+                | Action::ReadPullRequests
+                | Action::ReadDiscussions
+                | Action::ReadActions
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

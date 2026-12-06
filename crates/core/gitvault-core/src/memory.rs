@@ -362,19 +362,37 @@ impl From<Action> for ActionKey {
             | Action::ReadMetadata
             | Action::ReadStatuses
             | Action::ReadDeployments
-            | Action::ReadChecks => Self::Read,
+            | Action::ReadChecks
+            | Action::ReadIssues
+            | Action::ReadPullRequests
+            | Action::ReadDiscussions
+            | Action::ReadActions
+            | Action::ReadPages
+            | Action::Fork => Self::Read,
             Action::WriteRef
             | Action::WriteWorkflowRef
             | Action::WriteStatuses
             | Action::WriteDeployments
-            | Action::WriteChecks => Self::Write,
-            Action::AdminRepo | Action::BypassBranchProtection | Action::EditRepo | Action::DeleteRepo => Self::Admin,
+            | Action::WriteChecks
+            | Action::WriteIssues
+            | Action::WritePullRequests
+            | Action::WriteDiscussions
+            | Action::WriteActions
+            | Action::WritePages
+            | Action::ReadSecrets
+            | Action::WriteSecrets
+            | Action::ReadVariables
+            | Action::WriteVariables => Self::Write,
+            Action::AdminRepo
+            | Action::BypassBranchProtection
+            | Action::EditRepo
+            | Action::DeleteRepo
+            | Action::AdminPages
+            | Action::ReadRepoHooks
+            | Action::WriteRepoHooks
+            | Action::AdminRepoHooks => Self::Admin,
         }
     }
-}
-
-fn action_is_read(a: Action) -> bool {
-    ActionKey::from(a) == ActionKey::Read
 }
 
 impl MemGrants {
@@ -389,7 +407,7 @@ impl MemGrants {
 
 impl Authorizer for MemGrants {
     fn decide(&self, principal: &Principal, action: Action, repo: RepoId) -> Decision {
-        if action_is_read(action) && self.public.lock().unwrap().contains(&repo) {
+        if action.public_read() && self.public.lock().unwrap().contains(&repo) {
             return Decision::Allow;
         }
         // User layer only: a principal carrying a credential grant is denied
@@ -399,24 +417,12 @@ impl Authorizer for MemGrants {
             Some(id) => {
                 let grants = self.grants.lock().unwrap();
                 let has = |k: ActionKey| grants.contains(&(id, k, repo));
-                // Admin implies write; write implies read.
-                match action {
-                    Action::ReadRefs
-                    | Action::ReadMetadata
-                    | Action::ReadStatuses
-                    | Action::ReadDeployments
-                    | Action::ReadChecks => {
-                        has(ActionKey::Read) || has(ActionKey::Write) || has(ActionKey::Admin)
-                    }
-                    Action::WriteRef
-                    | Action::WriteWorkflowRef
-                    | Action::WriteStatuses
-                    | Action::WriteDeployments
-                    | Action::WriteChecks => has(ActionKey::Write) || has(ActionKey::Admin),
-                    // The fake treats bypass as part of admin.
-                    Action::AdminRepo | Action::BypassBranchProtection | Action::EditRepo | Action::DeleteRepo => {
-                        has(ActionKey::Admin)
-                    }
+                // Admin implies write; write implies read. The fake treats
+                // bypass as part of admin.
+                match ActionKey::from(action) {
+                    ActionKey::Read => has(ActionKey::Read) || has(ActionKey::Write) || has(ActionKey::Admin),
+                    ActionKey::Write => has(ActionKey::Write) || has(ActionKey::Admin),
+                    ActionKey::Admin => has(ActionKey::Admin),
                 }
             }
         };

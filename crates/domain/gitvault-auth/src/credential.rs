@@ -53,6 +53,31 @@ fn has(granted: &[String], scope: &str) -> bool {
     scopes::satisfies_any(granted, &[scope])
 }
 
+/// The fine-grained permission a repository-resource action needs, for the
+/// actions that map to exactly one.
+fn resource_permission(action: Action) -> Option<(&'static str, PermissionLevel)> {
+    use PermissionLevel::{Read, Write};
+    Some(match action {
+        Action::ReadIssues => ("issues", Read),
+        Action::WriteIssues => ("issues", Write),
+        Action::ReadPullRequests => ("pull_requests", Read),
+        Action::WritePullRequests => ("pull_requests", Write),
+        Action::ReadDiscussions => ("discussions", Read),
+        Action::WriteDiscussions => ("discussions", Write),
+        Action::ReadActions => ("actions", Read),
+        Action::WriteActions => ("actions", Write),
+        Action::ReadSecrets => ("secrets", Read),
+        Action::WriteSecrets => ("secrets", Write),
+        Action::ReadVariables => ("actions_variables", Read),
+        Action::WriteVariables => ("actions_variables", Write),
+        Action::ReadPages => ("pages", Read),
+        Action::WritePages => ("pages", Write),
+        Action::ReadRepoHooks => ("repository_hooks", Read),
+        Action::WriteRepoHooks | Action::AdminRepoHooks => ("repository_hooks", Write),
+        _ => return None,
+    })
+}
+
 /// `oauth_allows_access?(user, repo)`.
 fn oauth_allows_access(granted: &[String], repo: &RepoFacts) -> bool {
     has(granted, if repo.public { "public_repo" } else { "repo" })
@@ -68,11 +93,7 @@ impl CredentialGrant for TokenGrant {
 
     fn permits(&self, action: Action, repo: &RepoFacts) -> bool {
         // `access.allow(:everyone) { resource.public? }` on every read.
-        if matches!(
-            action,
-            Action::ReadRefs | Action::ReadMetadata | Action::ReadStatuses | Action::ReadDeployments | Action::ReadChecks
-        ) && repo.public
-        {
+        if action.public_read() && repo.public {
             return true;
         }
         match self {
@@ -99,12 +120,34 @@ impl CredentialGrant for TokenGrant {
                     Action::ReadStatuses => has(scopes, "repo:status"),
                     Action::ReadDeployments => has(scopes, "repo_deployment"),
                     Action::ReadChecks => base,
+                    // Secrets and variables: `repo` whatever the visibility
+                    // (a `public_repo` token never reaches them).
+                    Action::ReadSecrets | Action::WriteSecrets | Action::ReadVariables | Action::WriteVariables => {
+                        has(scopes, "repo")
+                    }
+                    // `role :repo_hook_*, scope: "...:repo_hook"`
+                    // (roles.rb:1028-1052), without `oauth_allows_access?`.
+                    Action::ReadRepoHooks => has(scopes, "read:repo_hook"),
+                    Action::WriteRepoHooks => has(scopes, "write:repo_hook"),
+                    Action::AdminRepoHooks => has(scopes, "admin:repo_hook"),
                     Action::ReadRefs
                     | Action::ReadMetadata
                     | Action::WriteRef
                     | Action::AdminRepo
                     | Action::EditRepo
-                    | Action::BypassBranchProtection => base,
+                    | Action::BypassBranchProtection
+                    | Action::ReadIssues
+                    | Action::WriteIssues
+                    | Action::ReadPullRequests
+                    | Action::WritePullRequests
+                    | Action::ReadDiscussions
+                    | Action::WriteDiscussions
+                    | Action::ReadActions
+                    | Action::WriteActions
+                    | Action::ReadPages
+                    | Action::WritePages
+                    | Action::AdminPages
+                    | Action::Fork => base,
                 }
             }
             TokenGrant::FineGrained(access) => {
@@ -126,6 +169,36 @@ impl CredentialGrant for TokenGrant {
                     Action::ReadStatuses => grant.allows("statuses", PermissionLevel::Read),
                     Action::ReadDeployments => grant.allows("deployments", PermissionLevel::Read),
                     Action::ReadChecks => grant.allows("checks", PermissionLevel::Read),
+                    Action::AdminPages => {
+                        grant.allows("pages", PermissionLevel::Write)
+                            && grant.allows("administration", PermissionLevel::Write)
+                    }
+                    // `actor.installed_on_all_repositories? &&
+                    // permissions["administration"] == :write`.
+                    Action::Fork => {
+                        grant.allows("contents", PermissionLevel::Read)
+                            && grant.repository_selection == crate::token::RepositorySelection::All
+                            && grant.allows("administration", PermissionLevel::Write)
+                    }
+                    Action::ReadIssues
+                    | Action::WriteIssues
+                    | Action::ReadPullRequests
+                    | Action::WritePullRequests
+                    | Action::ReadDiscussions
+                    | Action::WriteDiscussions
+                    | Action::ReadActions
+                    | Action::WriteActions
+                    | Action::ReadSecrets
+                    | Action::WriteSecrets
+                    | Action::ReadVariables
+                    | Action::WriteVariables
+                    | Action::ReadPages
+                    | Action::WritePages
+                    | Action::ReadRepoHooks
+                    | Action::WriteRepoHooks
+                    | Action::AdminRepoHooks => {
+                        resource_permission(action).is_some_and(|(permission, level)| grant.allows(permission, level))
+                    }
                     // Repository administration is not one fine-grained
                     // permission in legacy; fail closed (as gitvault-apps does).
                     Action::AdminRepo => false,
@@ -519,5 +592,96 @@ mod tests {
                 assert!(scopes::find(name).is_some(), "{}: {name}", s.verb);
             }
         }
+    }
+
+    /// Classic scopes for the repository-resource actions: `(scopes, action,
+    /// public repository, allowed)`.
+    #[test]
+    fn classic_scopes_on_repository_resources() {
+        #[rustfmt::skip]
+        let table: &[(&[&str], Action, bool, bool)] = &[
+            (&["repo"], Action::WriteIssues, false, true),
+            (&["public_repo"], Action::WriteIssues, false, false),
+            (&["public_repo"], Action::WriteIssues, true, true),
+            (&[], Action::ReadIssues, true, true),
+            (&[], Action::ReadIssues, false, false),
+            (&["public_repo"], Action::WritePullRequests, true, true),
+            (&["repo"], Action::WriteDiscussions, false, true),
+            (&["public_repo"], Action::WriteActions, true, true),
+            (&[], Action::ReadActions, true, true),
+            // Secrets and variables: `repo`, never `public_repo`.
+            (&["repo"], Action::ReadSecrets, false, true),
+            (&["repo"], Action::WriteSecrets, true, true),
+            (&["public_repo"], Action::ReadSecrets, true, false),
+            (&["public_repo"], Action::WriteVariables, true, false),
+            (&["repo"], Action::WriteVariables, false, true),
+            // Pages: `oauth_allows_access?`, never public by itself.
+            (&[], Action::ReadPages, true, false),
+            (&["public_repo"], Action::AdminPages, true, true),
+            (&["public_repo"], Action::AdminPages, false, false),
+            // Hooks: the `*:repo_hook` family only.
+            (&["repo"], Action::ReadRepoHooks, false, false),
+            (&["read:repo_hook"], Action::ReadRepoHooks, false, true),
+            (&["read:repo_hook"], Action::WriteRepoHooks, false, false),
+            (&["write:repo_hook"], Action::ReadRepoHooks, true, true),
+            (&["write:repo_hook"], Action::WriteRepoHooks, true, true),
+            (&["write:repo_hook"], Action::AdminRepoHooks, true, false),
+            (&["admin:repo_hook"], Action::AdminRepoHooks, false, true),
+            // Fork: `oauth_allows_access?`.
+            (&["public_repo"], Action::Fork, true, true),
+            (&["public_repo"], Action::Fork, false, false),
+            (&["repo"], Action::Fork, false, true),
+        ];
+        for (scopes, action, public, want) in table {
+            assert_eq!(classic(scopes).permits(*action, &repo(*public)), *want, "{scopes:?} {action:?} public={public}");
+        }
+    }
+
+    /// Fine-grained permissions for the repository-resource actions.
+    #[test]
+    fn fine_grained_permissions_on_repository_resources() {
+        use PermissionLevel::{Read, Write};
+        let token = |perms: &[(&str, PermissionLevel)], selection: RepositorySelection| {
+            TokenGrant::FineGrained(FineGrantedAccess {
+                grants: vec![Grant {
+                    target: Target::Organization(10),
+                    repository_selection: selection,
+                    repository_ids: vec![5],
+                    permissions: perms.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
+                }],
+            })
+        };
+        #[rustfmt::skip]
+        let table: &[(&str, Action, Action)] = &[
+            ("issues", Action::ReadIssues, Action::WriteIssues),
+            ("pull_requests", Action::ReadPullRequests, Action::WritePullRequests),
+            ("discussions", Action::ReadDiscussions, Action::WriteDiscussions),
+            ("actions", Action::ReadActions, Action::WriteActions),
+            ("secrets", Action::ReadSecrets, Action::WriteSecrets),
+            ("actions_variables", Action::ReadVariables, Action::WriteVariables),
+            ("pages", Action::ReadPages, Action::WritePages),
+            ("repository_hooks", Action::ReadRepoHooks, Action::WriteRepoHooks),
+        ];
+        let private = repo(false);
+        for (perm, read, write) in table {
+            let r = token(&[(perm, Read)], RepositorySelection::Subset);
+            let w = token(&[(perm, Write)], RepositorySelection::Subset);
+            let other = token(&[("contents", Write)], RepositorySelection::Subset);
+            assert!(r.permits(*read, &private), "{perm} read");
+            assert!(!r.permits(*write, &private), "{perm} read cannot write");
+            assert!(w.permits(*read, &private) && w.permits(*write, &private), "{perm} write");
+            assert!(!other.permits(*read, &private), "{perm} needs its own permission");
+        }
+        let hooks = token(&[("repository_hooks", Write)], RepositorySelection::Subset);
+        assert!(hooks.permits(Action::AdminRepoHooks, &private));
+        // Pages admin: pages and administration.
+        assert!(!token(&[("pages", Write)], RepositorySelection::Subset).permits(Action::AdminPages, &private));
+        assert!(token(&[("pages", Write), ("administration", Write)], RepositorySelection::Subset)
+            .permits(Action::AdminPages, &private));
+        // Fork: contents, administration, and every repository.
+        let fork = [("contents", Read), ("administration", Write)];
+        assert!(!token(&fork, RepositorySelection::Subset).permits(Action::Fork, &private));
+        assert!(token(&fork, RepositorySelection::All).permits(Action::Fork, &private));
+        assert!(!token(&[("contents", Read)], RepositorySelection::All).permits(Action::Fork, &private));
     }
 }

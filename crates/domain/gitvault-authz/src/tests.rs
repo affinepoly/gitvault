@@ -276,3 +276,77 @@ fn token_principals_need_the_credential_layer() {
         }
     }
 }
+
+/// The user layer of the repository-resource actions: the minimum preset
+/// role per action (`IntegrationInstallation::AbilityCollection` coarse
+/// permissions: read for reads, write for writes; secrets and variables
+/// `contents.writable_by?`; pages admin and repository hooks admin).
+#[test]
+fn resource_actions_follow_the_role_table() {
+    use RepoRole::*;
+    #[rustfmt::skip]
+    let table: &[(Action, Option<RepoRole>)] = &[
+        (Action::ReadIssues, Some(Read)),
+        (Action::WriteIssues, Some(Write)),
+        (Action::ReadPullRequests, Some(Read)),
+        (Action::WritePullRequests, Some(Write)),
+        (Action::ReadDiscussions, Some(Read)),
+        (Action::WriteDiscussions, Some(Write)),
+        (Action::ReadActions, Some(Read)),
+        (Action::WriteActions, Some(Write)),
+        (Action::ReadSecrets, Some(Write)),
+        (Action::WriteSecrets, Some(Write)),
+        (Action::ReadVariables, Some(Write)),
+        (Action::WriteVariables, Some(Write)),
+        (Action::ReadPages, Some(Read)),
+        (Action::WritePages, Some(Write)),
+        (Action::AdminPages, Some(Admin)),
+        (Action::ReadRepoHooks, Some(Admin)),
+        (Action::WriteRepoHooks, Some(Admin)),
+        (Action::AdminRepoHooks, Some(Admin)),
+        (Action::Fork, Some(Read)),
+    ];
+    for (action, min) in table {
+        for held in [None, Some(Read), Some(Triage), Some(Write), Some(Maintain), Some(Admin)] {
+            let (a, repo) = org_repo(Visibility::Private);
+            if let Some(h) = held {
+                a.store().grant_user(ALICE, repo, RoleRef::Preset(h));
+            }
+            let want = match (held, min) {
+                (Some(h), Some(m)) if h >= *m => Decision::Allow,
+                _ => Decision::Deny,
+            };
+            assert_eq!(d(&a, &who(ALICE), *action, repo), want, "{action:?} with {held:?}");
+        }
+    }
+}
+
+#[test]
+fn resource_reads_on_public_repositories() {
+    let (a, repo) = org_repo(Visibility::Public);
+    for action in [Action::ReadIssues, Action::ReadPullRequests, Action::ReadDiscussions, Action::ReadActions] {
+        assert_eq!(d(&a, &Principal::Anonymous, action, repo), Decision::Allow, "{action:?}");
+    }
+    // Pages and forks need a signed-in user; secrets, variables and hooks
+    // are never public.
+    for action in [Action::ReadPages, Action::Fork] {
+        assert_eq!(d(&a, &Principal::Anonymous, action, repo), Decision::Deny, "{action:?}");
+        assert_eq!(d(&a, &who(ALICE), action, repo), Decision::Allow, "{action:?}");
+    }
+    for action in [Action::ReadSecrets, Action::ReadVariables, Action::ReadRepoHooks, Action::WriteIssues] {
+        assert_eq!(d(&a, &who(ALICE), action, repo), Decision::Deny, "{action:?}");
+    }
+}
+
+#[test]
+fn resource_writes_stop_on_archived_repositories() {
+    let s = MemAbilityStore::new();
+    let repo = r(7);
+    s.put_repo(repo, RepoFacts { owner: Owner::Org(ORG), visibility: Visibility::Private, archived: true, locked: false });
+    s.grant_user(ALICE, repo, RoleRef::Preset(RepoRole::Admin));
+    let a = AbilityAuthorizer::new(s);
+    assert_eq!(d(&a, &who(ALICE), Action::ReadIssues, repo), Decision::Allow);
+    for action in [Action::WriteIssues, Action::WriteSecrets, Action::WritePages] {
+        assert_eq!(d(&a, &who(ALICE), action, repo), Decision::Deny, "{action:?}");
+    }
+}
