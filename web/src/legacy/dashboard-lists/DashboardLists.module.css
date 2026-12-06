@@ -1,0 +1,29 @@
+/* packages/dashboard-lists/DashboardLists.module.css: rules written again (the dump only kept the
+   class-name map). Only the classes used by the ported lists are defined. */
+
+.commentIcon,
+.commentIconWithIndicator {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-4);
+  color: var(--fgColor-muted);
+  font-size: var(--text-body-size-small);
+}
+
+/* Blue dot on the comment icon when there is activity the viewer has not read. */
+.commentIconWithIndicator::before {
+  content: '';
+  position: absolute;
+  top: -2px;
+  left: 10px;
+  width: 8px;
+  height: 8px;
+  background-color: var(--bgColor-accent-emphasis);
+  border: 2px solid var(--bgColor-default);
+  border-radius: 50%;
+}
+
+.ActionMenuButton {
+  color: var(--fgColor-muted);
+}

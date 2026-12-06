@@ -1,0 +1,161 @@
+/* packages/dashboard-lists/components/DashboardListView.module.css: the dump only kept the class-name map,
+   so these rules are written again on top of simple-list-view (whose rules survived). */
+
+.List {
+  margin-bottom: var(--base-size-24);
+}
+
+.List .Header.Header {
+  /* Beats Primer Stack's `[data-padding=none]` rule (Header renders a Stack). */
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  padding-block: var(--base-size-8);
+  padding-inline: var(--base-size-16);
+  background-color: var(--bgColor-default);
+}
+
+.Header h2,
+.Header h3 {
+  font-size: var(--text-body-size-medium);
+  font-weight: var(--base-text-weight-semibold);
+  margin: 0;
+}
+
+.Items {
+  margin: 0;
+  padding: 0;
+}
+
+.Item {
+  padding-inline: var(--base-size-16);
+}
+
+.Item:hover,
+.Item:focus-within {
+  background-color: var(--bgColor-muted);
+}
+
+.ItemTitle {
+  color: var(--fgColor-default);
+  text-decoration: none;
+  min-width: 0;
+  grid-area: title;
+}
+
+/* Whole row is clickable, as in legacy. */
+.ItemTitle::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.ItemTitle:hover .ItemTitleInner {
+  color: var(--fgColor-accent);
+  text-decoration: underline;
+}
+
+.ItemTitleInner {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  word-break: break-all;
+  font-weight: var(--base-text-weight-semibold);
+  padding-right: var(--base-size-8);
+}
+
+.ItemLeadingVisual {
+  align-self: start;
+  padding-top: 2px;
+  padding-right: var(--base-size-8);
+}
+
+.ItemDescription {
+  color: var(--fgColor-muted);
+}
+
+.ItemActions {
+  position: relative;
+  z-index: 1;
+  color: var(--fgColor-muted);
+  font-size: var(--text-body-size-small);
+}
+
+.ItemTrailingActions {
+  position: relative;
+  z-index: 1;
+}
+
+.EmptyState {
+  padding: var(--base-size-16);
+}
+
+.emptyTitle {
+  margin: 0;
+  color: var(--fgColor-muted);
+  font-size: var(--text-body-size-medium);
+  text-align: center;
+}
+
+.EmptyStateTitleInner {
+  font-weight: var(--base-text-weight-normal);
+}
+
+.skeletonItem {
+  padding: var(--base-size-12) var(--base-size-16);
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.noItemsIcon {
+  display: block;
+  margin: 0 auto var(--base-size-8);
+  color: var(--fgColor-muted);
+}
+
+.hoverOnly {
+  display: none;
+}
+
+.contextBubbleMenu {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  right: var(--base-size-8);
+  display: flex;
+  gap: var(--base-size-4);
+  padding: var(--base-size-2);
+  background-color: var(--overlay-bgColor);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  box-shadow: var(--shadow-resting-small);
+  transform: translateY(-50%);
+}
+
+.contextBubbleMenuItem {
+  color: var(--fgColor-muted);
+}
+
+@media (hover: hover) {
+  .touchOnly {
+    display: none;
+  }
+  .Item:hover .hoverOnly,
+  .Item:focus-within .hoverOnly {
+    display: block;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.fadeIn {
+  animation: fadeIn 160ms ease-in;
+}

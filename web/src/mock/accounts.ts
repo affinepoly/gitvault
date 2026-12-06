@@ -74,6 +74,13 @@ function searchRepos(q: string): Repository[] {
       if (k === 'archived' && String(r.archived) !== v) return false;
       if (k === 'fork' && v === 'false' && r.fork) return false;
       if (k === 'repo' && r.full_name.toLowerCase() !== v) return false;
+      if (k === 'stars') {
+        const m = v.match(/^(>=?|<=?)?(\d+)$/);
+        const n = Number(m?.[2] ?? 0);
+        const op = m?.[1] ?? '>=';
+        const c = r.stargazers_count;
+        if (!(op === '>' ? c > n : op === '>=' ? c >= n : op === '<' ? c < n : c <= n)) return false;
+      }
     }
     return has([r.name, r.full_name, r.description, ...(r.topics ?? [])], words);
   });
@@ -286,7 +293,19 @@ registerMockRoutes([
     },
   },
 
-  { method: 'GET', path: /^\/search\/repositories$/, handler: (_m, url) => searchResponse(searchRepos(url.searchParams.get('q') ?? '').map((r) => ({ ...r, score: 1 })), url) },
+  {
+    method: 'GET',
+    path: /^\/search\/repositories$/,
+    handler: (_m, url) => {
+      const sort = url.searchParams.get('sort');
+      let list = searchRepos(url.searchParams.get('q') ?? '').map((r) => ({ ...r, score: 1 }));
+      if (sort === 'stars') list = list.sort((a, b) => b.stargazers_count - a.stargazers_count);
+      if (sort === 'forks') list = list.sort((a, b) => b.forks_count - a.forks_count);
+      if (sort === 'updated') list = list.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+      if (url.searchParams.get('order') === 'asc') list.reverse();
+      return searchResponse(list, url);
+    },
+  },
   {
     method: 'GET',
     path: /^\/search\/issues$/,

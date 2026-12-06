@@ -1,0 +1,27 @@
+/* Legacy source: packages/global-navigation/menu/dynamic-content/styles.module.css */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+.groupHeading {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.searchInputWrapper {
+  padding-block: var(--base-size-6);
+  padding-inline: var(--base-size-16);
+}
+
+.searchSpinner {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: var(--base-size-12);
+  translate: 0 -40%; /* Adjust vertical position to visually center spinner due to its non-square aspect ratio (height > width); -40% compensates for the spinner's actual dimensions */
+  pointer-events: none;
+}
