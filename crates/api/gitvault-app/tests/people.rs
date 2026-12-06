@@ -143,3 +143,19 @@ async fn meta_is_mounted_without_markdown() {
         assert_eq!(r.status, StatusCode::NOT_FOUND, "{path}: {}", r.raw);
     }
 }
+
+#[tokio::test]
+async fn audit_log_is_mounted() {
+    let w = world_with(seed_acme);
+    // Not on the enterprise plan: no audit log API.
+    let r = w.send("GET", "/orgs/acme/audit-log", None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+    w.full.people.audit.enterprise_plan_orgs.lock().unwrap().insert(2);
+    // octo owns acme, but a token cannot show `read:audit_log` to the core
+    // grant port: the crate refuses narrowing credentials.
+    let r = w.send("GET", "/orgs/acme/audit-log", None).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.raw);
+    // `forbid: true`: anonymous callers get the 403 as well.
+    let r = w.send_as("GET", "/orgs/acme/audit-log", None, None).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.raw);
+}

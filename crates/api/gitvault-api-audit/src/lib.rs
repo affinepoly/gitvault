@@ -32,6 +32,10 @@ use gitvault_audit::time::Millis;
 use gitvault_core::auth::Principal;
 use gitvault_orgs::{BusinessId, OrgStore, Organization};
 
+/// The audit domain [`AuditBackend::Log`] stores implement, for assemblies
+/// that do not depend on it directly.
+pub use gitvault_audit;
+
 /// Deployment-wide switches.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AuditSettings {

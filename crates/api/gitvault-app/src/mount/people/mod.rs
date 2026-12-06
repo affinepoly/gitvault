@@ -7,11 +7,12 @@
 //! Organizations and teams are the core `MemOrgStore`, tokens the core
 //! token store.
 //!
-//! Mounted: accounts, meta (without `POST /markdown[/raw]`).
+//! Mounted: accounts, audit, meta (without `POST /markdown[/raw]`).
 //!
 //! Held back: see each submodule.
 
 pub mod accounts;
+pub mod audit;
 pub mod meta;
 pub mod users;
 
@@ -21,6 +22,8 @@ use axum::http::Method;
 use axum::Router;
 use serde_json::Value;
 
+use gitvault_api_audit::gitvault_audit::MemAuditLog;
+
 use crate::state::{Core, Full};
 
 // Crates of this group not mounted yet (remove each line when mounting).
@@ -28,7 +31,6 @@ use gitvault_api_apps as _;
 use gitvault_api_oauth as _;
 use gitvault_api_keys as _;
 use gitvault_api_billing as _;
-use gitvault_api_audit as _;
 use gitvault_api_moderation as _;
 use gitvault_api_gists as _;
 use gitvault_api_sso as _;
@@ -36,17 +38,25 @@ use gitvault_api_scim as _;
 
 pub struct Stores {
     pub accounts: accounts::Stores,
+    pub audit: audit::Stores,
     pub meta: meta::Stores,
+    /// The audit log: audit reads it, sso and scim record into it.
+    pub audit_log: MemAuditLog,
 }
 
 impl Stores {
     pub fn new(core: &Arc<Core>) -> Self {
-        Stores { accounts: accounts::Stores::new(core), meta: meta::Stores::new(core) }
+        Stores {
+            accounts: accounts::Stores::new(core),
+            audit: audit::Stores::default(),
+            meta: meta::Stores::new(core),
+            audit_log: MemAuditLog::default(),
+        }
     }
 }
 
 pub fn routes() -> Router<Arc<Full>> {
-    Router::new().merge(accounts::routes()).merge(meta::routes())
+    Router::new().merge(accounts::routes()).merge(audit::routes()).merge(meta::routes())
 }
 
 /// Paths whose handlers authenticate on their own (the auth middleware
