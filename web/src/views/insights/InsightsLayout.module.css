@@ -1,0 +1,41 @@
+/*
+ * Primer Layout (sidebar + main) as the legacy Primer::Alpha::Layout rendered it: stacked on
+ * narrow screens, sidebar 256px from md and 296px from lg, gutter 16px / 24px (lg).
+ */
+.layout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--base-size-16);
+}
+
+.sidebar {
+  min-width: 0;
+}
+
+.main {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+@media (min-width: 768px) {
+  .layout {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+
+  .sidebar {
+    flex: 0 0 256px;
+    width: 256px;
+  }
+}
+
+@media (min-width: 1012px) {
+  .layout {
+    gap: var(--base-size-24);
+  }
+
+  .sidebar {
+    flex-basis: 296px;
+    width: 296px;
+  }
+}

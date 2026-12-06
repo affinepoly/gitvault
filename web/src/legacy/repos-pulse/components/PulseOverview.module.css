@@ -1,0 +1,35 @@
+/*
+ * Written for this port: the legacy PulseOverview used the global `Box`, `Box-header`,
+ * `Box-title` and `Box-row` classes that @primer/css 22 removed. Values follow
+ * @primer/css-legacy src/box/box.scss with @primer/primitives tokens.
+ */
+.box {
+  background-color: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.boxHeader {
+  padding: var(--base-size-16);
+  margin: calc(var(--borderWidth-thin) * -1) calc(var(--borderWidth-thin) * -1) 0;
+  background-color: var(--bgColor-muted);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-top-left-radius: var(--borderRadius-medium);
+  border-top-right-radius: var(--borderRadius-medium);
+}
+
+.boxTitle {
+  font-size: var(--text-body-size-medium);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.boxRow {
+  padding: var(--base-size-16);
+  margin-top: calc(var(--borderWidth-thin) * -1);
+  list-style-type: none;
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.boxRow:first-of-type {
+  border-top-color: transparent;
+}

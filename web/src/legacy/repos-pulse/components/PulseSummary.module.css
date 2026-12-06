@@ -1,0 +1,61 @@
+/* Legacy source: packages/repos-pulse/components/PulseSummary.module.css (copied unchanged). */
+@custom-media --viewportRange-landscape (orientation: landscape);
+@custom-media --viewportRange-narrow (max-width: calc(48rem - 0.02px));
+@custom-media --viewportRange-narrowLandscape ((max-width: calc(63.25rem - 0.02px)) and (max-height: calc(34rem - 0.02px)) and (orientation: landscape));
+@custom-media --viewportRange-portrait (orientation: portrait);
+@custom-media --viewportRange-regular (min-width: 48rem);
+@custom-media --viewportRange-wide (min-width: 87.5rem);
+
+/* Pulse Summary styles */
+.container {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--base-size-16);
+  padding-top: var(--base-size-16);
+}
+
+.summaryBox {
+  flex: 1 1 calc(50% - var(--base-size-8));
+  min-width: 300px;
+  min-height: 206px;
+  background-color: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  padding: var(--base-size-12);
+}
+
+.chartContainer {
+  flex: 1 1 calc(50% - var(--base-size-8));
+  min-width: 300px;
+}
+
+.title {
+  font-size: var(--text-body-size-large);
+  margin: 0 0 var(--base-size-16) 0;
+}
+
+.text {
+  color: var(--fgColor-muted);
+  font-size: var(--text-body-size-large);
+  margin-top: var(--base-size-16);
+  margin-bottom: 0;
+}
+
+.text:last-child {
+  margin-top: var(--base-size-8);
+}
+
+.strong {
+  color: var(--fgColor-default);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.additions {
+  color: var(--fgColor-success);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.deletions {
+  color: var(--fgColor-danger);
+  font-weight: var(--base-text-weight-semibold);
+}

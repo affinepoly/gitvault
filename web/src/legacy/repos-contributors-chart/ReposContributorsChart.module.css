@@ -1,0 +1,60 @@
+/*
+ * Re-written with Primer tokens: the legacy packages/repos-contributors-chart/components/
+ * ReposContributorsChart.module.css only kept its class map (authorDescriptionWrapper,
+ * additionsDeletionsWrapper); routes/Index.module.css and components/Skeleton.module.css are
+ * copied unchanged below.
+ */
+.authorDescriptionWrapper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--base-size-8);
+  align-items: baseline;
+}
+
+.additionsDeletionsWrapper {
+  display: inline-flex;
+  gap: var(--base-size-4);
+}
+
+/* routes/Index.module.css */
+.chartList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-auto-rows: 1fr;
+  gap: var(--base-size-16);
+  max-width: 100%;
+  list-style: none;
+}
+
+.chartListItem {
+  width: 100%;
+  min-width: calc(320px - var(--base-size-16) * 2);
+}
+
+.chartListItem > * {
+  height: 100%;
+}
+
+.titleContainer {
+  flex: 1;
+  min-width: 50%;
+}
+
+/* components/Skeleton.module.css */
+.mainChart {
+  min-height: 256px;
+}
+
+.title {
+  width: 20%;
+}
+
+.subtitle {
+  width: 25%;
+}
+
+.skeletonBox {
+  width: 100%;
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
