@@ -99,25 +99,35 @@ pub struct Need {
 pub const DEFAULT_FORBID: &str = "Must have admin rights to Repository.";
 
 /// `:read_actions` / `:write_actions` (workflows.rb, workflow_runs.rb, jobs.rb,
-/// artifacts.rb, actions_cache.rb).
-pub const READ_ACTIONS: Need = Need { action: Action::ReadRefs, forbid_message: DEFAULT_FORBID };
-pub const WRITE_ACTIONS: Need = Need { action: Action::WriteRef, forbid_message: DEFAULT_FORBID };
-/// `:read/write_actions_secrets_repo` (actions_secrets.rb; actions_ci_cd_errors.rb:16-17).
+/// artifacts.rb, actions_cache.rb; `actions_reader` / `actions_writer`,
+/// roles.rb:3575-3632): users by contents, granular actors `actions`; reads
+/// are open on a public repository.
+pub const READ_ACTIONS: Need = Need { action: Action::ReadActions, forbid_message: DEFAULT_FORBID };
+pub const WRITE_ACTIONS: Need = Need { action: Action::WriteActions, forbid_message: DEFAULT_FORBID };
+/// actions/delete-artifact: `:write_actions` with its own `forbid_message`
+/// (artifacts.rb:227-230).
+pub const DELETE_ARTIFACT: Need =
+    Need { action: Action::WriteActions, forbid_message: "You must have push access to this repository." };
+/// `:read/write_actions_secrets_repo` (actions_secrets.rb; `repo_actions_secrets_reader`
+/// / `_writer`, roles.rb:4016-4042; actions_ci_cd_errors.rb:16-17): never
+/// public; users need write; classic tokens `repo`; granular `secrets`.
 pub const READ_SECRETS: Need = Need {
-    action: Action::WriteRef,
+    action: Action::ReadSecrets,
     forbid_message: "You must have repository read permissions or have the repository secrets fine-grained permission.",
 };
 pub const WRITE_SECRETS: Need = Need {
-    action: Action::WriteRef,
+    action: Action::WriteSecrets,
     forbid_message: "You must have repository write permissions or have the repository secrets fine-grained permission.",
 };
-/// `:read/write_actions_variables_repo` (actions_ci_cd_errors.rb:18-19).
+/// `:read/write_actions_variables_repo` (`repo_actions_variables_reader` /
+/// `_writer`, roles.rb:4274-4300; actions_ci_cd_errors.rb:18-19): as the
+/// secrets, with granular `actions_variables`.
 pub const READ_VARIABLES: Need = Need {
-    action: Action::WriteRef,
+    action: Action::ReadVariables,
     forbid_message: "You must have repository read permissions or have the repository variables fine-grained permission.",
 };
 pub const WRITE_VARIABLES: Need = Need {
-    action: Action::WriteRef,
+    action: Action::WriteVariables,
     forbid_message: "You must have repository write permissions or have the repository variables fine-grained permission.",
 };
 /// `:read/write_actions_runners_repo` (actions_ci_cd_errors.rb:14-15).
@@ -144,17 +154,23 @@ fn allowed<B: ActionsBackend>(b: &B, p: &Principal, a: Action, repo: &RepoInfo) 
 }
 
 /// The caller, then `find_repo!` and `control_access`. A repository the
-/// caller cannot read is a 404; a denied action on a readable public
-/// repository is a 403 with the forbid message (`forbid: repo.public?`);
-/// otherwise a 404 (fundamental 07, decision 9).
+/// caller cannot see (`ReadMetadata`) is a 404. A denied action is a 403
+/// with the credential's message when the credential layer sets one (the
+/// granular authorizer's message wins over `forbid_message`,
+/// authorization.rb:1896-1899); else a 403 with the forbid message on a
+/// public repository (`forbid: repo.public?`); otherwise a 404
+/// (fundamental 07, decision 9).
 pub async fn enter<B: ActionsBackend>(b: &B, r: &Req, need: Need) -> Result<(Principal, RepoInfo), ApiError> {
     let p = principal(&r.auth, b.authn(), &r.headers)?;
     let repo_id = parse_repo_id(r.p("id"))?;
     let repo = b.directory().get(repo_id).await.ok_or_else(ApiError::not_found)?;
-    if !allowed(b, &p, Action::ReadRefs, &repo) {
+    if !allowed(b, &p, Action::ReadMetadata, &repo) {
         return Err(ApiError::not_found());
     }
-    if need.action != Action::ReadRefs && !allowed(b, &p, need.action, &repo) {
+    if !allowed(b, &p, need.action, &repo) {
+        if let Some(message) = b.authz().credential_denial(&p, repo.id) {
+            return Err(ApiError::new(403, message));
+        }
         if b.repo_public(repo.id) {
             return Err(ApiError::new(403, need.forbid_message));
         }

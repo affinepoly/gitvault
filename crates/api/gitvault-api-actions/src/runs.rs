@@ -20,7 +20,7 @@ use gitvault_api::response::ApiError;
 use gitvault_api::shared::node_id::repo_scoped_node_id;
 use gitvault_core::ports::RepoInfo;
 
-use crate::access::{domain, empty, enter, json, nwo, paginate, respond, storage, time, web_base, with_link, Req, READ_ACTIONS, WRITE_ACTIONS};
+use crate::access::{domain, empty, enter, DELETE_ARTIFACT, json, nwo, paginate, respond, storage, time, web_base, with_link, Req, READ_ACTIONS, WRITE_ACTIONS};
 use crate::body;
 use crate::ports::{ActionsStore, JobDetails, RunDetails};
 use crate::workflows::find_workflow;
@@ -511,7 +511,7 @@ pub async fn get_artifact<B: ActionsBackend>(State(b): State<Arc<B>>, r: Req) ->
 /// actions/delete-artifact (artifacts.rb:222).
 pub async fn delete_artifact<B: ActionsBackend>(State(b): State<Arc<B>>, r: Req) -> Response {
     respond(b.config(), async {
-        let (_, repo) = enter(&*b, &r, WRITE_ACTIONS).await?;
+        let (_, repo) = enter(&*b, &r, DELETE_ARTIFACT).await?;
         let a = find_artifact(&*b, &repo, r.p("artifact_id")).await?;
         b.store().delete_artifact(repo.id.get(), a.id).await.map_err(storage)?;
         Ok(empty(204))
