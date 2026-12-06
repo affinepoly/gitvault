@@ -1,0 +1,15 @@
+[package]
+name = "gitvault-git-write"
+description = "Git object writes (blobs, trees, commits, tags, merge commits) built on gitvault-git's public runner. Objects only: refs move through gitvault-core's UpdateRefService."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-git = { path = "../gitvault-git" }
+tempfile = "3"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

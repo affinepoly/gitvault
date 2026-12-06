@@ -715,6 +715,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-git-write"
+version = "0.1.0"
+dependencies = [
+ "gitvault-core",
+ "gitvault-git",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "gitvault-issues"
 version = "0.1.0"
 dependencies = [
