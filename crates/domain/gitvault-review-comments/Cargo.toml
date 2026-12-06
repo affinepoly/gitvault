@@ -1,0 +1,16 @@
+[package]
+name = "gitvault-review-comments"
+description = "Pull request review comments and threads: diff positioning, validation, replies, edits, deletion and reactions."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-issues = { path = "../gitvault-issues" }
+gitvault-pulls = { path = "../gitvault-pulls" }
+gitvault-timeline = { path = "../gitvault-timeline" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
