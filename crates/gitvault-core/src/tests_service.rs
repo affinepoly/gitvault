@@ -3,7 +3,7 @@ mod tests {
     use crate::auth::Principal;
     use crate::error::{ErrorKind, GitError, ServiceError, StorageError};
     use crate::ids::RepoId;
-    use crate::memory::{AllowAll, DenyAll, MemDb, MemHooks, MemProtections, MemReconcile, MemRefs};
+    use crate::memory::{AllowAll, DenyAll, MemDb, MemHooks, MemProtections, MemReconcile, MemRefs, MemRulesets};
     use crate::refs::{Oid, RefName, UpdateRef};
     use crate::service::UpdateRefService;
 
@@ -30,7 +30,7 @@ mod tests {
         refs.set(repo(), &name(), oid(A));
         let (db, rec) = (MemDb::default(), MemReconcile::default());
         let (prot, hooks) = (MemProtections::default(), MemHooks::default());
-        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks };
+        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default() };
 
         let out = svc.update_ref(&Principal::Anonymous, update(A, B)).await.unwrap();
 
@@ -47,7 +47,7 @@ mod tests {
         refs.set(repo(), &name(), oid(A));
         let (db, rec) = (MemDb::default(), MemReconcile::default());
         let (prot, hooks) = (MemProtections::default(), MemHooks::default());
-        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &DenyAll, protections: &prot, hooks: &hooks };
+        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &DenyAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default() };
 
         let err = svc.update_ref(&Principal::Anonymous, update(A, B)).await.unwrap_err();
 
@@ -62,7 +62,7 @@ mod tests {
         refs.set(repo(), &name(), oid(B)); // someone else moved it
         let (db, rec) = (MemDb::default(), MemReconcile::default());
         let (prot, hooks) = (MemProtections::default(), MemHooks::default());
-        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks };
+        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default() };
 
         let err = svc.update_ref(&Principal::Anonymous, update(A, Z)).await.unwrap_err();
 
@@ -82,7 +82,7 @@ mod tests {
         db.fail_next(StorageError::Deadlock);
         let rec = MemReconcile::default();
         let (prot, hooks) = (MemProtections::default(), MemHooks::default());
-        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks };
+        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default() };
 
         let err = svc.update_ref(&Principal::Anonymous, update(A, B)).await.unwrap_err();
 
@@ -98,7 +98,7 @@ mod tests {
         let refs = MemRefs::default();
         let (db, rec) = (MemDb::default(), MemReconcile::default());
         let (prot, hooks) = (MemProtections::default(), MemHooks::default());
-        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks };
+        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default() };
 
         svc.update_ref(&Principal::Anonymous, update(Z, A)).await.unwrap();
 
@@ -116,7 +116,7 @@ mod tests {
         let mut p = BranchProtection::new(1, "main");
         p.block_force_pushes = Some(Default::default()); // A -> B is not a fast-forward here
         prot.add(repo(), p);
-        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks };
+        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default() };
 
         let err = svc.update_ref(&Principal::Anonymous, update(A, B)).await.unwrap_err();
 
@@ -133,7 +133,7 @@ mod tests {
         refs.set(repo(), &name(), oid(A));
         let (db, rec, prot, hooks) = (MemDb::default(), MemReconcile::default(), MemProtections::default(), MemHooks::default());
         hooks.reject_when_name_contains("main", "no pushes to main\n");
-        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks };
+        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default() };
 
         let err = svc.update_ref(&Principal::Anonymous, update(A, B)).await.unwrap_err();
 
@@ -147,10 +147,66 @@ mod tests {
         use crate::refs::RefName;
         let refs = MemRefs::default();
         let (db, rec, prot, hooks) = (MemDb::default(), MemReconcile::default(), MemProtections::default(), MemHooks::default());
-        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks };
+        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default() };
         let cmd = UpdateRef::new(repo(), RefName::new("HEAD").unwrap(), oid(A), Oid::new(&"0".repeat(40)).unwrap()).unwrap();
         let err = svc.update_ref(&Principal::Anonymous, cmd).await.unwrap_err();
         assert_eq!(err, ServiceError::Rejected(Rejection::InvalidName("Refusing to write ref outside the refs/ namespace".into())));
         assert_eq!(refs.cas_calls(), 0);
+    }
+
+    fn ruleset(id: u64, rules: Vec<crate::rulesets::Rule>) -> crate::rulesets::Ruleset {
+        use crate::rulesets::*;
+        Ruleset {
+            id,
+            name: format!("rs{id}"),
+            source: Source::Repository,
+            target: Target::Branch,
+            enforcement: RulesetEnforcement::Active,
+            ref_name: Some(RefNameCondition { include: vec!["~DEFAULT_BRANCH".into()], exclude: vec![] }),
+            bypass_actors: vec![],
+            rules,
+        }
+    }
+
+    #[tokio::test]
+    async fn ruleset_violation_happens_before_git_and_lists_classic_failures_too() {
+        use crate::error::Rejection;
+        use crate::protection::BranchProtection;
+        use crate::rulesets::Rule;
+        let refs = MemRefs::default();
+        refs.set(repo(), &name(), oid(A));
+        let (db, rec, hooks) = (MemDb::default(), MemReconcile::default(), MemHooks::default());
+        let prot = MemProtections::default();
+        let mut p = BranchProtection::new(1, "main");
+        p.lock_branch = Some(crate::protection::Enforcement::Everyone);
+        prot.add(repo(), p);
+        let rs = MemRulesets::default();
+        rs.set_default_branch(repo(), "main");
+        rs.add(repo(), ruleset(7, vec![Rule::NonFastForward]));
+        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &rs };
+
+        let err = svc.update_ref(&Principal::Anonymous, update(A, B)).await.unwrap_err();
+
+        let message = "Repository rule violations found\n\nCannot force-push to this branch\n\nCannot change this locked branch\n\n";
+        assert_eq!(err, ServiceError::Rejected(Rejection::RulesetViolation { message: message.into() }));
+        assert_eq!(refs.cas_calls(), 0);
+        assert_eq!(hooks.calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn evaluate_mode_ruleset_never_blocks() {
+        use crate::rulesets::{Rule, RulesetEnforcement};
+        let refs = MemRefs::default();
+        refs.set(repo(), &name(), oid(A));
+        let (db, rec, prot, hooks) = (MemDb::default(), MemReconcile::default(), MemProtections::default(), MemHooks::default());
+        let rs = MemRulesets::default();
+        rs.set_default_branch(repo(), "main");
+        let mut r = ruleset(1, vec![Rule::Update, Rule::NonFastForward]);
+        r.enforcement = RulesetEnforcement::Evaluate;
+        rs.add(repo(), r);
+        let svc = UpdateRefService { refs: &refs, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &rs };
+
+        svc.update_ref(&Principal::Anonymous, update(A, B)).await.unwrap();
+        assert_eq!(refs.get(repo(), &name()), Some(oid(B)));
     }
 }

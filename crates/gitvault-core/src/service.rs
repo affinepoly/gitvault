@@ -3,7 +3,8 @@
 //! Order, following legacy `Git::Ref#update` and `#write_ref`:
 //!
 //! 1. authorize (no write)
-//! 2. branch protection rules (`check_rules`)
+//! 2. rules (`check_rules`): repository rulesets and classic branch
+//!    protections, evaluated as one legacy rule suite
 //! 3. name guards for non-deletions (`write_ref`)
 //! 4. custom pre-receive hooks (`check_custom_hooks`, inside `batch_write_refs`)
 //! 5. git compare-and-swap
@@ -16,9 +17,10 @@ use crate::auth::{Action, Authorizer, Decision, Principal};
 use crate::error::{Rejection, ServiceError};
 use crate::ports::{
     HookOutcome, OutboxEvent, PreReceiveHooks, ProtectionStore, PushRecord, ReconcileQueue, RefReader, RefStore,
-    Transactional,
+    RulesetStore, Transactional,
 };
 use crate::protection::{self, Actor, Facts, Outcome, UpdateKind};
+use crate::rulesets::{self, BypassContext, Combined};
 use crate::refs::UpdateRef;
 
 /// Legacy `GitVault::MAX_REF_LENGTH`.
@@ -46,13 +48,14 @@ pub fn authorize<A: Authorizer>(
     }
 }
 
-pub struct UpdateRefService<'a, R, T, Q, A, P, H> {
+pub struct UpdateRefService<'a, R, T, Q, A, P, H, S> {
     pub refs: &'a R,
     pub tx: &'a T,
     pub reconcile: &'a Q,
     pub authz: &'a A,
     pub protections: &'a P,
     pub hooks: &'a H,
+    pub rulesets: &'a S,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -62,7 +65,7 @@ pub struct Updated {
     pub after: crate::refs::Oid,
 }
 
-impl<R, T, Q, A, P, H> UpdateRefService<'_, R, T, Q, A, P, H>
+impl<R, T, Q, A, P, H, S> UpdateRefService<'_, R, T, Q, A, P, H, S>
 where
     R: RefStore + RefReader,
     T: Transactional,
@@ -70,13 +73,14 @@ where
     A: Authorizer,
     P: ProtectionStore,
     H: PreReceiveHooks,
+    S: RulesetStore,
 {
     pub async fn update_ref(&self, principal: &Principal, cmd: UpdateRef) -> Result<Updated, ServiceError> {
         // 1. authorize: no write yet.
         let cmd = authorize(self.authz, principal, cmd)?.into_inner();
 
-        // 2. branch protection rules.
-        self.check_protection(principal, &cmd).await?;
+        // 2. rules: rulesets and classic branch protections.
+        self.check_rules(principal, &cmd).await?;
 
         // 3. name guards (legacy `write_ref`). The namespace guard applies to
         // every write, deletions included; the rest skip deletions.
@@ -122,11 +126,14 @@ where
         }
     }
 
-    async fn check_protection(&self, principal: &Principal, cmd: &UpdateRef) -> Result<(), ServiceError> {
+    /// Legacy `Git::Ref#check_rules` (`ref.rb:1299`): one rule suite with the
+    /// `ref_ruleset` runs first and the `protected_branch` runs after. If any
+    /// ruleset run failed the write fails with `RulesetViolation`, otherwise
+    /// with `ProtectedBranch`.
+    async fn check_rules(&self, principal: &Principal, cmd: &UpdateRef) -> Result<(), ServiceError> {
         let all = self.protections.protections(cmd.repo).await?;
-        let Some(rule) = protection::select(&all, cmd.name.as_str()) else {
-            return Ok(());
-        };
+        let sets = self.rulesets.rulesets(cmd.repo).await?;
+        let rule = protection::select(&all, cmd.name.as_str());
         let kind = if cmd.is_create() {
             UpdateKind::Creation
         } else if cmd.is_delete() {
@@ -137,7 +144,12 @@ where
         let ref_exists = !cmd.is_create();
 
         // Look up only the git facts the rules will read.
-        let needed = protection::needed_facts(rule, kind, ref_exists);
+        let mut needed = rulesets::needed_facts(&sets, cmd.name.as_str(), kind);
+        if let Some(rule) = rule {
+            let classic = protection::needed_facts(rule, kind, ref_exists);
+            needed.fast_forward |= classic.fast_forward;
+            needed.merge_commits |= classic.merge_commits;
+        }
         let fast_forward = if needed.fast_forward {
             self.refs.is_ancestor(cmd.repo, &cmd.expected_old, &cmd.new).await?
         } else {
@@ -149,17 +161,37 @@ where
         } else {
             false
         };
-
-        let actor = Actor {
-            id: match principal {
-                Principal::Actor { id } => Some(*id),
-                Principal::Anonymous => None,
-            },
-            is_admin: self.authz.decide(principal, Action::BypassBranchProtection, cmd.repo) == Decision::Allow,
+        let facts = Facts { kind, fast_forward, contains_merge_commit };
+        let actor_id = match principal {
+            Principal::Actor { id } => Some(*id),
+            Principal::Anonymous => None,
         };
-        match protection::evaluate(rule, Facts { kind, fast_forward, contains_merge_commit }, ref_exists, actor) {
-            Outcome::Allowed => Ok(()),
-            Outcome::Rejected { message } => Err(ServiceError::Rejected(Rejection::ProtectedBranch { message })),
+
+        let ruleset_eval = if sets.rulesets.is_empty() {
+            rulesets::Evaluation::default()
+        } else {
+            let ctx = BypassContext {
+                actor_id,
+                can_write: self.authz.decide(principal, Action::WriteRef, cmd.repo) == Decision::Allow,
+                is_admin: self.authz.decide(principal, Action::AdminRepo, cmd.repo) == Decision::Allow,
+                is_pull_request: false,
+            };
+            rulesets::evaluate(&sets, cmd.name.as_str(), facts, &ctx)
+        };
+        let classic = match rule {
+            None => Outcome::Allowed,
+            Some(rule) => {
+                let actor = Actor {
+                    id: actor_id,
+                    is_admin: self.authz.decide(principal, Action::BypassBranchProtection, cmd.repo) == Decision::Allow,
+                };
+                protection::evaluate(rule, facts, ref_exists, actor)
+            }
+        };
+        match rulesets::combine(&ruleset_eval, classic) {
+            Combined::Allowed => Ok(()),
+            Combined::ProtectedBranch(message) => Err(ServiceError::Rejected(Rejection::ProtectedBranch { message })),
+            Combined::RulesetViolation(message) => Err(ServiceError::Rejected(Rejection::RulesetViolation { message })),
         }
     }
 }

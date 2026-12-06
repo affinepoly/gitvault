@@ -16,10 +16,14 @@ use gitvault_api::{router, ApiConfig, Backend, Deps};
 use gitvault_core::auth::Action;
 use gitvault_core::ids::RepoId;
 use gitvault_core::memory::{
-    MemDb, MemDirectory, MemGrants, MemHooks, MemProtections, MemReconcile, MemTokens,
+    MemDb, MemDirectory, MemGrants, MemHooks, MemProtections, MemReconcile, MemRulesets, MemTokens,
 };
 use gitvault_core::ports::RepoInfo;
 use gitvault_core::protection::{BranchProtection, Enforcement};
+use gitvault_core::rulesets::{
+    BypassActor, BypassActorKind, BypassMode, RefNameCondition, RepoRole, Rule, Ruleset,
+    RulesetEnforcement, Source, Target,
+};
 use gitvault_git::{FlatLocator, GitCli};
 
 type TestDeps = Deps<
@@ -31,6 +35,7 @@ type TestDeps = Deps<
     MemDirectory,
     MemProtections,
     MemHooks,
+    MemRulesets,
 >;
 
 const API: &str = "https://api.gitvault.test";
@@ -134,6 +139,7 @@ fn world() -> World {
         directory,
         protections: MemProtections::default(),
         hooks: MemHooks::default(),
+        rulesets: MemRulesets::default(),
         config: ApiConfig {
             api_base: API.into(),
             docs_base: DOCS.into(),
@@ -817,3 +823,118 @@ async fn create_rejects_sha_like_and_head_names() {
     // Name guards run before protection rules and hooks.
     assert_eq!(w.deps.hooks.calls(), 0);
 }
+
+// ------------------------------------------------------------------ rulesets
+
+fn branch_ruleset(id: u64, include: &str, rules: Vec<Rule>) -> Ruleset {
+    Ruleset {
+        id,
+        name: format!("rs{id}"),
+        source: Source::Repository,
+        target: Target::Branch,
+        enforcement: RulesetEnforcement::Active,
+        ref_name: Some(RefNameCondition {
+            include: vec![include.into()],
+            exclude: vec![],
+        }),
+        bypass_actors: vec![],
+        rules,
+    }
+}
+
+#[tokio::test]
+async fn ruleset_violation_on_update_and_delete_is_422_with_detailed_message() {
+    let w = world();
+    let repo = RepoId::new(REPO).unwrap();
+    w.deps.rulesets.set_default_branch(repo, "main");
+    w.deps.rulesets.add(
+        repo,
+        branch_ruleset(1, "~DEFAULT_BRANCH", vec![Rule::NonFastForward]),
+    );
+    w.deps
+        .rulesets
+        .add(repo, branch_ruleset(2, "refs/heads/feature/*", vec![Rule::Deletion]));
+    let r = write(
+        &w,
+        "PATCH",
+        "/repositories/42/git/refs/heads/main",
+        "writer",
+        json!({"sha": w.c2, "force": true}),
+    )
+    .await;
+    assert_eq!(r.status, 422);
+    assert_eq!(
+        r.body,
+        error(
+            422,
+            "Repository rule violations found\n\nCannot force-push to this branch\n\n"
+        )
+    );
+    let r = call(
+        &w,
+        "DELETE",
+        "/repositories/42/git/refs/heads/feature/x",
+        Some("writer"),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, 422);
+    assert_eq!(
+        r.body,
+        error(
+            422,
+            "Repository rule violations found\n\nCannot delete this branch\n\n"
+        )
+    );
+    assert_eq!(
+        read(&w, "/repositories/42/git/ref/heads/main").await.body["object"]["sha"],
+        json!(w.c0)
+    );
+}
+
+#[tokio::test]
+async fn ruleset_violation_on_create_is_reference_update_failed() {
+    let w = world();
+    w.deps.rulesets.add(
+        RepoId::new(REPO).unwrap(),
+        branch_ruleset(1, "~ALL", vec![Rule::Creation]),
+    );
+    let r = write(
+        &w,
+        "POST",
+        "/repositories/42/git/refs",
+        "writer",
+        json!({"ref": "refs/heads/new", "sha": w.c0}),
+    )
+    .await;
+    assert_eq!(
+        (r.status, r.body),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            error(422, "Reference update failed")
+        )
+    );
+}
+
+#[tokio::test]
+async fn ruleset_bypass_actor_may_write() {
+    let w = world();
+    let mut rs = branch_ruleset(1, "refs/heads/main", vec![Rule::Update]);
+    rs.bypass_actors = vec![BypassActor {
+        kind: BypassActorKind::RepositoryRole(RepoRole::Admin),
+        mode: BypassMode::Always,
+    }];
+    w.deps.rulesets.add(RepoId::new(REPO).unwrap(), rs);
+    let body = json!({"sha": w.c1});
+    let r = write(&w, "PATCH", "/repositories/42/git/refs/heads/main", "writer", body.clone()).await;
+    assert_eq!(
+        r.body,
+        error(
+            422,
+            "Repository rule violations found\n\nCannot update this protected ref.\n\n"
+        )
+    );
+    let ok = write(&w, "PATCH", "/repositories/42/git/refs/heads/main", "admin", body).await;
+    assert_eq!(ok.status, 200);
+}
+

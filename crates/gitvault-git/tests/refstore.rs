@@ -7,7 +7,7 @@ use std::sync::Arc;
 use gitvault_core::auth::Principal;
 use gitvault_core::error::{ErrorKind, GitError, ServiceError};
 use gitvault_core::ids::RepoId;
-use gitvault_core::memory::{AllowAll, MemDb, MemHooks, MemProtections, MemReconcile};
+use gitvault_core::memory::{AllowAll, MemDb, MemHooks, MemProtections, MemReconcile, MemRulesets};
 use gitvault_core::ports::{RefReader, RefStore};
 use gitvault_core::refs::ObjectType;
 use gitvault_core::refs::{Oid, RefName, UpdateRef};
@@ -196,7 +196,7 @@ async fn service_end_to_end_with_real_git() {
     f.store.compare_and_swap(&cmd(&f, &zero(), a)).await.unwrap();
     let (db, rec) = (MemDb::default(), MemReconcile::default());
     let (prot, hooks) = (MemProtections::default(), MemHooks::default());
-    let svc = UpdateRefService { refs: &f.store, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks };
+    let svc = UpdateRefService { refs: &f.store, tx: &db, reconcile: &rec, authz: &AllowAll, protections: &prot, hooks: &hooks, rulesets: &MemRulesets::default() };
 
     let out = svc.update_ref(&Principal::Anonymous, cmd(&f, a, b)).await.unwrap();
 

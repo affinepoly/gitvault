@@ -225,7 +225,8 @@ pub async fn create<B: Backend>(
             Err(ServiceError::Rejected(Rejection::InvalidName(m))) => {
                 return Err(ApiError::validation(m))
             }
-            // Legacy create has no ProtectedBranchUpdateError rescue: the bare
+            // Legacy create has no ProtectedBranchUpdateError or
+            // RepositoryRuleViolationError rescue: the bare
             // `rescue` turns it into "Reference update failed" below.
             // A failure after the git write (Storage) means the ref may exist:
             // report it as retryable, never as "failed" (fundamental 01).
@@ -390,6 +391,9 @@ fn write_rejection(cfg: &crate::ApiConfig, r: Rejection) -> ApiError {
                 ..ApiError::validation(message.replace(AUTHORIZATION_DOCS_PLACEHOLDER, &url))
             }
         }
+        // Legacy `rescue Git::Ref::RepositoryRuleViolationError => e`:
+        // 422 with `e.detailed_message` and the default documentation url.
+        Rejection::RulesetViolation { message } => ApiError::validation(message),
         Rejection::HookFailed { output } => {
             ApiError::validation(format!("Custom Hook Failed:\n\n{output}"))
         }
@@ -415,7 +419,16 @@ fn with_doc(mut e: ApiError, path: &'static str) -> ApiError {
 #[allow(clippy::type_complexity)]
 fn service<B: Backend>(
     b: &B,
-) -> UpdateRefService<'_, B::Refs, B::Tx, B::Reconcile, B::Authz, B::Protections, B::Hooks> {
+) -> UpdateRefService<
+    '_,
+    B::Refs,
+    B::Tx,
+    B::Reconcile,
+    B::Authz,
+    B::Protections,
+    B::Hooks,
+    B::Rulesets,
+> {
     UpdateRefService {
         refs: b.refs(),
         tx: b.tx(),
@@ -423,6 +436,7 @@ fn service<B: Backend>(
         authz: b.authz(),
         protections: b.protections(),
         hooks: b.hooks(),
+        rulesets: b.rulesets(),
     }
 }
 

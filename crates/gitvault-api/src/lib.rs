@@ -22,7 +22,7 @@ use axum::Router;
 use gitvault_core::auth::{Authenticator, Authorizer};
 use gitvault_core::ports::{
     PreReceiveHooks, ProtectionStore, ReconcileQueue, RefReader, RefStore, RepoDirectory,
-    Transactional,
+    RulesetStore, Transactional,
 };
 
 /// Deployment settings that appear in responses.
@@ -44,6 +44,7 @@ pub trait Backend: Send + Sync + 'static {
     type Dir: RepoDirectory + Send + Sync;
     type Protections: ProtectionStore + Send + Sync;
     type Hooks: PreReceiveHooks + Send + Sync;
+    type Rulesets: RulesetStore + Send + Sync;
 
     fn refs(&self) -> &Self::Refs;
     fn tx(&self) -> &Self::Tx;
@@ -53,11 +54,16 @@ pub trait Backend: Send + Sync + 'static {
     fn directory(&self) -> &Self::Dir;
     fn protections(&self) -> &Self::Protections;
     fn hooks(&self) -> &Self::Hooks;
+    fn rulesets(&self) -> &Self::Rulesets;
     fn config(&self) -> &ApiConfig;
 }
 
 /// A `Backend` assembled from concrete adapters.
-pub struct Deps<R, T, Q, Z, N, D, P, H> {
+///
+/// `S` (the ruleset store) defaults to the in-memory adapter so that code
+/// naming `Deps` with eight parameters keeps compiling; a production
+/// assembly must name a real store, since an empty one enforces no rulesets.
+pub struct Deps<R, T, Q, Z, N, D, P, H, S = gitvault_core::memory::MemRulesets> {
     pub refs: R,
     pub tx: T,
     pub reconcile: Q,
@@ -66,10 +72,11 @@ pub struct Deps<R, T, Q, Z, N, D, P, H> {
     pub directory: D,
     pub protections: P,
     pub hooks: H,
+    pub rulesets: S,
     pub config: ApiConfig,
 }
 
-impl<R, T, Q, Z, N, D, P, H> Backend for Deps<R, T, Q, Z, N, D, P, H>
+impl<R, T, Q, Z, N, D, P, H, S> Backend for Deps<R, T, Q, Z, N, D, P, H, S>
 where
     R: RefStore + RefReader + Send + Sync + 'static,
     T: Transactional + Send + Sync + 'static,
@@ -79,6 +86,7 @@ where
     D: RepoDirectory + Send + Sync + 'static,
     P: ProtectionStore + Send + Sync + 'static,
     H: PreReceiveHooks + Send + Sync + 'static,
+    S: RulesetStore + Send + Sync + 'static,
 {
     type Refs = R;
     type Tx = T;
@@ -88,6 +96,7 @@ where
     type Dir = D;
     type Protections = P;
     type Hooks = H;
+    type Rulesets = S;
 
     fn refs(&self) -> &R {
         &self.refs
@@ -112,6 +121,9 @@ where
     }
     fn hooks(&self) -> &H {
         &self.hooks
+    }
+    fn rulesets(&self) -> &S {
+        &self.rulesets
     }
     fn config(&self) -> &ApiConfig {
         &self.config

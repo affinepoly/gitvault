@@ -30,7 +30,7 @@ Rust: `crates/gitvault-api` (`src/refs.rs`), tested end to end in `tests/refs_ap
 
 Ordered by risk. Each is a difference a client could observe.
 
-1. **No repository rulesets or persistent protection store.** Classic branch protections and custom pre-receive hooks are now enforced on create, update, and delete (see [branch-protection.md](branch-protection.md)). Repository rulesets (`RepositoryRuleViolationError`, 422) are not ported, and there is no persistent `ProtectionStore` adapter yet. **Writes still must not be exposed publicly.**
+1. **No persistent ruleset store.** Classic branch protections, repository rulesets and custom pre-receive hooks are enforced on create, update, and delete (see [branch-protection.md](branch-protection.md)). Rulesets only have an in-memory store, and the MySQL `ProtectionStore` has never run against a database. **Writes still must not be exposed publicly.**
 2. **No scopes, integrations, or granular actors.** Legacy requires the `repo` OAuth scope and supports apps (`allow_integrations`, `allow_user_via_granular_actor`). Rust has a token-to-actor authenticator and a grant table only.
 3. **Only `/repositories/{id}` paths.** The `/repos/{owner}/{repo}` rewrite at the edge is not ported.
 4. **No `Last-Modified` header** (legacy `calc_last_modified`).

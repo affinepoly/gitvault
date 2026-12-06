@@ -103,7 +103,7 @@ On create, the existence check, name guards and `refs/heads/HEAD` check (`Sorry,
 
 ## Known gaps
 
-1. **Repository rulesets are not ported.** Legacy can also fail with `RepositoryRuleViolationError` (422). Rust has no rulesets.
+1. **Repository rulesets: partial.** Ported in `gitvault_core::rulesets` (branch and tag rulesets, conditions, bypass modes, ref rules, the "Repository rule violations found" message). Both providers run as one suite, rulesets first. Push rulesets never apply on this path. Team, app, deploy-key and org-role bypass actors, organization repository conditions, the `regex` operator and a persistent store are missing; data-dependent rules fail closed. When both providers fail, the classic part of the message still includes bypassable runs.
 2. **No persistent `ProtectionStore`.** There is no MySQL adapter yet, so protections only come from in-memory adapters. Writes must not be exposed publicly until one exists.
 3. **Fail-closed rules** (above) block some writes legacy allows.
 4. **Exit status 127** from a hook rejects; legacy passes it. Not reproduced on purpose.

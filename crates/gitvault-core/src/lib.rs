@@ -5,6 +5,7 @@
 //! - `auth`: principals, actions, and the authorizer and authenticator ports (fundamental 07).
 //! - `error`: the error model (fundamental 04).
 //! - `ports` and `service`: the `UpdateRef` ordering (fundamentals 01, 07, 08).
+//! - `rulesets`: repository rulesets, evaluated with classic protections.
 //! - `memory`: in-memory adapters for tests.
 
 pub mod auth;
@@ -15,6 +16,7 @@ pub mod memory;
 pub mod ports;
 pub mod protection;
 pub mod refs;
+pub mod rulesets;
 pub mod service;
 
 #[cfg(test)]

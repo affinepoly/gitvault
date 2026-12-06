@@ -12,9 +12,10 @@ use crate::error::{GitError, StorageError};
 use crate::ids::RepoId;
 use crate::ports::{
     HookOutcome, OutboxEvent, PreReceiveHooks, ProtectionStore, PushRecord, ReconcileQueue, RefEntry, RefReader,
-    RefStore, RepoDirectory, RepoInfo, Transactional,
+    RefStore, RepoDirectory, RepoInfo, RulesetStore, Transactional,
 };
 use crate::protection::BranchProtection;
+use crate::rulesets::{RepositoryRulesets, Ruleset};
 use crate::refs::{ObjectType, Oid, RefName, UpdateRef};
 
 #[derive(Default)]
@@ -333,6 +334,28 @@ impl MemProtections {
 
 impl ProtectionStore for MemProtections {
     fn protections(&self, repo: RepoId) -> impl Future<Output = Result<Vec<BranchProtection>, StorageError>> + Send + '_ {
+        std::future::ready(Ok(self.by_repo.lock().unwrap().get(&repo).cloned().unwrap_or_default()))
+    }
+}
+
+/// Rulesets and default branch per repository.
+#[derive(Default)]
+pub struct MemRulesets {
+    by_repo: Mutex<HashMap<RepoId, RepositoryRulesets>>,
+}
+
+impl MemRulesets {
+    pub fn add(&self, repo: RepoId, ruleset: Ruleset) {
+        self.by_repo.lock().unwrap().entry(repo).or_default().rulesets.push(ruleset);
+    }
+
+    pub fn set_default_branch(&self, repo: RepoId, branch: &str) {
+        self.by_repo.lock().unwrap().entry(repo).or_default().default_branch = Some(branch.to_owned());
+    }
+}
+
+impl RulesetStore for MemRulesets {
+    fn rulesets(&self, repo: RepoId) -> impl Future<Output = Result<RepositoryRulesets, StorageError>> + Send + '_ {
         std::future::ready(Ok(self.by_repo.lock().unwrap().get(&repo).cloned().unwrap_or_default()))
     }
 }

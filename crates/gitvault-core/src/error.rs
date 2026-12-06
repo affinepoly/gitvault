@@ -55,6 +55,10 @@ pub enum GitError {
 pub enum Rejection {
     /// Branch protection rules failed. `message` is the legacy rule suite message.
     ProtectedBranch { message: String },
+    /// A repository ruleset rule failed (legacy `RepositoryRuleViolationError`).
+    /// `message` is its `detailed_message`: `Repository rule violations found`
+    /// and the failure messages.
+    RulesetViolation { message: String },
     /// A pre-receive hook exited non-zero. `output` is its stdout then stderr.
     HookFailed { output: String },
     /// A name the write path refuses (legacy `Git::Ref::InvalidName`).

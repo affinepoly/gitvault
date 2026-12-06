@@ -6,6 +6,7 @@ use std::future::Future;
 use crate::auth::Principal;
 use crate::error::{GitError, StorageError};
 use crate::protection::BranchProtection;
+use crate::rulesets::RepositoryRulesets;
 use crate::ids::RepoId;
 use crate::refs::{ObjectType, Oid, RefName, UpdateRef};
 
@@ -114,6 +115,16 @@ pub trait ProtectionStore {
         &self,
         repo: RepoId,
     ) -> impl Future<Output = Result<Vec<BranchProtection>, StorageError>> + Send + '_;
+}
+
+/// Repository rulesets that may apply to a repository's refs: its own branch
+/// and tag rulesets plus the organization rulesets whose repository
+/// conditions match it (legacy `RefRulesetRuleProvider#load_rulesets`).
+pub trait RulesetStore {
+    fn rulesets(
+        &self,
+        repo: RepoId,
+    ) -> impl Future<Output = Result<RepositoryRulesets, StorageError>> + Send + '_;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

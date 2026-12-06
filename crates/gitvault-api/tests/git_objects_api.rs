@@ -132,6 +132,7 @@ fn world() -> World {
         directory,
         protections: MemProtections::default(),
         hooks: MemHooks::default(),
+        rulesets: gitvault_core::memory::MemRulesets::default(),
         config: ApiConfig { api_base: API.into(), docs_base: DOCS.into() },
     });
     World {
