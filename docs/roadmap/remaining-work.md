@@ -118,6 +118,24 @@ Not started. It denies by default like legacy, and enforces visibility on every 
 - **Data:** backups and restore, and the migration and upgrade procedure.
 - **Search:** the search index is in memory and needs a persistent backend.
 
+### 11. Benchmarks and bottlenecks
+
+There are no performance numbers yet. Measure the application, find where time and resources go, and write the results down.
+
+- Benchmarks:
+  - **REST:** load tests of the hot endpoints (repository, contents and trees, commits, issue and pull request lists and pages, search, notifications), each read-only and with writes, at rising concurrency. Record throughput, p50/p95/p99 latency and errors.
+  - **Git:** clone, fetch and push throughput once item 2 lands.
+  - **Storage:** the in-memory stores and the MySQL adapters (item 1), including query counts per request, so N+1 queries show up.
+  - **Background work:** the outbox relay, search indexing and webhook delivery.
+  - **Frontend:** bundle size, first load and route changes on the deployed build, through the dev proxy and directly.
+- Profiling: CPU flame graphs and allocation profiles of the server under load, lock contention in shared state, and MySQL slow-query and `EXPLAIN` output.
+- Reproducible: the scripts and their configuration live in the repository, run against a seeded instance, and record the hardware and the commit they ran on.
+- Done when `docs/performance/` holds a Markdown report covering:
+  - the method and setup;
+  - the results tables;
+  - the bottlenecks found, ranked by impact, each with its evidence and a proposed fix;
+  - a baseline that later runs compare against.
+
 ## Tracking
 
 Update this page when an item starts or finishes. Link the commits or pull requests in the item. Keep `unserved.tsv` and the parity documents as the source of truth for route coverage.
