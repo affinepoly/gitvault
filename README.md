@@ -56,6 +56,7 @@ Domain logic ported from legacy packages, each with ports and in-memory adapters
 ## Out of scope
 
 - Copilot and the AI/model features (`copilot*`, `github_models`, `spark*` packages and their endpoints): not ported.
+- Codespaces (`codespaces`, `cloud_environments` packages and their endpoints): not ported.
 - The legacy web frontend: not reused.
 
 ## Not yet built
