@@ -1,0 +1,187 @@
+/*
+ * Rules the legacy environment settings markup took from global CSS that @primer/css 22 no longer
+ * ships, rebuilt with tokens: `.form-checkbox` with `.form-checkbox-details` (details shown while
+ * the checkbox is checked), `.note`, `.branch-name`, `.settings-environment-name`,
+ * `.hx_actions_timer_input`, the `.Box-header`/`.Box-row` rows, and `.css-truncate-target`.
+ */
+
+.list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  background-color: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.box {
+  background-color: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.boxHeader {
+  padding: var(--base-size-16);
+  margin: -1px -1px 0;
+  background-color: var(--bgColor-muted);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-top-left-radius: var(--borderRadius-medium);
+  border-top-right-radius: var(--borderRadius-medium);
+}
+
+.row {
+  padding: var(--base-size-16);
+  margin-top: -1px;
+  list-style-type: none;
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.row:first-child {
+  border-top-color: transparent;
+}
+
+.boxHeader + .row {
+  border-top-color: transparent;
+}
+
+.envName {
+  min-width: 0;
+}
+
+/* form-checkbox */
+.check {
+  position: relative;
+  padding-left: 20px;
+  margin: 0;
+  vertical-align: middle;
+}
+
+.check > input[type='checkbox'] {
+  float: left;
+  margin: 3px 0 0 -20px;
+  vertical-align: middle;
+}
+
+.check > label {
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.note {
+  display: block;
+  margin: 0;
+  font-size: var(--text-body-size-small);
+  font-weight: var(--base-text-weight-normal);
+  color: var(--fgColor-muted);
+}
+
+.details {
+  display: none;
+  margin-top: var(--base-size-8);
+  font-weight: var(--base-text-weight-normal);
+}
+
+.check > input:checked ~ .details {
+  display: block;
+}
+
+.reviewersGroup {
+  width: 300px;
+  max-width: 100%;
+  margin: 15px 0;
+}
+
+.reviewersGroup label {
+  display: block;
+  margin-bottom: var(--base-size-8);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.reviewers {
+  padding: 0;
+  margin: var(--base-size-8) 0 0;
+  list-style: none;
+}
+
+.reviewer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-bottom: var(--base-size-4);
+  font-size: var(--text-body-size-small);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.suggestions {
+  position: absolute;
+  z-index: 10;
+  width: 300px;
+  max-width: 100%;
+  margin-top: var(--base-size-4);
+  background-color: var(--overlay-bgColor, var(--bgColor-default));
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  box-shadow: var(--shadow-floating-small);
+}
+
+.timer {
+  display: flex;
+  gap: var(--base-size-4);
+  align-items: baseline;
+}
+
+.timerInput {
+  width: 70px;
+}
+
+.timerError {
+  color: var(--fgColor-danger);
+}
+
+/* `.branch-name`: monospace ref chip */
+.branchName {
+  display: inline-block;
+  max-width: 300px;
+  padding: 2px 6px;
+  overflow: hidden;
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: top;
+  background-color: var(--bgColor-accent-muted);
+  border-radius: var(--borderRadius-medium);
+}
+
+.truncate {
+  display: inline-block;
+  max-width: 500px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: top;
+}
+
+.addRule {
+  padding: 0;
+  font: inherit;
+  color: var(--fgColor-muted);
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+
+.addRule:hover {
+  color: var(--fgColor-accent);
+}
+
+.menuButton {
+  flex-shrink: 0;
+  align-self: flex-start;
+}
+
+.nameInput {
+  width: 440px;
+  max-width: 100%;
+}
