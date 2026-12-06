@@ -14,7 +14,7 @@ use std::future::{ready, Future};
 
 use serde_json::value::RawValue;
 
-use gitvault_api_projects::gitvault_projects::{ContentType, DataType, DenyNarrowedCredentials, MemProjects, OwnerKind};
+use gitvault_projects::{ContentType, DataType, DenyNarrowedCredentials, MemProjects, OwnerKind};
 use gitvault_api_projects::{Account, AccountDirectory, ContentDirectory, ContentInfo, ProjectsBackend, ProjectsConfig};
 use gitvault_auth::{MemTokenStore, TokenAuthenticator};
 use gitvault_authz::MemAbilityStore;

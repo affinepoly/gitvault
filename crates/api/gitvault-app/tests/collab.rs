@@ -14,7 +14,6 @@ use gitvault_auth::token::{FineGrantedAccess, Grant, PermissionLevel, Repository
 use gitvault_auth::TokenStore;
 use gitvault_authz::{RepoRole, RoleRef};
 use gitvault_core::ids::RepoId;
-use gitvault_git::FlatLocator;
 use gitvault_repos::model::Account;
 
 const HUBOT: u64 = 2;
@@ -42,7 +41,7 @@ fn token_for(full: &Full, id: u64, actor: u64, scopes: &[&str]) -> String {
 }
 
 /// [`world`] plus `hubot` (id 2), a collaborator with write access, and
-/// his `repo` token; merges can build commits.
+/// his `repo` token.
 fn collab_world() -> (World, String) {
     let mut hubot_token = String::new();
     let w = world_with(|full| {
@@ -50,7 +49,6 @@ fn collab_world() -> (World, String) {
         full.core.abilities.grant_user(HUBOT, RepoId::new(REPO).unwrap(), RoleRef::Preset(RepoRole::Write));
         hubot_token = token_for(full, 2, HUBOT, &["repo"]);
     });
-    w.full.collab.merger.set_locator(FlatLocator::new(w.tmp.path()));
     (w, hubot_token)
 }
 
@@ -149,8 +147,8 @@ async fn merges_follow_the_protection_review_policy() {
 /// per-repository sequence.
 #[tokio::test]
 async fn issues_pulls_and_discussions_share_numbers() {
-    use gitvault_api_discussions::gitvault_discussions::ids::UserId;
-    use gitvault_api_discussions::gitvault_discussions::{Access, NewDiscussion};
+    use gitvault_discussions::ids::UserId;
+    use gitvault_discussions::{Access, NewDiscussion};
 
     let (w, _) = collab_world();
     let r = w.send("POST", "/repos/octo/hello/issues", Some(json!({"title": "Bug"}))).await;

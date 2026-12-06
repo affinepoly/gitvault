@@ -26,10 +26,6 @@ mod body;
 mod handlers;
 pub mod memory;
 
-/// The domain crate, re-exported so the assembled application can name
-/// its stores and types.
-pub use gitvault_projects;
-
 use std::future::Future;
 use std::sync::Arc;
 

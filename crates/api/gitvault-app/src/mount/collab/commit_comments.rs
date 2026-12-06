@@ -12,11 +12,11 @@
 //! classic writes (the crate's `ReadRefs` passes any classic token on a
 //! public repository).
 
-use gitvault_api_commit_comments::gitvault_commit_comments::memory::MemCommitComments;
-use gitvault_api_commit_comments::gitvault_commit_comments::model::WriteFacts;
+use gitvault_commit_comments::memory::MemCommitComments;
+use gitvault_commit_comments::model::WriteFacts;
 use gitvault_api_commit_comments::{CommentLookups, CommitCommentSettings, CommitCommentsBackend, CommitResolver, WriteKind};
-use gitvault_api_timeline::gitvault_timeline::association::AuthorAssociation;
-use gitvault_api_timeline::gitvault_timeline::ids::UserId;
+use gitvault_timeline::association::AuthorAssociation;
+use gitvault_timeline::ids::UserId;
 use gitvault_core::error::StorageError;
 use gitvault_core::ports::RepoInfo;
 use gitvault_git::compare::CompareReader;

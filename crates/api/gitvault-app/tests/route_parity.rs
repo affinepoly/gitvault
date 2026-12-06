@@ -346,6 +346,12 @@ fn our_routes() -> Vec<Ours> {
                 let line = text[..at].lines().count() + 1;
                 let source = format!("{}:{line}", f.strip_prefix(workspace_root()).unwrap().display());
                 let args = call_args(&text[at + 7..]);
+                // The collab group's credential layer: `any(dispatch)`
+                // forwards into the crates' own routers, whose `.route`
+                // calls are read from their sources.
+                if f.ends_with("gitvault-app/src/mount/collab/mod.rs") && args.trim_end().ends_with("any(dispatch)") {
+                    continue;
+                }
                 let first = args.trim_start();
                 let prefix = PREFIXES.iter().find(|(file, _, _)| f.ends_with(file));
                 let paths: Option<Vec<String>> = if let Some(p) = string_at(first) {

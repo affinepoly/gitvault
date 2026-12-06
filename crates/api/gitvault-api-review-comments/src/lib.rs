@@ -18,10 +18,6 @@ mod handlers;
 pub mod memory;
 pub mod serial;
 
-/// The domain crate, re-exported so the assembled application can name
-/// its stores and types.
-pub use gitvault_review_comments;
-
 use std::sync::Arc;
 
 use axum::routing::{delete, get, post};

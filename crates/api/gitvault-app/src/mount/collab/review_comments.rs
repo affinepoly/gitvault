@@ -8,12 +8,12 @@
 //! writes need `oauth_allows_access?` there too, which the crate's
 //! reaction check does not apply.
 
-use gitvault_api_issues::gitvault_issues::ids::UserId;
-use gitvault_api_issues::gitvault_issues::IssueStore;
-use gitvault_api_pulls::gitvault_pulls::model::PullRequest;
-use gitvault_api_review_comments::gitvault_review_comments::diff::{Diff, DiffEntry};
-use gitvault_api_review_comments::gitvault_review_comments::memory::MemComments;
-use gitvault_api_review_comments::gitvault_review_comments::ports::DiffSource;
+use gitvault_issues::ids::UserId;
+use gitvault_issues::IssueStore;
+use gitvault_pulls::model::PullRequest;
+use gitvault_review_comments::diff::{Diff, DiffEntry};
+use gitvault_review_comments::memory::MemComments;
+use gitvault_review_comments::ports::DiffSource;
 use gitvault_api_review_comments::{ReviewCommentLookups, ReviewCommentsBackend};
 use gitvault_core::error::GitError;
 use gitvault_core::ids::RepoId;

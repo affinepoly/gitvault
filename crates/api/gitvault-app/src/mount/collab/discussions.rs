@@ -9,10 +9,10 @@
 //! `access` (`Perm::Discussions`).
 
 use gitvault_api::app::AppAuthz;
-use gitvault_api_discussions::gitvault_discussions::ids::UserId;
-use gitvault_api_discussions::gitvault_discussions::{DiscussionId, DiscussionStore, MemDiscussionStore};
+use gitvault_discussions::ids::UserId;
+use gitvault_discussions::{DiscussionId, DiscussionStore, MemDiscussionStore};
 use gitvault_api_discussions::{DiscussionRepo, DiscussionsBackend, DiscussionsConfig, ReactionTarget, UserView};
-use gitvault_api_timeline::gitvault_timeline::reaction::ReactionCounts;
+use gitvault_timeline::reaction::ReactionCounts;
 use gitvault_auth::{MemTokenStore, TokenAuthenticator};
 use gitvault_core::auth::Principal;
 use gitvault_core::ids::RepoId;

@@ -57,16 +57,16 @@ use gitvault_api::app::RepoAbilities;
 use gitvault_api::auth::AuthOutcome;
 use gitvault_api::response::ApiError;
 use gitvault_api::shared::request::Authed;
-use gitvault_api_activity::gitvault_activity::memory::MemEventStore;
-use gitvault_api_commit_comments::gitvault_commit_comments::memory::MemCommitComments;
+use gitvault_activity::memory::MemEventStore;
+use gitvault_commit_comments::memory::MemCommitComments;
 use gitvault_api_commit_comments::CommitCommentSettings;
-use gitvault_api_discussions::gitvault_discussions::{DiscussionService, IssueSequence, MemDiscussionStore};
+use gitvault_discussions::{DiscussionService, IssueSequence, MemDiscussionStore};
 use gitvault_api_discussions::DiscussionsConfig;
-use gitvault_api_issues::gitvault_issues::MemIssueStore;
-use gitvault_api_projects::gitvault_projects::MemProjects;
+use gitvault_issues::MemIssueStore;
+use gitvault_projects::MemProjects;
 use gitvault_api_projects::ProjectsConfig;
-use gitvault_api_review_comments::gitvault_review_comments::memory::MemComments as ReviewComments;
-use gitvault_api_search::gitvault_search::MemorySearchBackend;
+use gitvault_review_comments::memory::MemComments as ReviewComments;
+use gitvault_search::MemorySearchBackend;
 use gitvault_authz::RepoRole;
 use gitvault_core::ids::RepoId;
 use gitvault_repos::model::Repository;
@@ -108,10 +108,12 @@ pub struct Stores {
 impl Stores {
     pub fn new(core: &Arc<Core>) -> Self {
         let issues = Arc::new(MemIssueStore::new());
+        let merger = pulls::Merger::default();
+        merger.set_locator(core.git.locator().clone());
         Stores {
             issue_backing: pulls::IssueBacked(issues.clone()),
             pulls: pulls::Pulls::new(issues.clone()),
-            merger: pulls::Merger::default(),
+            merger,
             accounts: pulls::Accounts(core.clone()),
             discussions: DiscussionService::new(MemDiscussionStore::new(), IssueSequence(issues.clone())),
             discussions_config: discussions::config(core),

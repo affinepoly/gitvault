@@ -14,9 +14,9 @@
 
 use gitvault_api::repos::body::{repository_hash, HashOptions};
 use gitvault_api::repos::ReposBackend;
-use gitvault_api_notify::gitvault_notify::memory::{MemEntries, MemSubscriptions};
-use gitvault_api_notify::gitvault_notify::thread::{Subject, SummaryId};
-use gitvault_api_notify::gitvault_notify::{RepoId, ThreadRef, UnixTime, UserId};
+use gitvault_notify::memory::{MemEntries, MemSubscriptions};
+use gitvault_notify::thread::{Subject, SummaryId};
+use gitvault_notify::{RepoId, ThreadRef, UnixTime, UserId};
 use gitvault_api_notify::{NotifyBackend, NotifyLookups, SummaryInfo};
 
 use super::repo_row;

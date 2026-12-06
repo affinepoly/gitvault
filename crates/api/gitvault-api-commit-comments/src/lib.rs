@@ -29,10 +29,6 @@ mod json;
 pub mod memory;
 mod serial;
 
-/// The domain crate, re-exported so the assembled application can name
-/// its stores and types.
-pub use gitvault_commit_comments;
-
 use std::future::Future;
 use std::sync::Arc;
 

@@ -12,8 +12,8 @@
 
 use gitvault_api::repos::body::{repository_hash, HashOptions};
 use gitvault_api::repos::ReposBackend;
-use gitvault_api_issues::gitvault_issues::ids::UserId;
-use gitvault_api_issues::gitvault_issues::MemIssueStore;
+use gitvault_issues::ids::UserId;
+use gitvault_issues::MemIssueStore;
 use gitvault_api_issues::IssuesBackend;
 use gitvault_authz::RepoRole;
 use gitvault_core::auth::{CredentialKind, Principal};

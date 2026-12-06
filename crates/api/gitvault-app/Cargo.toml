@@ -19,6 +19,16 @@ gitvault-auth = { path = "../../domain/gitvault-auth" }
 gitvault-authz = { path = "../../domain/gitvault-authz" }
 gitvault-repos = { path = "../../domain/gitvault-repos" }
 gitvault-orgs = { path = "../../domain/gitvault-orgs" }
+gitvault-activity = { path = "../../domain/gitvault-activity" }
+gitvault-commit-comments = { path = "../../domain/gitvault-commit-comments" }
+gitvault-discussions = { path = "../../domain/gitvault-discussions" }
+gitvault-issues = { path = "../../domain/gitvault-issues" }
+gitvault-notify = { path = "../../domain/gitvault-notify" }
+gitvault-projects = { path = "../../domain/gitvault-projects" }
+gitvault-pulls = { path = "../../domain/gitvault-pulls" }
+gitvault-review-comments = { path = "../../domain/gitvault-review-comments" }
+gitvault-search = { path = "../../domain/gitvault-search" }
+gitvault-timeline = { path = "../../domain/gitvault-timeline" }
 
 # endpoint crates (one module each under src/mount)
 gitvault-api-protection = { path = "../gitvault-api-protection" }

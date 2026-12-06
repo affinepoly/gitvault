@@ -12,11 +12,11 @@
 //! legacy).
 
 use gitvault_api::shared::request::allowed;
-use gitvault_api_activity::gitvault_activity::filters::{FilterContext, Viewer};
-use gitvault_api_activity::gitvault_activity::memory::MemEventStore;
-use gitvault_api_activity::gitvault_activity::ports::FilterFacts;
-use gitvault_api_activity::gitvault_activity::event::Event;
-use gitvault_api_activity::gitvault_activity::{ActivityError, OrgId, RepoId, UserId};
+use gitvault_activity::filters::{FilterContext, Viewer};
+use gitvault_activity::memory::MemEventStore;
+use gitvault_activity::ports::FilterFacts;
+use gitvault_activity::event::Event;
+use gitvault_activity::{ActivityError, OrgId, RepoId, UserId};
 use gitvault_api_activity::{ActivityBackend, ActivityLookups, OrgInfo, RepoVisibility, UserInfo};
 use gitvault_core::auth::{Action, Principal};
 use gitvault_repos::model::AccountKind;

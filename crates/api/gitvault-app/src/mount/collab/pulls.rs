@@ -16,15 +16,15 @@ use std::sync::{Arc, OnceLock};
 use gitvault_api::platform::SystemClock;
 use gitvault_api::repos::body::{repository_hash, HashOptions};
 use gitvault_api::repos::ReposBackend;
-use gitvault_api_issues::gitvault_issues::ids::{IssueId, IssueNumber, PullRequestId, UserId};
-use gitvault_api_issues::gitvault_issues::{IssueKind, IssueState, IssueStore, MemIssueStore, NewIssue, ASSIGNEE_LIMIT};
+use gitvault_issues::ids::{IssueId, IssueNumber, PullRequestId, UserId};
+use gitvault_issues::{IssueKind, IssueState, IssueStore, MemIssueStore, NewIssue, ASSIGNEE_LIMIT};
 use gitvault_api_protection::ruleset::{Enforcement, RulesetSource};
-use gitvault_api_pulls::gitvault_pulls::model::{Merged, PullRequest};
-use gitvault_api_pulls::gitvault_pulls::ports::{
+use gitvault_pulls::model::{Merged, PullRequest};
+use gitvault_pulls::ports::{
     BackingIssue, DuplicateKey, IssueBacking, MergeCommits, MergeOutcome, MergeSpec, PullStore,
 };
-use gitvault_api_pulls::gitvault_pulls::review_requests::{ReviewRequest, ReviewRequestId};
-use gitvault_api_pulls::gitvault_pulls::reviews::{Review, ReviewDismissed, ReviewId, ReviewPolicy};
+use gitvault_pulls::review_requests::{ReviewRequest, ReviewRequestId};
+use gitvault_pulls::reviews::{Review, ReviewDismissed, ReviewId, ReviewPolicy};
 use gitvault_api_pulls::memory::{GitMergeCommits, MemPulls};
 use gitvault_api_pulls::{People, Person, PersonKind, PullMeta, PullQueries, PullsBackend, ReviewPolicyLookup};
 use gitvault_core::error::{GitError, StorageError};
@@ -172,9 +172,9 @@ impl PullQueries for Pulls {
     }
 }
 
-/// Merge commits over `gitvault_git::merge::GitMerger`. The git adapter
-/// does not expose its repository locator, so it is set here
-/// ([`Merger::set_locator`]); until then every merge fails (closed).
+/// Merge commits over `gitvault_git::merge::GitMerger`, with the git
+/// adapter's locator (`Stores::new` sets it from `GitCli::locator`); until
+/// it is set every merge fails (closed).
 #[derive(Default)]
 pub struct Merger(OnceLock<GitMergeCommits<FlatLocator>>);
 

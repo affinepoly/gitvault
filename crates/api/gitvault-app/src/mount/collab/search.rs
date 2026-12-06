@@ -16,8 +16,8 @@
 use gitvault_api::repos::body::{repository_hash, HashOptions};
 use gitvault_api::repos::ReposBackend;
 use gitvault_api::shared::request::allowed;
-use gitvault_api_search::gitvault_search::visibility::RepoRef;
-use gitvault_api_search::gitvault_search::{Directory, Document, MemorySearchBackend, RepoAccess, SearchType, Viewer};
+use gitvault_search::visibility::RepoRef;
+use gitvault_search::{Directory, Document, MemorySearchBackend, RepoAccess, SearchType, Viewer};
 use gitvault_api_search::SearchApiBackend;
 use gitvault_core::auth::{Action, Principal};
 use gitvault_core::ids::RepoId;

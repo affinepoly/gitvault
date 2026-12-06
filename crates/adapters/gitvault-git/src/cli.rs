@@ -26,6 +26,12 @@ impl<L: RepoLocator> GitCli<L> {
         Self { runner: GitRunner::new(git), locator }
     }
 
+    /// Where this adapter finds repositories, for adapters that need the
+    /// same placement (the merger).
+    pub fn locator(&self) -> &L {
+        &self.locator
+    }
+
     /// Checks at startup that git is at least `runner::MIN_GIT_VERSION`
     /// (2.38, for `merge-tree --write-tree`) and returns its version.
     pub async fn check_version(&self) -> Result<GitVersion, GitError> {

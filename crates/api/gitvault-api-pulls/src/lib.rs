@@ -27,10 +27,6 @@ pub mod memory;
 mod reviews;
 mod serial;
 
-/// The domain crate, re-exported so the assembled application can name
-/// its stores and types.
-pub use gitvault_pulls;
-
 use std::future::Future;
 use std::sync::Arc;
 

@@ -19,10 +19,6 @@ mod labels;
 mod milestones;
 mod sub_issues;
 
-/// The domain crate, re-exported so the assembled application can name
-/// its stores and types.
-pub use gitvault_issues;
-
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex};
 

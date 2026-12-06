@@ -10,9 +10,9 @@
 //! are refused writes (their grants cannot be read).
 
 use gitvault_api::shared::request::allowed;
-use gitvault_api_issues::gitvault_issues::MemIssueStore;
-use gitvault_api_timeline::gitvault_timeline::ids::{Timestamp, UserId};
-use gitvault_api_timeline::gitvault_timeline::memory::{MemEvents, MemReactions};
+use gitvault_issues::MemIssueStore;
+use gitvault_timeline::ids::{Timestamp, UserId};
+use gitvault_timeline::memory::{MemEvents, MemReactions};
 use gitvault_api_timeline::memory::MemCommentStore;
 use gitvault_api_timeline::{IssueAccess, RepoSettings, TimelineBackend, UserKind, UserView};
 use gitvault_authz::RepoRole;
