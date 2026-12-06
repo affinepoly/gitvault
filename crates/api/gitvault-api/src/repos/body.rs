@@ -246,8 +246,13 @@ pub fn repository_hash(cfg: &ReposConfig, repo: &Repository, opts: HashOptions) 
     h.set("created_at", xmlschema(repo.created_at))
         .set("updated_at", xmlschema(repo.updated_at))
         .set("pushed_at", repo.pushed_at.map(xmlschema))
-        .set("git_url", format!("git://{host}/{nwo}.git"))
-        .set("ssh_url", format!("git@{host}:{nwo}.git"))
+        // No git:// daemon is served: git_url is the smart HTTP URL, which
+        // works for anonymous clones of public repositories as git:// did.
+        .set("git_url", format!("{}/{nwo}.git", cfg.web_base))
+        .set("ssh_url", match &cfg.ssh_base {
+            Some(base) => format!("{base}{nwo}.git"),
+            None => format!("git@{host}:{nwo}.git"),
+        })
         .set("clone_url", format!("{}/{nwo}.git", cfg.web_base))
         .set("svn_url", format!("{}/{nwo}", cfg.web_base))
         .set("homepage", repo.homepage.clone())

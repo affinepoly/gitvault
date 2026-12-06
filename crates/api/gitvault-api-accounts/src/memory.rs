@@ -93,6 +93,7 @@ impl MemAccounts {
                 docs_base: docs_base.into(),
                 web_base: web_base.into(),
                 avatars_base: "https://avatars.gitvault.test".into(),
+                ssh_base: None,
             },
             stealth_email_enabled: true,
             bypass_org_invites: false,

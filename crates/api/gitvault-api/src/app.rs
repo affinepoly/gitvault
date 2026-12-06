@@ -265,6 +265,7 @@ impl<G, H> AppState<G, H> {
                 docs_base: config.docs_base.clone(),
                 web_base: config.web_base.clone(),
                 avatars_base: config.avatars_base.clone(),
+                ssh_base: None,
             },
             api,
             config,
@@ -277,6 +278,16 @@ impl<G, H> AppState<G, H> {
     /// development). Their effects are lost when the process exits.
     pub fn with_ephemeral_writes(mut self, on: bool) -> Self {
         self.allow_ephemeral_writes = on;
+        self
+    }
+
+    /// Sets the prefix of `ssh_url` in repository JSON.
+    ///
+    /// # Parameters:
+    /// - `ssh_base`: `git@host:` or `ssh://git@host:port/`; `None` keeps
+    ///   `git@{web host}:`.
+    pub fn with_ssh_base(mut self, ssh_base: Option<String>) -> Self {
+        self.repos_config.ssh_base = ssh_base;
         self
     }
 

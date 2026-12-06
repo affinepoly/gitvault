@@ -149,6 +149,7 @@ fn world() -> World {
             docs_base: DOCS.into(),
             web_base: "https://gitvault.test".into(),
             avatars_base: "https://avatars.gitvault.test".into(),
+            ssh_base: None,
         },
     };
     for a in [octo.clone(), Account::user(READER, "reader"), stranger.clone(), Account::user(ORG_OWNER, "boss"), Account::user(ORG_MEMBER, "mem"), acme.clone()] {

@@ -42,6 +42,9 @@ pub struct ReposConfig {
     pub web_base: String,
     /// Avatar host, such as `https://avatars.gitvault.com`.
     pub avatars_base: String,
+    /// What `ssh_url` starts with, before `owner/name.git`: `git@host:` or
+    /// `ssh://git@host:port/`. `None` renders `git@{web host}:`.
+    pub ssh_base: Option<String>,
 }
 
 /// What the repository endpoints need. Separate from the shared `Backend`.
