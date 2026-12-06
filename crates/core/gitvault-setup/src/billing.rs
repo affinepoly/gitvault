@@ -4,6 +4,8 @@
 //!
 //! Only the identifying columns are ported (product type, key, billing
 //! cycle, name, Zuora product and rate plan ids); the charge tables are not.
+//! The Zuora ids are random placeholders (rotated), not the legacy values;
+//! a deployment replaces them with the ids of its own billing tenant.
 //! Copilot and Codespaces products are out of scope. Uniqueness follows
 //! `Billing::ProductUUID` (packages/billing/app/models/billing/product_uuid.rb:46):
 //! the rate plan id, case-insensitive. Legacy rescues "has already been
@@ -64,35 +66,35 @@ include!("billing_plans.rs");
 /// Non-plan products, in runner order (billing_product_uuids.rb:296-560).
 pub const OTHER_PRODUCTS: &[ProductUuidDef] = &[
     // :297
-    p("gitvault.ghec", "GitVault Enterprise Cloud Usage", "month", "GitVault Enterprise Cloud Usage", "8ad081dd8f0f3616018f168a9d2c16ff", "8ad081dd8f0f3616018f168b79bf1725"),
+    p("gitvault.ghec", "GitVault Enterprise Cloud Usage", "month", "GitVault Enterprise Cloud Usage", "6f47163545a79fe04b845056b435c467", "6d5abdee16684b4c1be5774a34a17dd7"),
     // :313
-    p("gitvault.actions", "Public Repos Usage", "month", "GitVault Actions - Public Repos Usage", "2c92c0f86cccaa55016ccf2b442b2ca6", "2c92c0f96ccccd81016ccf2b44e90326"),
+    p("gitvault.actions", "Public Repos Usage", "month", "GitVault Actions - Public Repos Usage", "f71b05352e4cf4b2c91b78d34d5535a4", "d50888e926ff3af4faefaa887fd3c640"),
     // :323
-    p("gitvault.actions", "Private Repos Usage", "month", "GitVault Actions - Private Repos Usage", "2c92c0f86cccaa55016ccf2b442b2ca6", "2c92c0f86cccaa55016ccf2b473c6e5c"),
+    p("gitvault.actions", "Private Repos Usage", "month", "GitVault Actions - Private Repos Usage", "f71b05352e4cf4b2c91b78d34d5535a4", "766b0262ef4468eeb98501ffe8aaa3de"),
     // :334
-    p("gitvault.actions", "GitVault Actions - Runners", "month", "GitVault Actions - Runners", "2c92c0f86cccaa55016ccf2b442b2ca6", "8ad095dd8242de0c01824536fcd1040d"),
+    p("gitvault.actions", "GitVault Actions - Runners", "month", "GitVault Actions - Runners", "f71b05352e4cf4b2c91b78d34d5535a4", "e92eb7e05fa523bf24f9582dcf223786"),
     // :351
-    p("gitvault.actions", "GitVault Actions - ARM Usage", "month", "GitVault Actions - ARM Usage", "2c92c0f86cccaa55016ccf2b442b2ca6", "8ad081dd8fbe8ed6018fc15ab5083d84"),
+    p("gitvault.actions", "GitVault Actions - ARM Usage", "month", "GitVault Actions - ARM Usage", "f71b05352e4cf4b2c91b78d34d5535a4", "9057e5531b55052e4e9061790f1edfb2"),
     // :375
-    p("gitvault.actions", "GitVault Actions - GPU Usage", "month", "GitVault Actions - GPU Usage", "2c92c0f86cccaa55016ccf2b442b2ca6", "8ad08f068b415785018b4500005e5594"),
+    p("gitvault.actions", "GitVault Actions - GPU Usage", "month", "GitVault Actions - GPU Usage", "f71b05352e4cf4b2c91b78d34d5535a4", "b7401d38ceee206a22ebbf70cda27b7f"),
     // :389
-    p("gitvault.actions", "GitVault Actions - Advanced Usage", "month", "GitVault Actions - Advanced Usage", "2c92c0f86cccaa55016ccf2b442b2ca6", "8ad08ae28da7ab63018da93f2b0c611a"),
+    p("gitvault.actions", "GitVault Actions - Advanced Usage", "month", "GitVault Actions - Advanced Usage", "f71b05352e4cf4b2c91b78d34d5535a4", "04d575c61f251789ed25324c55c1d9d3"),
     // :403
-    p("gitvault.actions", "GitVault Actions - macOS 12-Core Usage", "month", "GitVault Actions - macOS 12-Core Usage", "2c92c0f86cccaa55016ccf2b442b2ca6", "8ad09384858682c301859d87382f767a"),
+    p("gitvault.actions", "GitVault Actions - macOS 12-Core Usage", "month", "GitVault Actions - macOS 12-Core Usage", "f71b05352e4cf4b2c91b78d34d5535a4", "3fdd263d6b4e183ccd43f11b6acf54bb"),
     // :417
-    p("gitvault.actions", "GitVault Actions Usage", "month", "GitVault Actions Usage", "8ad08e1a8876289c01887885c7dd14de", "8ad085e2887628ae01887887ec792391"),
+    p("gitvault.actions", "GitVault Actions Usage", "month", "GitVault Actions Usage", "f02dfdb0000c8dd51cbbb6609608bb1a", "2420931aa71596209790883f86305853"),
     // :440; product type/key from Billing::PackageRegistry::ZuoraProduct (zuora_product.rb:27-33)
-    unnamed("gitvault.package_registry", "data transfer", "2c92c0f96cfb2609016cfd7705ea5cb5", "2c92c0f86cfb1829016cfd7707373028"),
+    unnamed("gitvault.package_registry", "data transfer", "b993ea89d5b45d681dd31f1e3846b11f", "f69e117dbcb40f2b578518767a98cb56"),
     // :453; Billing::SharedStorage::ZuoraProduct (zuora_product.rb:35-41)
-    unnamed("gitvault.shared_storage", "v0", "2c92c0f86dcf20a8016dd618f863738b", "2c92c0f96dcf2f3d016dd619033654cc"),
+    unnamed("gitvault.shared_storage", "v0", "0c2536b8bb1364f27da8e7a84ce82476", "145e8bda4a0b57ebd5399bb079b39e2d"),
     // :485
-    p("gitvault.advanced_security", "v0", "month", "GitVault Advanced Security", "8ad09fc283ac6e180183b38857253a09", "8ad08e0183ac566c0183b3885cb92c2d"),
+    p("gitvault.advanced_security", "v0", "month", "GitVault Advanced Security", "b7c63ff817c97d16296a574e78eabb33", "b145735a817588c2222cccfd0f3df567"),
     // :503 (same rate plan id as the month row: skipped, as legacy)
-    p("gitvault.advanced_security", "v0", "year", "GitVault Advanced Security", "8ad09fc283ac6e180183b38857253a09", "8ad08e0183ac566c0183b3885cb92c2d"),
+    p("gitvault.advanced_security", "v0", "year", "GitVault Advanced Security", "b7c63ff817c97d16296a574e78eabb33", "b145735a817588c2222cccfd0f3df567"),
     // :524
-    p("gitvault.git_lfs", "GitVault LFS Usage", "month", "GitVault LFS Usage", "8ad08e1a8876289c01887885c7dd14de", "8ad094088a02a333018a0516b4e01213"),
+    p("gitvault.git_lfs", "GitVault LFS Usage", "month", "GitVault LFS Usage", "f02dfdb0000c8dd51cbbb6609608bb1a", "e24ca1790c4c36d7b53fc0125cedce79"),
     // :547
-    p("gitvault.sandbox", "usage", "month", "GitVault Sandbox Usage", "0a0f8a21ab784618a078a6a7f6b7ea84", "4df4226bb185459991a8582a6fecd169"),
+    p("gitvault.sandbox", "usage", "month", "GitVault Sandbox Usage", "108cf56920af49b4408eb087003624ca", "51c5f29a68f67445d22eef7caab3894e"),
 ];
 
 pub async fn ensure_products<B: ProductUuidStore>(store: &B) -> Result<StepReport, SetupError> {

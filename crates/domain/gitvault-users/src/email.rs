@@ -539,7 +539,7 @@ mod tests {
         assert_eq!(errs("jane@localhost"), vec![EmailError::DoesNotLookLikeEmail]);
         let ent = EmailPolicy { enterprise: true, ..policy() };
         assert_eq!(validate_new_email("jane@localhost", false, &ent).1, vec![]);
-        assert_eq!(errs("a@123e4567-e89b-12d3-a456-426614174000"), vec![]);
+        assert_eq!(errs("a@9ee5f608-8e24-4e5a-ab86-0c9d772af492"), vec![]);
         // Legacy also flags the trailing `@` as an unquoted special character.
         assert_eq!(
             errs("a@"),

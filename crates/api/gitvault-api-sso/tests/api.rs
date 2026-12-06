@@ -188,7 +188,7 @@ async fn revoke_authorization() {
     // JTI rows are hidden without stateless tokens.
     let jti = b
         .sso
-        .insert_credential_authorization(auth(CredentialRef::Jti("6f1c2b8e-7f0a-4c1e-9d3b-2a4e5f6a7b8c".into()), MEMBER))
+        .insert_credential_authorization(auth(CredentialRef::Jti("da613bda-f974-4388-85f0-3adc5636ea5b".into()), MEMBER))
         .await
         .unwrap();
     let (s, _, _) = call(&app, "DELETE", &format!("{LIST}/{}", jti.id.0), Some("owner")).await;
