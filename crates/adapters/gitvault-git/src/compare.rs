@@ -137,20 +137,7 @@ pub trait CompareReader: Send + Sync {
     ) -> impl Future<Output = Result<Vec<FileChange>, GitError>> + Send + 'a;
 }
 
-/// A revision that is safe to pass to git after `--end-of-options`: no leading
-/// `-`, no whitespace or control characters, and none of the revision-syntax
-/// characters (`..`, `^`, `~`, `:`, `@{`) that would let a ref name select
-/// something else.
-pub fn valid_rev(rev: &str) -> bool {
-    !rev.is_empty()
-        && rev.len() <= 1024
-        && !rev.starts_with('-')
-        && !rev.contains("..")
-        && !rev.contains("@{")
-        && !rev
-            .chars()
-            .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '^' | '~' | ':' | '?' | '*' | '[' | '\\'))
-}
+pub use crate::rev::valid_rev;
 
 /// `Name <email> 1700000000 +0000` from an author or committer header.
 fn parse_signature(v: &str) -> Signature {

@@ -244,24 +244,7 @@ pub trait ObjectReader: Send + Sync {
     fn diff<'a>(&'a self, repo: RepoId, commit: &'a Commit) -> impl Future<Output = Result<Vec<DiffEntry>, GitError>> + Send + 'a;
 }
 
-/// Accepts ref names and hex ids; rejects revision syntax (`~ ^ : @{ ..`),
-/// leading `-`, control characters and anything else git could interpret.
-pub fn valid_rev(rev: &str) -> bool {
-    !rev.is_empty()
-        && rev.len() <= 1024
-        && !rev.starts_with('-')
-        && !rev.starts_with('/')
-        && !rev.ends_with('/')
-        && !rev.ends_with('.')
-        && !rev.ends_with(".lock")
-        && !rev.contains("..")
-        && !rev.contains("@{")
-        && !rev.contains("//")
-        && rev != "@"
-        && !rev
-            .bytes()
-            .any(|b| b < 0x20 || b == 0x7f || matches!(b, b' ' | b'~' | b'^' | b':' | b'?' | b'*' | b'[' | b'\\'))
-}
+pub use crate::rev::valid_rev;
 
 /// Normalizes a repository path: drops empty components (leading, trailing
 /// or doubled `/`). `None` for `.` or `..` components or NUL bytes.
