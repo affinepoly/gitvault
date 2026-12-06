@@ -57,7 +57,7 @@ impl Stores {
                     core: core.clone(),
                     users: accounts.users.store.clone(),
                     blocks: moderation.blocks.clone(),
-                    stealth_host: format!("users.noreply.{host}"),
+                    stealth_host: gitvault_users::commit_identity::stealth_email_host(&core.config.web_base),
                 },
                 creds: GistCreds,
                 clock: SystemClock,

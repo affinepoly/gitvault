@@ -59,7 +59,15 @@ impl Stores {
     pub fn new(core: &Arc<Core>) -> Self {
         Self {
             abilities: RepoAbilities { repos: core.repos.clone(), abilities: core.abilities.clone() },
-            users: UsersService::new(CoreUsers::new(core.clone()), LoginPolicy::DOTCOM, EmailPolicy::default()),
+            // The stealth host follows the web base, as commit identities do.
+            users: UsersService::new(
+                CoreUsers::new(core.clone()),
+                LoginPolicy::DOTCOM,
+                EmailPolicy {
+                    stealth_email_host_name: gitvault_users::commit_identity::stealth_email_host(&core.config.web_base),
+                    ..EmailPolicy::default()
+                },
+            ),
             details: Details(Arc::new(MemDetails::new(0))),
             config: AccountsConfig {
                 urls: <Core as ReposBackend>::repos_config(core).clone(),

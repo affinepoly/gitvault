@@ -35,13 +35,12 @@ pub struct Stores {
 
 impl Stores {
     pub fn new(core: &Arc<Core>, accounts: &super::accounts::Stores) -> Self {
-        let host = core.config.web_base.split("://").nth(1).unwrap_or(&core.config.web_base).trim_end_matches('/');
         Self {
             ports: Ports {
                 public_keys: MemPublicKeys::default(),
                 signing_keys: MemSigningKeys::default(),
                 gpg_keys: MemGpgKeys::default(),
-                users: KeyUsers { users: accounts.users.store.clone(), stealth_host: format!("users.noreply.{host}") },
+                users: KeyUsers { users: accounts.users.store.clone(), stealth_host: gitvault_users::commit_identity::stealth_email_host(&core.config.web_base) },
                 blocklist: MemBlocklist::default(),
                 gpg: MemGpgVerify::default(),
             },
