@@ -182,9 +182,12 @@ async fn pull_request_timeline_shows_reviews_threads_and_review_requests() {
     // the submitted one.
     let reviews: Vec<&Value> = tl.as_array().unwrap().iter().filter(|e| e["event"] == "reviewed").collect();
     assert_eq!(reviews.len(), 2, "{tl}");
-    assert_eq!(reviews[1]["state"], "commented");
-    assert_eq!(reviews[1]["body"], "Looks fine");
-    assert_eq!(reviews[1]["user"]["login"], "octo");
+    // Both are dated (submitted_at); within one second they tie and sort by id.
+    assert!(reviews.iter().all(|r| r["submitted_at"].is_string()), "{tl}");
+    let submitted = reviews.iter().find(|r| r["body"] == "Looks fine").expect("the submitted review");
+    assert_eq!(submitted["state"], "commented");
+    assert_eq!(submitted["user"]["login"], "octo");
+    assert!(reviews.iter().any(|r| r["body"] == ""), "{tl}");
     // `exclude` drops item types.
     let tl = ok(&w, "GET", "/repos/octo/hello/issues/1/timeline?exclude=committed,reviewed", None).await;
     let k = kinds(&tl);
