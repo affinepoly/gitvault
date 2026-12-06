@@ -31,14 +31,15 @@ use config::Config;
 
 pub const USAGE: &str = "usage:
   gitvault-admin setup [--reset] [--dev]   migrate, then create system accounts, apps, roles
-  gitvault-admin migrate                   apply pending schema migrations
+  gitvault-admin migrate [--reset]         apply pending schema migrations (--reset drops every table first;
+                                           development and test only)
   gitvault-admin create-admin <login> <email>
 Settings are read from the environment; see the config module docs.";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     Setup { reset: bool, dev: bool },
-    Migrate,
+    Migrate { reset: bool },
     CreateAdmin { login: String, email: String },
 }
 
@@ -57,7 +58,11 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
             }
             Ok(Command::Setup { reset, dev })
         }
-        "migrate" if rest.is_empty() => Ok(Command::Migrate),
+        "migrate" => match rest {
+            [] => Ok(Command::Migrate { reset: false }),
+            [flag] if flag == "--reset" => Ok(Command::Migrate { reset: true }),
+            _ => Err("migrate takes only --reset".into()),
+        },
         "create-admin" => match rest {
             [login, email] if !login.starts_with('-') && !email.starts_with('-') => {
                 Ok(Command::CreateAdmin { login: login.clone(), email: email.clone() })
@@ -105,9 +110,15 @@ where
 {
     let now = gitvault_setup::now();
     match cmd {
-        Command::Migrate => {
+        Command::Migrate { reset } => {
+            let reset_auth = if *reset { Some(ResetAuthorization::check(true, cfg.environment)?) } else { None };
             let domains = migrate::load_schemas(&cfg.schemas_dir)?;
-            for r in migrate::migrate(s.migrations, &domains).await? {
+            let mut reports = Vec::new();
+            if let Some(auth) = &reset_auth {
+                reports.extend(migrate::reset(s.migrations, &domains, auth).await?);
+            }
+            reports.extend(migrate::migrate(s.migrations, &domains).await?);
+            for r in reports {
                 writeln!(out, "{r}").map_err(io)?;
             }
         }

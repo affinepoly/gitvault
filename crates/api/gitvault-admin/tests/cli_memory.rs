@@ -35,7 +35,9 @@ async fn run(b: &MemoryBackend, cmd: &str, c: &Config) -> Result<String, SetupEr
 #[test]
 fn argument_parsing() {
     assert_eq!(parse_args(&args("setup --dev --reset")).unwrap(), Command::Setup { reset: true, dev: true });
-    assert_eq!(parse_args(&args("migrate")).unwrap(), Command::Migrate);
+    assert_eq!(parse_args(&args("migrate")).unwrap(), Command::Migrate { reset: false });
+    assert_eq!(parse_args(&args("migrate --reset")).unwrap(), Command::Migrate { reset: true });
+    assert!(parse_args(&args("migrate --force")).is_err());
     assert!(parse_args(&args("migrate now")).is_err());
     assert!(parse_args(&args("setup --password=x")).is_err());
     assert!(parse_args(&args("create-admin alice")).is_err());
@@ -79,6 +81,7 @@ async fn reset_and_dev_refused_in_production_before_any_write() {
     let b = MemoryBackend::default();
     assert!(matches!(run(&b, "setup --reset", &c).await, Err(SetupError::Refused(_))));
     assert!(matches!(run(&b, "setup --dev", &c).await, Err(SetupError::Refused(_))));
+    assert!(matches!(run(&b, "migrate --reset", &c).await, Err(SetupError::Refused(_))));
     assert!(b.users.find_by_login("ghost").await.unwrap().is_none());
     assert!(b.migrations.applied_files("usersd").is_empty());
 
@@ -89,6 +92,8 @@ async fn reset_and_dev_refused_in_production_before_any_write() {
     run(&b, "setup", &c).await.unwrap();
     let out = run(&b, "setup --reset", &c).await.unwrap();
     assert!(out.contains("reset usersd: updated"));
+    let out = run(&b, "migrate --reset", &c).await.unwrap();
+    assert!(out.contains("reset usersd: updated"), "{out}");
 }
 
 #[test]
