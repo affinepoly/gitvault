@@ -20,7 +20,7 @@
 //!
 //! Not mounted (see `mount` docs): `gitvault-api-security` and
 //! `gitvault-git-http`, and the crates a group module holds back
-//! (`mount::repo`: wikis, pages, actions, lfs).
+//! (`mount::repo`: wikis, pages, lfs).
 
 pub mod avatars;
 pub mod headers;

@@ -1,6 +1,7 @@
 //! The repository group (`mount::repo`): one request per mounted crate
 //! through the public `/repos/{owner}/{repo}/...` URLs, and the cross-crate
-//! wiring (release assets, protection on contents writes).
+//! wiring (release assets, protection on contents writes), and the token
+//! rules of repository and organization webhooks.
 
 mod common;
 
@@ -11,6 +12,9 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 
 use common::*;
+use gitvault_auth::format::TokenKind;
+use gitvault_auth::token::{FineGrantedAccess, Grant, PermissionLevel, RepositorySelection, StoredToken, Target, TokenAccess};
+use gitvault_auth::TokenStore;
 
 /// A request with a raw body and extra headers, as octo.
 async fn send_raw(w: &World, method: &str, uri: &str, headers: &[(&str, &str)], body: Vec<u8>) -> Res {
@@ -191,6 +195,203 @@ async fn release_assets_follow_their_release() {
     let r = w.send("GET", &format!("/repos/octo/hello/releases/assets/{asset}"), None).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
     assert!(w.full.repo.release_assets.blobs.is_empty());
+}
+
+// ------------------------------------------------------------------ webhooks
+
+/// Who calls: a token, or an unnarrowed session for the user.
+enum Cred {
+    Token(String),
+    Session(u64),
+    Anonymous,
+}
+
+/// A fine-grained token for `actor` on `target` with `permissions`.
+fn fine_grained(full: &gitvault_app::Full, id: u64, actor: u64, target: Target, permissions: &[(&str, PermissionLevel)]) -> String {
+    let t = gitvault_auth::format::generate_fine_grained();
+    let grant = Grant {
+        target,
+        repository_selection: RepositorySelection::All,
+        repository_ids: Vec::new(),
+        permissions: permissions.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
+    };
+    full.core
+        .tokens
+        .store()
+        .insert(StoredToken {
+            id,
+            actor_id: actor,
+            kind: TokenKind::FineGrained,
+            hashed_token: t.hashed.clone(),
+            token_last_eight: t.last_eight.clone(),
+            access: TokenAccess::FineGrained(FineGrantedAccess { grants: vec![grant] }),
+            expires_at: None,
+            accessed_at: None,
+            created_at: 1_600_000_000,
+            app_token_expiration_enabled: false,
+        })
+        .unwrap();
+    t.raw
+}
+
+/// A request as `cred`: tokens through the public URL and the whole
+/// middleware stack; sessions (which the token authenticator cannot mint)
+/// to the internal path of the assembled routes with the middleware's
+/// outcome set.
+async fn send_cred(w: &World, cred: &Cred, method: &str, public: &str, internal: &str, body: Option<Value>) -> Res {
+    match cred {
+        Cred::Token(t) => w.send_as(method, public, Some(t), body).await,
+        Cred::Anonymous => w.send_as(method, public, None, body).await,
+        Cred::Session(uid) => {
+            let mut req = Request::builder().method(method).uri(internal).header("content-type", "application/json");
+            req = req.extension(gitvault_api::auth::AuthOutcome {
+                principal: gitvault_core::auth::Principal::actor(*uid),
+                token: None,
+            });
+            let body = body.map_or(Body::empty(), |b| Body::from(b.to_string()));
+            let res = gitvault_app::routes::routes(w.full.clone()).oneshot(req.body(body).unwrap()).await.unwrap();
+            let status = res.status();
+            let headers = res.headers().clone();
+            let bytes = res.into_body().collect().await.unwrap().to_bytes();
+            let raw = String::from_utf8_lossy(&bytes).into_owned();
+            let body = serde_json::from_str(&raw).unwrap_or(Value::Null);
+            Res { status, body, raw, headers }
+        }
+    }
+}
+
+/// One row: `cred` reads a hook, creates one and deletes the first, with
+/// the statuses expected (`P` is 403 with the personal access token
+/// message).
+struct HookRow {
+    label: &'static str,
+    cred: Cred,
+    get: u16,
+    create: u16,
+    delete: u16,
+}
+
+const P: u16 = 1403;
+
+/// Runs each row on a fresh hook made by octo's `repo` token (or session for
+/// organizations), checking the hook is gone only when the delete passed.
+async fn run_hook_rows(w: &World, public: &str, internal: &str, owner: &Cred, create_body: Value, rows: Vec<HookRow>) {
+    let mut failures = Vec::new();
+    for (n, row) in rows.into_iter().enumerate() {
+        let mut body = create_body.clone();
+        body["config"]["url"] = json!(format!("https://example.com/owner/{n}"));
+        let r = send_cred(w, owner, "POST", public, internal, Some(body)).await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}: {}", row.label, r.raw);
+        let id = r.body["id"].as_u64().unwrap();
+        let (p1, i1) = (format!("{public}/{id}"), format!("{internal}/{id}"));
+        let mut body = create_body.clone();
+        body["config"]["url"] = json!(format!("https://example.com/row/{n}"));
+        let steps = [
+            ("GET", p1.clone(), i1.clone(), None, row.get),
+            ("POST", public.to_owned(), internal.to_owned(), Some(body), row.create),
+            ("DELETE", p1.clone(), i1.clone(), None, row.delete),
+        ];
+        for (method, p, i, body, want) in steps {
+            let r = send_cred(w, &row.cred, method, &p, &i, body).await;
+            let (want_status, want_message) = if want == P {
+                (403, Some("Resource not accessible by personal access token"))
+            } else {
+                (want, None)
+            };
+            let message_ok = want_message.is_none_or(|m| r.body["message"] == m);
+            if r.status.as_u16() != want_status || !message_ok {
+                failures.push(format!("{} {method} {p}: {} (want {want}) {}", row.label, r.status.as_u16(), r.raw));
+            }
+        }
+        // Clean up whatever is left, as the owner.
+        let r = send_cred(w, owner, "GET", public, internal, None).await;
+        for h in r.body.as_array().cloned().unwrap_or_default() {
+            let id = h["id"].as_u64().unwrap();
+            let r = send_cred(w, owner, "DELETE", &format!("{public}/{id}"), &format!("{internal}/{id}"), None).await;
+            assert_eq!(r.status, StatusCode::NO_CONTENT, "{}: {}", row.label, r.raw);
+        }
+    }
+    assert!(failures.is_empty(), "hook access failures:\n{}", failures.join("\n"));
+}
+
+fn row(label: &'static str, cred: Cred, get: u16, create: u16, delete: u16) -> HookRow {
+    HookRow { label, cred, get, create, delete }
+}
+
+/// Repository hooks (`hooks_access.rb`): `repo_admin` (a classic `repo` or,
+/// on a public repository, `public_repo` token of an admin) or the hook
+/// role of the ability: `read:repo_hook` reads (and tests), `write:repo_hook`
+/// also creates and updates, `admin:repo_hook` also deletes; fine-grained
+/// tokens need `repository_hooks` (read, write). The user must be an admin.
+#[tokio::test]
+async fn repository_hooks_token_rules() {
+    use gitvault_authz::{RepoRole, RoleRef};
+    use Cred::*;
+    let mut t = Vec::new();
+    let w = world_with(|full| {
+        full.core.accounts.insert(gitvault_repos::model::Account::user(2, "hubot"));
+        full.core.abilities.grant_user(2, gitvault_core::ids::RepoId::new(REPO).unwrap(), RoleRef::Preset(RepoRole::Write));
+        let user = Target::User(OCTO);
+        t.push(fine_grained(full, 20, OCTO, user, &[("repository_hooks", PermissionLevel::Read)]));
+        t.push(fine_grained(full, 21, OCTO, user, &[("repository_hooks", PermissionLevel::Write)]));
+        t.push(fine_grained(full, 22, OCTO, user, &[("contents", PermissionLevel::Write)]));
+    });
+    let classic = |id, uid, scopes: &[&str]| Token(classic_token(&w, id, uid, scopes));
+    let rows = vec![
+        row("classic repo", classic(10, OCTO, &["repo"]), 200, 201, 204),
+        row("classic public_repo (public repository)", classic(11, OCTO, &["public_repo"]), 200, 201, 204),
+        row("classic read:repo_hook", classic(12, OCTO, &["read:repo_hook"]), 200, P, P),
+        row("classic write:repo_hook", classic(13, OCTO, &["write:repo_hook"]), 200, 201, P),
+        row("classic admin:repo_hook", classic(14, OCTO, &["admin:repo_hook"]), 200, 201, 204),
+        row("classic gist", classic(15, OCTO, &["gist"]), P, P, P),
+        row("classic admin:repo_hook, write collaborator", classic(16, 2, &["admin:repo_hook"]), 404, 404, 404),
+        row("fine-grained repository_hooks: read", Token(t[0].clone()), 200, P, P),
+        row("fine-grained repository_hooks: write", Token(t[1].clone()), 200, 201, 204),
+        row("fine-grained contents: write", Token(t[2].clone()), P, P, P),
+        row("session, admin", Session(OCTO), 200, 201, 204),
+        row("session, write collaborator", Session(2), 404, 404, 404),
+        row("anonymous", Anonymous, 404, 404, 404),
+    ];
+    let owner = Token(w.token.clone());
+    run_hook_rows(&w, "/repos/octo/hello/hooks", "/repositories/1/hooks", &owner, json!({"config": {}}), rows).await;
+}
+
+/// Organization hooks (`org_hook_reader` / `org_hook_writer`): classic
+/// tokens need `admin:org_hook` (without it the organization is hidden: a
+/// 404); fine-grained tokens `organization_hooks` read for the reads, write
+/// for the rest; people must own the organization.
+#[tokio::test]
+async fn organization_hooks_token_rules() {
+    use gitvault_orgs::{MemberRole, OrgId, OrgStore, Organization, UserId};
+    use Cred::*;
+    let mut t = Vec::new();
+    let w = world_with(|full| {
+        full.core.accounts.insert(gitvault_repos::model::Account::org(2, "acme"));
+        full.core.accounts.insert(gitvault_repos::model::Account::user(3, "hubot"));
+        let mut acme = Organization::new(OrgId(2), "acme", UserId(OCTO));
+        acme.add_member(UserId(3), MemberRole::Member).unwrap();
+        now_ready(full.core.orgs.create_org(&acme)).unwrap();
+        let org = Target::Organization(2);
+        t.push(fine_grained(full, 20, OCTO, org, &[("organization_hooks", PermissionLevel::Read)]));
+        t.push(fine_grained(full, 21, OCTO, org, &[("organization_hooks", PermissionLevel::Write)]));
+        t.push(fine_grained(full, 22, OCTO, org, &[("members", PermissionLevel::Read)]));
+        t.push(fine_grained(full, 23, 3, org, &[("organization_hooks", PermissionLevel::Write)]));
+    });
+    let classic = |id, uid, scopes: &[&str]| Token(classic_token(&w, id, uid, scopes));
+    let rows = vec![
+        row("classic admin:org_hook", classic(10, OCTO, &["admin:org_hook"]), 200, 201, 204),
+        row("classic admin:org", classic(11, OCTO, &["admin:org", "repo"]), 404, 404, 404),
+        row("classic admin:org_hook, member", classic(12, 3, &["admin:org_hook"]), 404, 404, 404),
+        row("fine-grained organization_hooks: read", Token(t[0].clone()), 200, P, P),
+        row("fine-grained organization_hooks: write", Token(t[1].clone()), 200, 201, 204),
+        row("fine-grained members: read", Token(t[2].clone()), P, P, P),
+        row("fine-grained organization_hooks: write, member", Token(t[3].clone()), 404, 404, 404),
+        row("session, owner", Session(OCTO), 200, 201, 204),
+        row("session, member", Session(3), 404, 404, 404),
+        row("anonymous", Anonymous, 404, 404, 404),
+    ];
+    let body = json!({"name": "web", "config": {}});
+    run_hook_rows(&w, "/orgs/acme/hooks", "/organizations/2/hooks", &Session(OCTO), body, rows).await;
 }
 
 fn now_ready<F: std::future::Future>(f: F) -> F::Output {

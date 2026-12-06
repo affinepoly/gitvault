@@ -105,6 +105,8 @@ fn probes() -> Vec<Probe> {
         p("gitvault-api-search", "GET", "/search/issues?q=hello", 200),
         p("gitvault-api-sso", "GET", "/orgs/acme/credential-authorizations", 200),
         p("gitvault-api-timeline", "GET", "/repos/octo/hello/issues/1/timeline", 200),
+        // octo's `repo` token on his own repository: repo_admin.
+        p("gitvault-api-webhooks", "GET", "/repos/octo/hello/hooks", 200),
     ]
 }
 
