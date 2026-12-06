@@ -1077,6 +1077,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-repo-admin"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "gitvault-core",
+ "gitvault-repos",
+ "sha2",
+ "tokio",
+]
+
+[[package]]
 name = "gitvault-repos"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,16 @@
+[package]
+name = "gitvault-repo-admin"
+description = "Repository administration: deploy keys, autolinks, topics, invitations, stars, forks and transfers, ported from packages/repositories and packages/authentication."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-repos = { path = "../gitvault-repos" }
+base64 = "0.22"
+sha2 = "0.11"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
