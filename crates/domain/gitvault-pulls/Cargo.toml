@@ -1,0 +1,11 @@
+[package]
+name = "gitvault-pulls"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+gitvault-core = { path = "../../gitvault-core" }
+gitvault-issues = { path = "../gitvault-issues" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }

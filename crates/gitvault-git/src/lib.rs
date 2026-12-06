@@ -73,6 +73,7 @@ const SCRUBBED_ENV: &[&str] = &[
 
 pub mod compare;
 pub mod hooks;
+pub mod merge;
 pub mod objects;
 
 pub struct GitCli<L> {
