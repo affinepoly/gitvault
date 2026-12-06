@@ -7,11 +7,13 @@
  * `ReposList`.
  */
 import { CheckIcon, LinkIcon, LocationIcon, MailIcon, PeopleIcon, RepoIcon, TableIcon } from '@primer/octicons-react';
-import { Button, Label, Spinner } from '@primer/react';
+import { Breadcrumbs, Button, Label, Spinner } from '@primer/react';
+import { Blankslate } from '@primer/react/experimental';
 import { useMemo } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
+import { ApiError } from '../../api/client';
 
-import { org as getOrg, orgMembers, orgRepos, orgTeams, type Organization } from '../../api/orgs';
+import { org as getOrg, orgMembers, orgRepos, orgTeam, orgTeams, teamMembers, type Organization } from '../../api/orgs';
 import type { Repository } from '../../api/users';
 import { useApi } from '../../app/ApiContext';
 import { ErrorBox, useAsync } from '../../components/common';
@@ -43,11 +45,11 @@ const ORG_TYPES: TypeFilter[] = [
 
 /** Route element for `/orgs/:org/*`. */
 export function OrgRoute({ tab }: { tab: OrgTab }) {
-  const { org = '' } = useParams();
-  return <OrgPage org={org} tab={tab} />;
+  const { org = '', team } = useParams();
+  return <OrgPage org={org} tab={tab} team={team} />;
 }
 
-export function OrgPage({ org, tab }: { org: string; tab: OrgTab }) {
+export function OrgPage({ org, tab, team }: { org: string; tab: OrgTab; team?: string }) {
   const { api } = useApi();
   const state = useAsync(() => getOrg(api, org), [api, org]);
   if (state.status === 'loading') {
@@ -58,10 +60,10 @@ export function OrgPage({ org, tab }: { org: string; tab: OrgTab }) {
     );
   }
   if (state.status === 'error') return <NotFoundBlankslate error={state.error} what={org} />;
-  return <OrgFrame org={state.data} tab={tab} />;
+  return <OrgFrame org={state.data} tab={tab} team={team} />;
 }
 
-function OrgFrame({ org, tab }: { org: Organization; tab: OrgTab }) {
+function OrgFrame({ org, tab, team }: { org: Organization; tab: OrgTab; team?: string }) {
   const base = `/orgs/${encodeURIComponent(org.login)}`;
   const header = useMemo<ShellHeader>(
     () => ({
@@ -86,7 +88,7 @@ function OrgFrame({ org, tab }: { org: Organization; tab: OrgTab }) {
         {tab === 'overview' ? <Overview org={org} /> : null}
         {tab === 'repositories' ? <ReposTab org={org} /> : null}
         {tab === 'people' ? <PeopleTab org={org.login} /> : null}
-        {tab === 'teams' ? <TeamsTab org={org.login} /> : null}
+        {tab === 'teams' ? team ? <TeamTab org={org.login} slug={team} /> : <TeamsTab org={org.login} /> : null}
       </div>
     </div>
   );
@@ -269,6 +271,64 @@ function PeopleTab({ org }: { org: string }) {
       {state.status === 'loading' ? <Spinner size="small" /> : null}
       {state.status === 'error' ? <ErrorBox error={state.error} /> : null}
       {state.status === 'ok' ? <PeopleList people={state.data} empty="This organization has no public members." /> : null}
+    </>
+  );
+}
+
+/**
+ * One team (legacy orgs/teams/show: breadcrumb "Teams / {name}", the team name, privacy label,
+ * description and parent team, then its members). Members need `GET …/teams/{slug}/members`;
+ * a 404 shows a calm "not available yet".
+ */
+function TeamTab({ org, slug }: { org: string; slug: string }) {
+  const { api } = useApi();
+  const state = useAsync(async () => {
+    const team = await orgTeam(api, org, slug);
+    const members = await teamMembers(api, org, slug).catch((e: unknown) => {
+      if (e instanceof ApiError && (e.status === 404 || e.status === 501)) return null;
+      throw e;
+    });
+    return { team, members };
+  }, [api, org, slug]);
+  return (
+    <>
+      <Breadcrumbs className="mb-2">
+        <Breadcrumbs.Item as={Link} to={`/orgs/${encodeURIComponent(org)}/teams`}>
+          Teams
+        </Breadcrumbs.Item>
+        <Breadcrumbs.Item as={Link} to={`/orgs/${encodeURIComponent(org)}/teams/${encodeURIComponent(slug)}`} selected>
+          {state.status === 'ok' ? state.data.team.name : slug}
+        </Breadcrumbs.Item>
+      </Breadcrumbs>
+      {state.status === 'loading' ? <Spinner size="small" /> : null}
+      {state.status === 'error' ? <ErrorBox error={state.error} /> : null}
+      {state.status === 'ok' ? (
+        <>
+          <h1 className={styles.pageTitle}>
+            {state.data.team.name}{' '}
+            <Label variant="secondary">{state.data.team.privacy === 'secret' ? 'Secret' : 'Visible'}</Label>
+          </h1>
+          {state.data.team.description ? <p className="color-fg-muted">{state.data.team.description}</p> : null}
+          {state.data.team.parent ? (
+            <p className="color-fg-muted f6">
+              Parent team:{' '}
+              <Link to={`/orgs/${encodeURIComponent(org)}/teams/${encodeURIComponent(state.data.team.parent.slug)}`}>{state.data.team.parent.name}</Link>
+            </p>
+          ) : null}
+          <h2 className="f4 mt-4 mb-2">Members</h2>
+          {state.data.members ? (
+            <PeopleList people={state.data.members} empty="This team has no members." />
+          ) : (
+            <Blankslate border>
+              <Blankslate.Visual>
+                <PeopleIcon size={24} />
+              </Blankslate.Visual>
+              <Blankslate.Heading>Team members are not available yet</Blankslate.Heading>
+              <Blankslate.Description>This GitVault server does not serve the team member list yet.</Blankslate.Description>
+            </Blankslate>
+          )}
+        </>
+      ) : null}
     </>
   );
 }

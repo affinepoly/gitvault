@@ -19,6 +19,7 @@ export const accountRoutes: RouteObject[] = [
   { path: '/orgs/:org/repositories', element: <OrgRoute tab="repositories" /> },
   { path: '/orgs/:org/people', element: <OrgRoute tab="people" /> },
   { path: '/orgs/:org/teams', element: <OrgRoute tab="teams" /> },
+  { path: '/orgs/:org/teams/:team', element: <OrgRoute tab="teams" /> },
   { path: '/notifications', element: <NotificationsPage /> },
   { path: '/search', element: <SearchPage /> },
   { path: '/:owner', element: <OwnerPage /> },

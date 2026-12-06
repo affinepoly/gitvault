@@ -63,5 +63,9 @@ export const orgRepos = (
 export const orgMembers = (api: Client, login: string, o: ListOptions & { role?: 'all' | 'admin' | 'member' } = {}): Promise<SimpleUser[]> =>
   api.get(`/orgs/${seg(login)}/members${qs({ per_page: 30, ...o })}`);
 
+export const orgTeam = (api: Client, login: string, slug: string): Promise<Team> => api.get(`/orgs/${seg(login)}/teams/${seg(slug)}`);
+export const teamMembers = (api: Client, login: string, slug: string, o: ListOptions = {}): Promise<SimpleUser[]> =>
+  api.get(`/orgs/${seg(login)}/teams/${seg(slug)}/members${qs({ per_page: 30, ...o })}`);
+
 export const orgTeams = (api: Client, login: string, o: ListOptions = {}): Promise<Team[]> =>
   api.get(`/orgs/${seg(login)}/teams${qs({ per_page: 30, ...o })}`);

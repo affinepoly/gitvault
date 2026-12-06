@@ -70,6 +70,8 @@ export const RowBase = ({
   return (
     <Timeline.Item
       className={clsx(timelineRowStyles.Timeline_Item, rowClassName)}
+      // Nested in the entry wrapper (the list item, utils/LayoutHelpers), not directly in a list.
+      role="none"
       style={{'--timelineBadge-bgColor': iconColoring?.backgroundColor} as React.CSSProperties}
     >
       <Timeline.Badge className={clsx(highlighted && timelineRowStyles.highlightedBadge)}>

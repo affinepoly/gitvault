@@ -1,13 +1,16 @@
 /**
  * Organisation teams list (legacy orgs/teams/index: a bordered table with
  * team name, description, visibility and member / repository counts; child
- * teams are indented under their parent).
+ * teams are indented under their parent). Team names link to the team page.
  */
 import { LockIcon, PeopleIcon } from '@primer/octicons-react';
 import { Label } from '@primer/react';
 import { Blankslate } from '@primer/react/experimental';
 
+import { Link } from 'react-router-dom';
+
 import type { Team } from '../../api/orgs';
+import { teamPath } from '../../legacy/shims/paths';
 import styles from './TeamsList.module.css';
 
 function ordered(teams: Team[]): { team: Team; depth: number }[] {
@@ -48,7 +51,9 @@ export function TeamsList({ org, teams }: { org: string; teams: Team[] }) {
         {ordered(teams).map(({ team: t, depth }) => (
           <li key={t.id} className={styles.row} style={{ paddingLeft: `calc(var(--base-size-16) + ${depth} * var(--base-size-24))` }}>
             <div className={styles.main}>
-              <span className={styles.name}>{t.name}</span>
+              <Link to={teamPath({ org, slug: t.slug })} className={styles.name}>
+                {t.name}
+              </Link>
               {t.privacy === 'secret' ? (
                 <Label variant="secondary" className={styles.label}>
                   <LockIcon size={12} /> Secret

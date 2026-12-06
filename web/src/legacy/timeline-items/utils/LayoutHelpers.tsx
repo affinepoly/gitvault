@@ -1,4 +1,4 @@
-// Legacy source: packages/timeline-items/utils/LayoutHelpers.tsx (`issue_inline_avatars` off).
+// Legacy source: packages/timeline-items/utils/LayoutHelpers.tsx (`issue_inline_avatars` off; the wrapper is role="listitem" of Primer's Timeline <ol>).
 import styles from './LayoutHelpers.module.css'
 
 export function wrapElement(
@@ -12,6 +12,8 @@ export function wrapElement(
       className={`${styles.timelineElement} ${leadingElement ? '' : styles.nonLeadingElement}`}
       key={key}
       data-wrapper-timeline-id={key}
+      // Each entry is a direct child of the Primer Timeline <ol role="list">: it is the list item.
+      role="listitem"
     >
       {leadingElement}
       {wrappedElement}
