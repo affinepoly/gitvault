@@ -32,6 +32,7 @@
 //! - Custom attribute mappings, OIDC providers, recovery codes, team sync,
 //!   IP allow lists and conditional access policies other than SAML.
 
+pub mod access;
 pub mod assertion;
 pub mod credential;
 pub mod enforcement;
