@@ -74,6 +74,9 @@ fn setup() -> (Arc<B>, Router) {
     authz.grant(READER, Action::ReadRefs, rid(1));
     authz.grant(ADMIN, Action::AdminRepo, rid(2));
     authz.make_public(rid(2));
+    // `repo_forker` is not a public read.
+    authz.grant(STRANGER, Action::Fork, rid(2));
+    authz.grant(READER, Action::Fork, rid(2));
     let authn = MemTokens::default();
     authn.insert("admin", ADMIN);
     authn.insert("reader", READER);

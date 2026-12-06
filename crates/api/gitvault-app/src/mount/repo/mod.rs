@@ -4,12 +4,13 @@
 //! Mounted: [`checks`] (plus the commit splat hook [`commit_checks`]),
 //! [`archives`] (API routes; codeload is another host), [`contents`]
 //! (object writes and ref moves through the core), [`release_assets`]
-//! (plus the release hooks), [`repo_admin`] (without create-fork and
-//! transfer), [`dependency_graph`], [`packages`], [`pages`] (sites and
-//! builds; the health check and deployments are held back), [`migrations`]
-//! (exports only), [`actions`] (store routes: no dispatch, run mutations,
-//! runner tokens, log downloads or environment secrets and variables),
-//! [`webhooks`] (repository and organization hooks).
+//! (plus the release hooks), [`repo_admin`] (create-fork included;
+//! transfers to another user are refused), [`dependency_graph`],
+//! [`packages`], [`pages`] (sites and builds; the health check and
+//! deployments are held back), [`migrations`] (exports only), [`actions`]
+//! (store routes: no dispatch, run mutations, runner tokens, log downloads
+//! or environment secrets and variables), [`webhooks`] (repository and
+//! organization hooks).
 //!
 //! Not mounted:
 //! - `gitvault-api-wikis`: its one route, `POST /internal/wikis/audits`,

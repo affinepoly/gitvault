@@ -9,13 +9,13 @@ use axum::response::Response;
 use serde_json::Value;
 
 use gitvault_api::shared::request::Authed;
-use gitvault_core::auth::{Action, Principal};
+use gitvault_core::auth::{Action, CredentialKind, Principal};
 use gitvault_repo_admin::fork::{self, ForkError, ForkOutcome, ForkReason, ForkRequest};
 use gitvault_repo_admin::star::StarStore;
 use gitvault_repos::{AccountLookup, RepoStore};
 
 use super::{doc, run};
-use crate::access::{can, control, find_repo, store, viewer, who, Deny};
+use crate::access::{can, control, find_repo, store, viewer, who, Deny, FORBID_MESSAGE};
 use crate::error::Fail;
 use crate::input::{inspect, optional_object, string_attr};
 use crate::json::{raw, Obj, J};
@@ -110,7 +110,26 @@ pub async fn create<B: RepoAdminBackend>(
         let using_org = !org_name.is_empty();
         let org = if using_org { b.accounts().by_login(&org_name) } else { None };
         let readable = can(&*b, &p, Action::ReadRefs, &repo);
-        control(&*b, &p, Action::ReadRefs, &repo, Deny { forbid: org.is_some() && readable, challenge: false })?;
+        let how = Deny { forbid: org.is_some() && readable, challenge: false };
+        // `repo_forker` (roles.rb:933-951): `oauth_allows_access?`, contents
+        // readable, and for granular actors every repository of their
+        // target with `administration: write` (`Action::Fork`).
+        control(&*b, &p, Action::Fork, &repo, how)?;
+        // An installation forks into its target account, which the
+        // credential port does not expose: refused.
+        if let Principal::Installation { grant, .. } = &p {
+            return Err(Fail::new(403, grant.0.kind().forbidden_message()));
+        }
+        // `repo_forker` for users and classic tokens: with an organization,
+        // `org.can_create_repository?(actor)` (a user account: only the
+        // actor itself).
+        let granular = p.grant().is_some_and(|g| matches!(g.kind(), CredentialKind::FineGrainedToken | CredentialKind::App));
+        if let (Some(o), false) = (&org, granular) {
+            let actor = viewer(&p).ok_or_else(Fail::not_found)?;
+            if !b.policy().can_create_in_org(o, actor) {
+                return Err(if how.forbid { Fail::new(403, FORBID_MESSAGE) } else { Fail::not_found() });
+            }
+        }
         if using_org {
             let invalid_org = || J::A(vec![J::O(Obj::new().put("resource", "Fork").put("code", "invalid").put("field", "organization"))]);
             match &org {
@@ -121,8 +140,14 @@ pub async fn create<B: RepoAdminBackend>(
                 }
                 Some(_) => {}
             }
+            // `requestor_governed_by_oauth_application_policy? &&
+            // !org.allows_oauth_application?`: organization OAuth app
+            // policies are not modelled, so OAuth app tokens are refused.
+            if p.grant().is_some_and(|g| g.kind() == CredentialKind::OauthApp) {
+                return Err(Fail::new(403, FORBID_MESSAGE));
+            }
         }
-        if b.policy().repo_is_empty(&repo) {
+        if b.policy().repo_is_empty(&repo).await {
             return Err(Fail::new(403, "The repository exists, but it contains no Git content. Empty repositories cannot be forked."));
         }
         if b.policy().forking_disabled(&repo) {

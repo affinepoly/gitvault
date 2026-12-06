@@ -108,6 +108,13 @@ fn probes() -> Vec<Probe> {
         p("gitvault-api-pulls", "GET", "/repos/octo/hello/pulls", 200),
         p("gitvault-api-release-assets", "GET", "/repos/octo/hello/releases/1/assets", 200),
         p("gitvault-api-repo-admin", "GET", "/repos/octo/hello/invitations", 200),
+        // octo's own repository is its own fork: 202, nothing created.
+        p("gitvault-api-repo-admin (create-fork)", "POST", "/repos/octo/hello/forks", 202),
+        // An unknown new owner: the crate's 422, nothing moves.
+        Probe {
+            body: Some(json!({"new_owner": "nobody"})),
+            ..p("gitvault-api-repo-admin (transfer)", "POST", "/repos/octo/hello/transfer", 422)
+        },
         p("gitvault-api-review-comments", "GET", "/repos/octo/hello/pulls/comments", 200),
         p("gitvault-api-scim", "GET", "/scim/v2/organizations/acme/Users", 200),
         p("gitvault-api-search", "GET", "/search/issues?q=hello", 200),

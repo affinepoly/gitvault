@@ -1429,7 +1429,6 @@ POST	/repositories/:repository_id/security-advisories/reports
 POST	/repositories/:repository_id/stacks
 POST	/repositories/:repository_id/stacks/:stack_number/add
 POST	/repositories/:repository_id/stacks/:stack_number/unstack
-POST	/repositories/:repository_id/transfer
 POST	/repositories/:template_repository_id/generate
 POST	/runtime/:app/deployment/bundle
 POST	/runtime/:app/kv/:key

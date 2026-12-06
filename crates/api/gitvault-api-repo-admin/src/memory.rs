@@ -128,7 +128,7 @@ impl AdminPolicy for MemPolicy {
     fn private_profile(&self, user: u64, viewer: Option<u64>) -> bool {
         viewer != Some(user) && self.private_profiles.lock().unwrap().contains(&user)
     }
-    fn repo_is_empty(&self, repo: &Repository) -> bool {
+    async fn repo_is_empty(&self, repo: &Repository) -> bool {
         self.empty_repos.lock().unwrap().contains(&repo.id)
     }
     fn can_create_in_org(&self, _: &Account, _: u64) -> bool {

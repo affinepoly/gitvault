@@ -75,8 +75,8 @@ async fn archives_redirect_and_readme() {
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
 }
 
-/// Repository administration: topics, keys, invitations, stars, forks;
-/// create-fork and transfer are held back.
+/// Repository administration: topics, keys, invitations, stars, forks
+/// (create-fork and transfer: `tests/fork_transfer.rs`).
 #[tokio::test]
 async fn repo_admin_topics_stars_and_admin_routes() {
     let w = world_with(|full| full.core.accounts.insert(gitvault_repos::model::Account::user(2, "hubot")));
@@ -106,10 +106,11 @@ async fn repo_admin_topics_stars_and_admin_routes() {
 
     let r = w.send("GET", "/repos/octo/hello/forks", None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    // octo's own repository is its own fork.
     let r = w.send("POST", "/repos/octo/hello/forks", Some(json!({}))).await;
-    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.raw);
     let r = w.send("POST", "/repos/octo/hello/transfer", Some(json!({"new_owner": "x"}))).await;
-    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.raw);
 }
 
 /// Dependency graph: SBOM export and review over the repository's git.

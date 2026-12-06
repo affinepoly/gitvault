@@ -94,7 +94,7 @@ pub trait AdminPolicy: Send + Sync {
     /// `user.private_profile_for?(viewer)`.
     fn private_profile(&self, user: u64, viewer: Option<u64>) -> bool;
     /// `repo.empty?`.
-    fn repo_is_empty(&self, repo: &Repository) -> bool;
+    fn repo_is_empty<'a>(&'a self, repo: &'a Repository) -> impl Future<Output = bool> + Send + 'a;
     /// `org.can_create_repository?(user)` (`repo_forker` with an organization).
     fn can_create_in_org(&self, org: &Account, user: u64) -> bool;
     /// `repo.forking_disabled?`.
