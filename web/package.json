@@ -1,0 +1,10 @@
+{
+  "name": "gitvault-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "python3 dev_server.py",
+    "test": "node --test test/",
+    "check": "tsc -p jsconfig.json"
+  }
+}

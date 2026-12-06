@@ -1,0 +1,86 @@
+/* GitVault web: original palette ("harbour"), light and dark via prefers-color-scheme. */
+:root {
+  --bg: #f7f6f2;
+  --panel: #ffffff;
+  --ink: #1d2327;
+  --muted: #5b6670;
+  --line: #d9d6cc;
+  --accent: #0f6b62;
+  --accent-ink: #ffffff;
+  --focus: #c25e00;
+  --add: #1f7a3a;
+  --del: #a8322d;
+  --add-bg: #e6f4ea;
+  --del-bg: #fbe9e7;
+  --radius: 6px;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--bg);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14181b;
+    --panel: #1c2226;
+    --ink: #e6e3dc;
+    --muted: #9aa5ad;
+    --line: #333d43;
+    --accent: #4fc2b4;
+    --accent-ink: #0b1513;
+    --focus: #ffb054;
+    --add: #7fd69a;
+    --del: #f19a92;
+    --add-bg: #1a3324;
+    --del-bg: #3a1f1d;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; }
+code, pre, .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.875rem; }
+a { color: var(--accent); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 1rem; top: 0.5rem; background: var(--panel); padding: 0.5rem; z-index: 10; }
+
+.top { display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  padding: 0.6rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--panel); }
+.brand { font-weight: 700; text-decoration: none; color: var(--ink); letter-spacing: 0.02em; }
+.brand::before { content: ""; display: inline-block; width: 0.8em; height: 0.8em; margin-right: 0.45em;
+  border-radius: 2px; background: var(--accent); vertical-align: -0.05em; }
+main { flex: 1; width: 100%; max-width: 64rem; margin: 0 auto; padding: 1.25rem; }
+main:focus { outline: none; }
+.foot { border-top: 1px solid var(--line); padding: 0.5rem 1.25rem; color: var(--muted); font-size: 0.85rem; }
+
+h1 { font-size: 1.5rem; margin: 0 0 0.25rem; }
+h2 { font-size: 1.15rem; margin: 1.5rem 0 0.5rem; }
+.muted { color: var(--muted); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.panel > * + * { border-top: 1px solid var(--line); }
+.row { display: flex; gap: 0.75rem; align-items: center; padding: 0.45rem 0.8rem; }
+.row .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tabs { display: flex; gap: 0.25rem; flex-wrap: wrap; margin: 1rem 0; border-bottom: 1px solid var(--line); }
+.tabs a { padding: 0.4rem 0.8rem; text-decoration: none; color: var(--muted); border-bottom: 3px solid transparent; }
+.tabs a[aria-current="page"] { color: var(--ink); border-color: var(--accent); font-weight: 600; }
+.badge { display: inline-block; font-size: 0.75rem; padding: 0 0.45rem; border: 1px solid var(--line);
+  border-radius: 999px; color: var(--muted); }
+.crumbs { margin: 0.5rem 0; overflow-wrap: anywhere; }
+
+form.stack { display: grid; gap: 0.75rem; max-width: 26rem; }
+label { font-weight: 600; }
+input, select, button { font: inherit; color: inherit; }
+input, select { padding: 0.45rem 0.6rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+button { padding: 0.45rem 0.9rem; border: 1px solid var(--accent); border-radius: var(--radius);
+  background: var(--accent); color: var(--accent-ink); cursor: pointer; }
+button.quiet { background: transparent; color: var(--accent); }
+.inline { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: end; }
+.inline > div { display: grid; gap: 0.2rem; }
+
+.error { border: 1px solid var(--del); background: var(--del-bg); color: var(--ink);
+  padding: 0.6rem 0.8rem; border-radius: var(--radius); }
+pre.code { margin: 0; padding: 0.8rem; overflow: auto; background: var(--panel); }
+.diff { white-space: pre; }
+.diff .a { color: var(--add); background: var(--add-bg); display: block; }
+.diff .d { color: var(--del); background: var(--del-bg); display: block; }
+.plus { color: var(--add); } .minus { color: var(--del); }
+@media (prefers-reduced-motion: no-preference) { a, button { transition: color 0.1s, background 0.1s; } }
