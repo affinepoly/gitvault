@@ -7,7 +7,8 @@ Serves `web/dist` when it exists (the Vite build output), otherwise `web/`
 (which then only works through `npm run dev`, since the sources need Vite).
 `--root DIR` overrides the directory.
 
-`/api/repositories/1` is forwarded as `/repositories/1`. Standard library only.
+`/api/repositories/1` is forwarded as `/repositories/1` (GET, HEAD, POST, PUT,
+PATCH and DELETE, with the request body). Standard library only.
 
 Static files are gzip-compressed when the client accepts it (compressed once
 and kept in memory), hashed files under /assets/ are cached for a year,
@@ -27,6 +28,7 @@ DIST = os.path.join(HERE, "dist")
 ROOT = DIST if os.path.isfile(os.path.join(DIST, "index.html")) else HERE
 FORWARD_REQ = ("Authorization", "Accept", "If-None-Match", "Content-Type", "X-GitVault-Api-Version")
 DROP_RESP = {"transfer-encoding", "connection", "content-encoding", "content-length"}
+MAX_BODY = 64 * 1024 * 1024  # request bodies forwarded to the API
 COMPRESSIBLE = {".js", ".css", ".html", ".svg", ".json", ".map", ".txt", ".webmanifest"}
 _gz_cache = {}  # (path, mtime_ns, size) -> gzip bytes
 _gz_lock = threading.Lock()
@@ -105,9 +107,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.proxy()
         return super().do_HEAD()
 
+    def _write(self):
+        if self.path.startswith("/api/"):
+            return self.proxy()
+        self.send_error(405)
+
+    do_POST = do_PUT = do_PATCH = do_DELETE = _write
+
     def proxy(self):
         url = self.upstream + self.path[len("/api"):]
-        req = urllib.request.Request(url, method=self.command)
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > MAX_BODY:
+            self.send_error(413)
+            return
+        data = self.rfile.read(length) if length else None
+        req = urllib.request.Request(url, data=data, method=self.command)
         for h in FORWARD_REQ:
             if self.headers.get(h):
                 req.add_header(h, self.headers[h])
