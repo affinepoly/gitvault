@@ -2186,11 +2186,16 @@ dependencies = [
 name = "gitvault-sso"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "gitvault-core",
  "gitvault-orgs",
+ "gitvault-secrets",
  "gitvault-signin",
  "gitvault-users",
+ "jsonwebtoken",
  "pem 3.0.6",
+ "ring",
+ "rsa",
  "serde",
  "serde_json",
  "simple_asn1",

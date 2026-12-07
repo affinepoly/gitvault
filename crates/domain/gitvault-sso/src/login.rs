@@ -266,7 +266,7 @@ impl<S: LoginStateStore> SsoLogin<S> {
         &self,
         state: &str,
         browser_cookie: &str,
-        target: ProviderTarget,
+        target: Option<ProviderTarget>,
         protocol: SsoProtocol,
         now: i64,
     ) -> Result<Result<PendingSsoRequest, SsoLoginError>, StorageError> {
@@ -279,7 +279,7 @@ impl<S: LoginStateStore> SsoLogin<S> {
         if !SecretToken::ct_eq(req.browser_hash.as_bytes(), SecretToken::hash_of(browser_cookie).as_bytes()) {
             return Ok(Err(SsoLoginError::WrongBrowser));
         }
-        if req.target != target || req.protocol != protocol {
+        if target.is_some_and(|t| t != req.target) || req.protocol != protocol {
             return Ok(Err(SsoLoginError::WrongTarget));
         }
         Ok(Ok(req))
@@ -308,7 +308,7 @@ impl<S: LoginStateStore> SsoLogin<S> {
         assertion: &VerifiedAssertion,
         now: i64,
     ) -> Result<Result<SsoFinished, SsoLoginError>, StorageError> {
-        let req = match self.take(relay_state, browser_cookie, target, SsoProtocol::Saml, now).await? {
+        let req = match self.take(relay_state, browser_cookie, Some(target), SsoProtocol::Saml, now).await? {
             Ok(r) => r,
             Err(e) => return Ok(Err(e)),
         };
@@ -364,47 +364,73 @@ impl<S: LoginStateStore> SsoLogin<S> {
         Ok(OidcStart { state: state.raw, nonce: nonce.raw, code_challenge, browser_cookie: browser.raw })
     }
 
+    /// Takes the pending OIDC request for a callback's `state` (once: a
+    /// `state` is single use), from the browser that started it. The
+    /// callback is global (`/auth/oidc/callback`), so the request names
+    /// the provider.
+    ///
+    /// # Parameters:
+    /// - `state`: the returned `state`.
+    /// - `browser_cookie`: the browser cookie from [`OidcStart`].
+    /// - `now`: Unix seconds.
+    ///
+    /// # Returns
+    /// The request (provider, PKCE verifier, return path), or why the
+    /// callback was refused.
+    ///
+    /// # Errors
+    /// When the store is unavailable.
+    pub async fn take_oidc(&self, state: &str, browser_cookie: &str, now: i64) -> Result<Result<OidcPending, SsoLoginError>, StorageError> {
+        let req = match self.take(state, browser_cookie, None, SsoProtocol::Oidc, now).await? {
+            Ok(r) => r,
+            Err(e) => return Ok(Err(e)),
+        };
+        let (Some(code_verifier), Some(nonce_hash)) = (req.code_verifier, req.nonce_hash) else {
+            return Ok(Err(SsoLoginError::UnknownState));
+        };
+        Ok(Ok(OidcPending { target: req.target, return_to: req.return_to, code_verifier, nonce_hash }))
+    }
+
     /// Finishes an OIDC sign-in after the ID token's signature, issuer,
     /// audience and expiry were verified.
     ///
     /// # Parameters:
-    /// - `target`: the provider of the callback.
-    /// - `state`: the returned `state`.
-    /// - `browser_cookie`: the browser cookie from [`OidcStart`].
+    /// - `pending`: the request from [`Self::take_oidc`].
     /// - `token_nonce`: the verified ID token's `nonce` claim.
-    /// - `now`: Unix seconds.
+    /// - `session_expires_at`: when the SSO session ends (Unix seconds).
     ///
     /// # Returns
-    /// Where to go, the PKCE verifier and the session end, or why the
-    /// answer was refused. The request is used up either way.
-    ///
-    /// # Errors
-    /// When the store is unavailable.
-    pub async fn finish_oidc(
-        &self,
-        target: ProviderTarget,
-        state: &str,
-        browser_cookie: &str,
-        token_nonce: Option<&str>,
-        now: i64,
-    ) -> Result<Result<SsoFinished, SsoLoginError>, StorageError> {
-        let req = match self.take(state, browser_cookie, target, SsoProtocol::Oidc, now).await? {
-            Ok(r) => r,
-            Err(e) => return Ok(Err(e)),
-        };
-        let nonce_ok = match (token_nonce, &req.nonce_hash) {
-            (Some(n), Some(h)) => SecretToken::ct_eq(SecretToken::hash_of(n).as_bytes(), h.as_bytes()),
-            _ => false,
-        };
+    /// Where to go and the session end, or [`SsoLoginError::WrongNonce`].
+    pub fn finish_oidc(&self, pending: OidcPending, token_nonce: Option<&str>, session_expires_at: i64) -> Result<SsoFinished, SsoLoginError> {
+        let nonce_ok =
+            token_nonce.is_some_and(|n| SecretToken::ct_eq(SecretToken::hash_of(n).as_bytes(), pending.nonce_hash.as_bytes()));
         if !nonce_ok {
-            return Ok(Err(SsoLoginError::WrongNonce));
+            return Err(SsoLoginError::WrongNonce);
         }
-        Ok(Ok(SsoFinished {
-            target,
-            return_to: req.return_to,
-            session_expires_at: now + self.default_session_secs,
-            code_verifier: req.code_verifier,
-        }))
+        Ok(SsoFinished {
+            target: pending.target,
+            return_to: pending.return_to,
+            session_expires_at,
+            code_verifier: Some(pending.code_verifier),
+        })
+    }
+}
+
+/// An OIDC request taken for its callback.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OidcPending {
+    /// The enterprise provider that was asked.
+    pub target: ProviderTarget,
+    /// A validated local path.
+    pub return_to: Option<String>,
+    /// The PKCE verifier, for the code exchange.
+    pub code_verifier: String,
+    nonce_hash: String,
+}
+
+impl std::fmt::Debug for OidcPending {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OidcPending").field("target", &self.target).finish_non_exhaustive()
     }
 }
 
@@ -500,19 +526,21 @@ mod tests {
         let s = SsoLogin::new(MemLoginStateStore::default());
         let start = s.begin_oidc(biz, None, T).await.unwrap();
         assert_eq!(start.code_challenge.len(), 43);
-        let ok = s.finish_oidc(biz, &start.state, &start.browser_cookie, Some(&start.nonce), T).await.unwrap().unwrap();
-        assert_eq!(SecretToken::s256(ok.code_verifier.as_deref().unwrap()), start.code_challenge);
-        assert_eq!(
-            s.finish_oidc(biz, &start.state, &start.browser_cookie, Some(&start.nonce), T).await.unwrap(),
-            Err(SsoLoginError::UnknownState)
-        );
+        let pending = s.take_oidc(&start.state, &start.browser_cookie, T).await.unwrap().unwrap();
+        assert_eq!(pending.target, biz);
+        assert_eq!(SecretToken::s256(&pending.code_verifier), start.code_challenge);
+        let ok = s.finish_oidc(pending, Some(&start.nonce), T + 60).unwrap();
+        assert_eq!(ok.session_expires_at, T + 60);
+        assert_eq!(s.take_oidc(&start.state, &start.browser_cookie, T).await.unwrap(), Err(SsoLoginError::UnknownState));
         let start = s.begin_oidc(biz, None, T).await.unwrap();
-        assert_eq!(s.finish_oidc(biz, &start.state, &start.browser_cookie, Some("forged"), T).await.unwrap(), Err(SsoLoginError::WrongNonce));
+        let pending = s.take_oidc(&start.state, &start.browser_cookie, T).await.unwrap().unwrap();
+        assert_eq!(s.finish_oidc(pending.clone(), Some("forged"), T), Err(SsoLoginError::WrongNonce));
+        assert_eq!(s.finish_oidc(pending, None, T), Err(SsoLoginError::WrongNonce));
         let start = s.begin_oidc(biz, None, T).await.unwrap();
-        assert_eq!(s.finish_oidc(biz, &start.state, &start.browser_cookie, None, T).await.unwrap(), Err(SsoLoginError::WrongNonce));
-        let start = s.begin_oidc(biz, None, T).await.unwrap();
-        assert_eq!(s.finish_oidc(biz, "guessed", &start.browser_cookie, Some(&start.nonce), T).await.unwrap(), Err(SsoLoginError::UnknownState));
-        let start = s.begin_oidc(biz, None, T).await.unwrap();
-        assert_eq!(s.finish_oidc(biz, &start.state, "other", Some(&start.nonce), T).await.unwrap(), Err(SsoLoginError::WrongBrowser));
+        assert_eq!(s.take_oidc("guessed", &start.browser_cookie, T).await.unwrap(), Err(SsoLoginError::UnknownState));
+        assert_eq!(s.take_oidc(&start.state, "other", T).await.unwrap(), Err(SsoLoginError::WrongBrowser));
+        // A SAML relay state is not an OIDC state.
+        let saml = s.begin_saml(biz, None, T).await.unwrap();
+        assert_eq!(s.take_oidc(&saml.relay_state, &saml.browser_cookie, T).await.unwrap(), Err(SsoLoginError::WrongTarget));
     }
 }

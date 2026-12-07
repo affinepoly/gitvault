@@ -46,6 +46,7 @@ pub mod ids;
 pub mod json;
 pub mod login;
 pub mod memory;
+pub mod oidc;
 pub mod provider;
 pub mod provisioning;
 pub mod scim;
