@@ -42,6 +42,10 @@ pub mod notify;
 pub mod pulls;
 #[cfg(feature = "repos")]
 pub mod repos;
+#[cfg(feature = "signin")]
+pub mod signin;
+#[cfg(feature = "signin")]
+pub use signin::MysqlSignInStore;
 #[cfg(feature = "webhooks")]
 pub mod webhooks;
 

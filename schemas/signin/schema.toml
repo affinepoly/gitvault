@@ -1,0 +1,6 @@
+# Fundamental 03: one schema domain, one keyspace, one owner.
+# Web sign-in state, owned and written by the rewrite (gitvault-signin).
+owner = "signin"
+keyspace = "signin"
+sharding_key = "user_id"   # every table but sign_in_counters (keyed by an opaque counter key)
+tables = ["user_password_hashes", "user_sessions", "pending_sign_ins", "password_reset_tokens", "two_factor_credentials", "two_factor_recovery_codes", "passkeys", "sign_in_counters"]

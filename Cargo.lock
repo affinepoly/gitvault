@@ -2041,6 +2041,7 @@ dependencies = [
  "gitvault-orgs",
  "gitvault-pulls",
  "gitvault-repos",
+ "gitvault-signin",
  "gitvault-timeline",
  "gitvault-users",
  "gitvault-webhooks",

@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-default = ["accounts", "checks", "credentials", "issues", "jobs", "notify", "pulls", "repos", "webhooks"]
+default = ["accounts", "checks", "credentials", "issues", "jobs", "notify", "pulls", "repos", "signin", "webhooks"]
 # AbilityStore (authz), OrgStore (orgs), UserStore (users).
 accounts = ["dep:gitvault-authz", "dep:gitvault-orgs", "dep:gitvault-users"]
 # StatusStore, CheckStore, DeploymentStore.
@@ -24,6 +24,8 @@ notify = ["dep:gitvault-notify"]
 pulls = ["dep:gitvault-issues", "dep:gitvault-pulls", "dep:zstd"]
 # RepoStore, AccountLookup, RepoDirectory, RepoFactsSource, RulesetStore.
 repos = ["dep:gitvault-repos", "dep:serde_json", "dep:base64"]
+# SignInStore (web sessions, two-factor, password resets, attempt counters).
+signin = ["dep:gitvault-signin"]
 # HookStore, DeliveryLog, ProcessedEvents, ProcessedLog, DeadLetters.
 webhooks = ["dep:gitvault-webhooks", "dep:serde_json"]
 
@@ -42,6 +44,7 @@ gitvault-notify = { path = "../../domain/gitvault-notify", optional = true }
 gitvault-orgs = { path = "../../domain/gitvault-orgs", optional = true }
 gitvault-pulls = { path = "../../domain/gitvault-pulls", optional = true }
 gitvault-repos = { path = "../../domain/gitvault-repos", optional = true }
+gitvault-signin = { path = "../../domain/gitvault-signin", optional = true }
 gitvault-timeline = { path = "../../domain/gitvault-timeline", optional = true }
 gitvault-users = { path = "../../domain/gitvault-users", optional = true }
 gitvault-webhooks = { path = "../../domain/gitvault-webhooks", optional = true }
@@ -94,6 +97,10 @@ required-features = ["repos"]
 [[test]]
 name = "rulesets"
 required-features = ["repos"]
+
+[[test]]
+name = "signin_integration"
+required-features = ["signin"]
 
 [[test]]
 name = "webhooks"
