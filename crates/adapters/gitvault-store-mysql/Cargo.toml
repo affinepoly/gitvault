@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-default = ["accounts", "checks", "credentials", "issues", "jobs", "notify", "pulls", "repos", "review_comments", "signin", "sso", "webhooks"]
+default = ["accounts", "checks", "credentials", "issues", "jobs", "notify", "pulls", "releases", "repos", "review_comments", "signin", "sso", "webhooks"]
 # AbilityStore (authz), OrgStore (orgs), UserStore (users).
 accounts = ["dep:gitvault-authz", "dep:gitvault-orgs", "dep:gitvault-users"]
 # StatusStore, CheckStore, DeploymentStore.
@@ -24,6 +24,8 @@ notify = ["dep:gitvault-notify"]
 pulls = ["dep:gitvault-issues", "dep:gitvault-pulls", "dep:zstd"]
 # CommentStore (review threads, comments and reactions).
 review_comments = ["pulls", "dep:gitvault-review-comments", "dep:gitvault-timeline", "dep:serde_json"]
+# Release rows, the latest-release marker, AssetStore (release assets).
+releases = ["dep:gitvault-release-assets"]
 # RepoStore, AccountLookup, RepoDirectory, RepoFactsSource, RulesetStore.
 repos = ["dep:gitvault-repos", "dep:serde_json", "dep:base64"]
 # SignInStore (web sessions, two-factor, password resets, attempt counters).
@@ -52,6 +54,7 @@ gitvault-secrets = { path = "../../core/gitvault-secrets", optional = true }
 gitvault-signin = { path = "../../domain/gitvault-signin", optional = true }
 gitvault-sso = { path = "../../domain/gitvault-sso", optional = true }
 gitvault-review-comments = { path = "../../domain/gitvault-review-comments", optional = true }
+gitvault-release-assets = { path = "../../domain/gitvault-release-assets", optional = true }
 gitvault-timeline = { path = "../../domain/gitvault-timeline", optional = true }
 gitvault-users = { path = "../../domain/gitvault-users", optional = true }
 gitvault-webhooks = { path = "../../domain/gitvault-webhooks", optional = true }
@@ -123,3 +126,7 @@ required-features = ["webhooks"]
 
 [[test]]
 name = "tls"
+
+[[test]]
+name = "releases"
+required-features = ["releases"]

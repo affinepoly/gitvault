@@ -577,6 +577,110 @@ impl ReconcileQueue for AnyReconcile {
     }
 }
 
+/// Releases and the explicit latest release: in memory, or the legacy
+/// `releases` and `repository_latest_releases` tables.
+pub enum AnyReleases {
+    Memory(crate::releases::MemReleases),
+    Mysql(gitvault_store_mysql::releases::MysqlReleaseStore),
+}
+
+impl Default for AnyReleases {
+    fn default() -> Self {
+        Self::Memory(crate::releases::MemReleases::default())
+    }
+}
+
+impl AnyReleases {
+    /// The MySQL row of a release.
+    fn row(r: crate::releases::Release) -> gitvault_store_mysql::releases::ReleaseRow {
+        gitvault_store_mysql::releases::ReleaseRow {
+            id: r.id,
+            repository_id: r.repo.get(),
+            tag_name: r.tag_name,
+            pending_tag: r.pending_tag,
+            target_commitish: r.target_commitish,
+            name: r.name,
+            body: r.body,
+            draft: r.draft,
+            prerelease: r.prerelease,
+            author_id: r.author_id,
+            created_at: r.created_at,
+            updated_at: r.updated_at,
+            published_at: r.published_at,
+        }
+    }
+
+    /// The release of a MySQL row.
+    fn release(r: gitvault_store_mysql::releases::ReleaseRow) -> Result<crate::releases::Release, StorageError> {
+        Ok(crate::releases::Release {
+            id: r.id,
+            repo: RepoId::new(r.repository_id).ok_or_else(|| StorageError::Other("releases.repository_id is 0".into()))?,
+            tag_name: r.tag_name,
+            pending_tag: r.pending_tag,
+            target_commitish: r.target_commitish,
+            name: r.name,
+            body: r.body,
+            draft: r.draft,
+            prerelease: r.prerelease,
+            author_id: r.author_id,
+            created_at: r.created_at,
+            updated_at: r.updated_at,
+            published_at: r.published_at,
+        })
+    }
+}
+
+impl crate::releases::ReleaseStore for AnyReleases {
+    async fn list(&self, repo: RepoId) -> Result<Vec<crate::releases::Release>, StorageError> {
+        match self {
+            Self::Memory(m) => m.list(repo).await,
+            Self::Mysql(s) => s.list(repo.get()).await?.into_iter().map(Self::release).collect(),
+        }
+    }
+
+    async fn get(&self, repo: RepoId, id: u64) -> Result<Option<crate::releases::Release>, StorageError> {
+        match self {
+            Self::Memory(m) => m.get(repo, id).await,
+            Self::Mysql(s) => s.get(repo.get(), id).await?.map(Self::release).transpose(),
+        }
+    }
+
+    async fn insert(&self, release: crate::releases::Release) -> Result<crate::releases::Release, StorageError> {
+        match self {
+            Self::Memory(m) => m.insert(release).await,
+            Self::Mysql(s) => Self::release(s.insert(Self::row(release)).await?),
+        }
+    }
+
+    async fn update(&self, release: crate::releases::Release) -> Result<(), StorageError> {
+        match self {
+            Self::Memory(m) => m.update(release).await,
+            Self::Mysql(s) => s.update(&Self::row(release)).await,
+        }
+    }
+
+    async fn delete(&self, repo: RepoId, id: u64) -> Result<bool, StorageError> {
+        match self {
+            Self::Memory(m) => m.delete(repo, id).await,
+            Self::Mysql(s) => s.delete(repo.get(), id).await,
+        }
+    }
+
+    async fn latest_id(&self, repo: RepoId) -> Result<Option<u64>, StorageError> {
+        match self {
+            Self::Memory(m) => m.latest_id(repo).await,
+            Self::Mysql(s) => s.latest_id(repo.get()).await,
+        }
+    }
+
+    async fn set_latest_id(&self, repo: RepoId, id: Option<u64>) -> Result<(), StorageError> {
+        match self {
+            Self::Memory(m) => m.set_latest_id(repo, id).await,
+            Self::Mysql(s) => s.set_latest_id(repo.get(), id).await,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

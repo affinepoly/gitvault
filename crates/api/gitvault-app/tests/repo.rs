@@ -179,7 +179,10 @@ async fn release_assets_follow_their_release() {
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
     let asset = r.body["id"].as_u64().unwrap();
     assert_eq!(r.body["state"], "uploaded");
-    assert_eq!(w.full.repo.release_assets.blobs.len(), 1);
+    let gitvault_app::mount::repo::release_assets::AppBlobs::Memory(blobs) = &w.full.repo.release_assets.blobs else {
+        panic!("asset content is in memory")
+    };
+    assert_eq!(blobs.len(), 1);
 
     let r = w.send("GET", &format!("/repos/octo/hello/releases/{release}"), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
@@ -195,7 +198,7 @@ async fn release_assets_follow_their_release() {
     assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.raw);
     let r = w.send("GET", &format!("/repos/octo/hello/releases/assets/{asset}"), None).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.raw);
-    assert!(w.full.repo.release_assets.blobs.is_empty());
+    assert!(blobs.is_empty());
 }
 
 // ------------------------------------------------------------------ webhooks

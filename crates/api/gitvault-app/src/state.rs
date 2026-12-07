@@ -21,7 +21,7 @@ use gitvault_api::app::{AppAuthz, AppState, StoreDirectory};
 use gitvault_api::auth::AuthBackend;
 use gitvault_api::branches::BranchesBackend;
 use gitvault_api::git_objects::ObjectsBackend;
-use gitvault_api::releases::{MemReleases, Release, ReleasesBackend};
+use gitvault_api::releases::{Release, ReleasesBackend};
 use gitvault_api::repos::{ReposBackend, ReposConfig};
 use gitvault_api::{ApiConfig, Backend};
 use gitvault_auth::TokenAuthenticator;
@@ -101,7 +101,16 @@ impl Full {
             web_sso: Arc::new(web_sso),
             protection,
             collab: mount::collab::Stores::with_mysql(&core, &people, persistence.collab().as_ref()),
-            repo: mount::repo::Stores::new(&core),
+            repo: {
+                let mut repo = mount::repo::Stores::new(&core);
+                if let Some(pool) = persistence.pool() {
+                    repo.webhooks = mount::repo::webhooks::Stores::mysql(pool, persistence.codec());
+                    repo.release_assets.assets = mount::repo::release_assets::AppAssets::Mysql(
+                        gitvault_store_mysql::releases::MysqlAssetStore::new(pool.clone()),
+                    );
+                }
+                repo
+            },
             git: mount::git::Stores::new(&core, mount::git::GitConfig::default()),
             people,
             core,
@@ -111,8 +120,14 @@ impl Full {
     /// `self` with the git host configured by `cfg`.
     ///
     /// # Parameters:
-    /// - `cfg`: transport limits and LFS storage.
+    /// - `cfg`: transport limits and LFS storage; its LFS root also holds
+    ///   release asset content.
     pub fn with_git(mut self, cfg: mount::git::GitConfig) -> Self {
+        // Release asset content lives beside LFS objects (its own namespace).
+        if let Some(root) = &cfg.lfs_root {
+            self.repo.release_assets.blobs =
+                mount::repo::release_assets::AppBlobs::Local(gitvault_blobs::LocalFsBlobStore::new(root));
+        }
         self.git = mount::git::Stores::new(&self.core, cfg);
         self
     }
@@ -241,9 +256,9 @@ impl BranchesBackend for Full {
 }
 
 impl ReleasesBackend for Full {
-    type Releases = MemReleases;
+    type Releases = gitvault_api::stores::AnyReleases;
     type Clock = gitvault_api::platform::SystemClock;
-    fn releases(&self) -> &MemReleases {
+    fn releases(&self) -> &gitvault_api::stores::AnyReleases {
         &self.core.releases
     }
     fn clock(&self) -> &Self::Clock {

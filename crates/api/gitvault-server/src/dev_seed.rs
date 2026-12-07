@@ -21,10 +21,7 @@
 //! so a restart neither duplicates the data nor rewrites the token file.
 //! The ids above are then the first ones the tables hand out: the user is
 //! created through the users store and the repository id is allocated,
-//! and either differing is an error. The release is left out there,
-//! because releases are still in memory and would not survive the restart
-//! that the issues and the pull request do; its tag `v0.1.0` (in git) is
-//! created alone.
+//! and either differing is an error.
 //!
 //! Accounts, the repository row, the token and the organization and team
 //! go straight into the domain stores: no endpoint creates them. Everything
@@ -96,7 +93,6 @@ pub const DEV_TEAM_NAME: &str = "Core";
 /// expected ones on MySQL, or the token file cannot be created.
 pub async fn seed(full: &Arc<Full>, locator: &FlatLocator, token_file: &Path, now: u64) -> Result<(), String> {
     let core = &full.core;
-    let mysql = core.users.is_some();
     let repo_id = RepoId::new(DEV_REPO_ID).ok_or("invalid repository id")?;
     let user = Account::user(DEV_USER_ID, DEV_USER_LOGIN).created(now as i64);
     if let Some(users) = &core.users {
@@ -165,7 +161,7 @@ pub async fn seed(full: &Arc<Full>, locator: &FlatLocator, token_file: &Path, no
     write_token(token_file, &token.raw)?;
 
     seed_org(full, now).await?;
-    seed_repository(full, &token.raw, mysql).await
+    seed_repository(full, &token.raw).await
 }
 
 /// The development user's verified email (for password reset).
@@ -214,7 +210,7 @@ async fn seed_org(full: &Full, now: u64) -> Result<(), String> {
 
 /// Labels, issues, a comment, a branch, a pull request and a release in
 /// `dev/hello`, through the endpoints.
-async fn seed_repository(full: &Arc<Full>, token: &str, mysql: bool) -> Result<(), String> {
+async fn seed_repository(full: &Arc<Full>, token: &str) -> Result<(), String> {
     let api = Api { app: gitvault_app::seeding_app(full.clone()), token };
     let repo = format!("/repos/{DEV_USER_LOGIN}/{DEV_REPO_NAME}");
 
@@ -277,15 +273,6 @@ async fn seed_repository(full: &Arc<Full>, token: &str, mysql: bool) -> Result<(
         }),
     )
     .await?;
-    if mysql {
-        // Releases are in memory (see the module docs); the tag lives in
-        // git, so it is created alone.
-        let main = api.get(&format!("{repo}/git/ref/heads/main")).await?.ok_or("main is missing")?;
-        let sha = main["object"]["sha"].as_str().ok_or("main has no sha")?.to_owned();
-        api.call("POST", &format!("{repo}/git/refs"), json!({ "ref": "refs/tags/v0.1.0", "sha": sha })).await?;
-        return Ok(());
-    }
-
     api.call(
         "POST",
         &format!("{repo}/releases"),

@@ -15,15 +15,40 @@ use gitvault_webhooks::queue::{DeliveryQueue, NewDelivery};
 
 use crate::{Delivery, DeliveryError, DeliveryPage, DeliveryQuery, DeliveryStore, HookDispatcher, StoredHook};
 
+/// The delivery log's record of pushes, for test pushes.
+pub trait PushHistory: Send + Sync {
+    /// The envelope of the latest push delivered for a repository.
+    ///
+    /// # Parameters:
+    /// - `repository_id`: the repository (`payload.repository.id`).
+    ///
+    /// # Returns
+    /// The envelope, or `None` when no push was delivered or the log
+    /// cannot be read (a test push then sends nothing).
+    fn latest_push(&self, repository_id: u64) -> impl Future<Output = Option<Envelope>> + Send + '_;
+}
+
+impl PushHistory for Arc<MemDeliveryLog> {
+    fn latest_push(&self, repository_id: u64) -> impl Future<Output = Option<Envelope>> + Send + '_ {
+        let latest = self
+            .all()
+            .into_iter()
+            .rev()
+            .find(|d| d.envelope.event == "push" && d.envelope.payload["repository"]["id"] == repository_id)
+            .map(|d| d.envelope);
+        std::future::ready(latest)
+    }
+}
+
 /// Queues hook events for the delivery worker.
-pub struct QueueDispatcher<Q> {
+pub struct QueueDispatcher<Q, L = Arc<MemDeliveryLog>> {
     /// The queue.
     pub queue: Q,
     /// The log, to find the latest push for test pushes.
-    pub log: Arc<MemDeliveryLog>,
+    pub log: L,
 }
 
-impl<Q: DeliveryQueue> QueueDispatcher<Q> {
+impl<Q: DeliveryQueue, L: PushHistory> QueueDispatcher<Q, L> {
     /// A fresh delivery GUID (UUID v4 shape, from the OS random source).
     fn guid() -> String {
         let mut b = [0u8; 16];
@@ -44,7 +69,7 @@ impl<Q: DeliveryQueue> QueueDispatcher<Q> {
     }
 }
 
-impl<Q: DeliveryQueue> HookDispatcher for QueueDispatcher<Q> {
+impl<Q: DeliveryQueue, L: PushHistory> HookDispatcher for QueueDispatcher<Q, L> {
     fn ping<'a>(&'a self, hook: &'a StoredHook, payload: serde_json::Value) -> impl Future<Output = ()> + Send + 'a {
         let envelope = Envelope { event: "ping".into(), action: None, guid: Self::guid(), payload };
         self.queue(hook, envelope, false)
@@ -59,14 +84,8 @@ impl<Q: DeliveryQueue> HookDispatcher for QueueDispatcher<Q> {
             if hook.hook.target.kind != TargetKind::Repository {
                 return;
             }
-            let latest = self
-                .log
-                .all()
-                .into_iter()
-                .rev()
-                .find(|d| d.envelope.event == "push" && d.envelope.payload["repository"]["id"] == hook.hook.target.id);
-            if let Some(d) = latest {
-                let envelope = Envelope { guid: Self::guid(), ..d.envelope };
+            if let Some(latest) = self.log.latest_push(hook.hook.target.id).await {
+                let envelope = Envelope { guid: Self::guid(), ..latest };
                 self.queue(hook, envelope, false).await;
             }
         }

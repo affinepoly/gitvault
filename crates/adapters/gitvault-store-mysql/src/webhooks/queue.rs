@@ -1,13 +1,14 @@
 //! MySQL adapters for the delivery worker: the queue over
 //! `hook_delivery_jobs` (`schemas/webhooks/0002_delivery_jobs.sql`) and
-//! hook lookup over `MysqlHookStore`.
+//! hook lookup over `MysqlHookStore`. Used by `gitvault-worker` and by the
+//! server, whose API queues pings, test pushes and redeliveries.
 
 use std::future::Future;
 use std::time::Duration;
 
 use gitvault_core::outbox::UnixMillis;
 use gitvault_core::StorageError;
-use gitvault_store_mysql::webhooks::{ConfigCodec, MysqlHookStore};
+use crate::webhooks::{ConfigCodec, MysqlHookStore};
 use gitvault_webhooks::hook::Hook;
 use gitvault_webhooks::payload::Envelope;
 use gitvault_webhooks::queue::{DeliveryJob, DeliveryQueue, NewDelivery};

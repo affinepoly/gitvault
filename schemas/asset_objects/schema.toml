@@ -1,0 +1,6 @@
+# Fundamental 03: one schema domain, one keyspace, one owner.
+owner = "releases"
+keyspace = "asset_objects"
+sharding_key = "none"   # legacy keyspace is unsharded (db/topology, db/vschema)
+source = "db/structure.sql"
+tables = ["release_assets"]

@@ -81,6 +81,8 @@ async fn main() {
             std::process::exit(2);
         }
     };
+    // Secrets at rest (hook config) use the deployment's key ring.
+    let persistence = persistence.with_codec(loaded.codec.clone());
     let full = match signin_settings(&cfg, &loaded).and_then(|s| {
         Full::with_persistence(core, &persistence)
             .with_git(git_config)

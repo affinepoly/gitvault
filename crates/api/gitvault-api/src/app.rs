@@ -46,11 +46,11 @@ use crate::auth::{self, AuthBackend};
 use crate::branches::{self, BranchesBackend};
 use crate::git_objects::{self, ObjectsBackend};
 use crate::platform::{self, ApiVersions, InMemoryRateLimiter, Platform};
-use crate::releases::{self, MemReleases, ReleasesBackend};
+use crate::releases::{self, ReleasesBackend};
 use crate::repos::{self, ReposBackend, ReposConfig};
 use crate::response::ApiError;
 use crate::rewrite::{self, KeyAccount, KeyTeam, NaturalKeys, RewriteInfo};
-use crate::stores::{wait_now, AnyAbilities, AnyAccounts, AnyOrgs, AnyReconcile, AnyRepos, AnyTokens, AnyTx};
+use crate::stores::{wait_now, AnyAbilities, AnyAccounts, AnyOrgs, AnyReconcile, AnyReleases, AnyRepos, AnyTokens, AnyTx};
 use crate::{ApiConfig, Backend};
 
 /// Deployment settings for the whole application.
@@ -198,6 +198,8 @@ pub struct Stores {
     /// `reserved_logins`). `None` in memory, where the application keeps
     /// users over `accounts` (`gitvault_app`'s `CoreUsers`).
     pub users: Option<Arc<gitvault_store_mysql::accounts::MysqlUserStore>>,
+    /// Releases and the explicit latest release.
+    pub releases: AnyReleases,
 }
 
 pub struct AppState<G, H = MemHooks> {
@@ -209,7 +211,7 @@ pub struct AppState<G, H = MemHooks> {
     pub reconcile: AnyReconcile,
     pub protections: MemProtections,
     pub rulesets: MemRulesets,
-    pub releases: MemReleases,
+    pub releases: AnyReleases,
     pub repos: Arc<AnyRepos>,
     /// Grants, teams and org roles (repository facts come from `repos`).
     pub abilities: Arc<AnyAbilities>,
@@ -265,7 +267,7 @@ impl<G, H> AppState<G, H> {
             reconcile: stores.reconcile,
             protections: MemProtections::default(),
             rulesets: MemRulesets::default(),
-            releases: MemReleases::default(),
+            releases: stores.releases,
             authz: CredentialAuthorizer::new(
                 AbilityAuthorizer::new(RepoAbilities { repos: repos.clone(), abilities: abilities.clone() }),
                 AbilityAuthorizer::new(RepoAbilities { repos: repos.clone(), abilities: abilities.clone() }),
@@ -402,9 +404,9 @@ impl<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static> BranchesBackend 
 }
 
 impl<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static> ReleasesBackend for AppState<G, H> {
-    type Releases = MemReleases;
+    type Releases = AnyReleases;
     type Clock = platform::SystemClock;
-    fn releases(&self) -> &MemReleases {
+    fn releases(&self) -> &AnyReleases {
         &self.releases
     }
     fn clock(&self) -> &platform::SystemClock {

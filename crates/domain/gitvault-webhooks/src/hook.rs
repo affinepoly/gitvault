@@ -456,6 +456,13 @@ mod tests {
     }
 
     #[test]
+    fn normalize_keeps_issue_events() {
+        let mut h = Hook::new_web(REPO, "https://e.com", &["push", "issues", "issue_comment", "label", "milestone"]);
+        h.normalize_events();
+        assert_eq!(h.events, ["push", "issues", "issue_comment", "label", "milestone"]);
+    }
+
+    #[test]
     fn fires_for_event_rules() {
         let star = Hook::new_web(REPO, "https://e.com", &["*"]);
         assert!(star.fires_for_event("push"));

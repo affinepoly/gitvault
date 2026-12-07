@@ -8,6 +8,9 @@
 //! - [`processed::MysqlProcessedLog`]: the core `ProcessedLog` and the
 //!   webhooks `ProcessedEvents` over the new `processed_events` table, with a
 //!   transaction-scoped API so a marker commits with a same-database effect.
+//! - [`queue::MysqlDeliveryQueue`]: the delivery queue over the new
+//!   `hook_delivery_jobs` table; [`queue::MysqlHooks`]: hooks by id for the
+//!   delivery worker.
 //! - [`processed::MysqlDeadLetters`]: the core `DeadLetters` over the new
 //!   `outbox_dead_letters` table.
 //!
@@ -19,10 +22,12 @@ pub mod deliveries;
 pub mod hooks;
 pub mod legacy;
 pub mod processed;
+pub mod queue;
 
 pub use deliveries::MysqlDeliveryLog;
 pub use hooks::{ConfigCodec, MysqlHookStore, CONFIG_COLUMN};
 pub use processed::{MysqlDeadLetters, MysqlProcessedLog, WEBHOOKS_CONSUMER};
+pub use queue::{MysqlDeliveryQueue, MysqlHooks};
 
 pub use crate::map_error;
 

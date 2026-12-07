@@ -370,6 +370,36 @@ impl<C: ConfigCodec> MysqlHookStore<C> {
         }
     }
 
+    /// `created_at` and `updated_at` of hooks, in Unix seconds.
+    ///
+    /// # Parameters:
+    /// - `ids`: the hooks.
+    ///
+    /// # Returns
+    /// Ok() and the times by hook id (missing hooks are absent; a NULL
+    /// legacy column reads as 0, or as `created_at` for `updated_at`) on
+    /// success, Err() otherwise.
+    ///
+    /// # Errors
+    /// When the table cannot be read.
+    pub async fn timestamps(&self, ids: &[u64]) -> Result<BTreeMap<u64, (i64, i64)>, StorageError> {
+        let mut out = BTreeMap::new();
+        for &id in ids {
+            let row: Option<(Option<i64>, Option<i64>)> = sqlx::query_as(
+                "SELECT TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', created_at), \
+                 TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', updated_at) FROM hooks WHERE id = ?",
+            )
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(se("hooks"))?;
+            if let Some((c, u)) = row {
+                out.insert(id, (c.unwrap_or(0), u.or(c).unwrap_or(0)));
+            }
+        }
+        Ok(out)
+    }
+
     /// Saves `hook` in one transaction (see the module docs). `check` gets the
     /// hook and its locked siblings (the target's other hooks) and returns
     /// validation errors; any error rolls back and is returned as `Ok(Err(_))`.

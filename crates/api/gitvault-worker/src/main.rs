@@ -24,13 +24,14 @@ use gitvault_store_mysql::accounts::{MysqlUserStore, UserPools};
 use gitvault_store_mysql::jobs::{MysqlHistoryLookup, MysqlJobState, MysqlReconcileQueue};
 use gitvault_store_mysql::repos::Pools;
 use gitvault_store_mysql::repos::MysqlRepoStore;
-use gitvault_store_mysql::webhooks::{MysqlDeadLetters, MysqlDeliveryLog, MysqlHookStore, MysqlProcessedLog};
+use gitvault_store_mysql::webhooks::{
+    MysqlDeadLetters, MysqlDeliveryLog, MysqlDeliveryQueue, MysqlHookStore, MysqlHooks, MysqlProcessedLog,
+};
 use gitvault_webhooks::consumer::{DerivedGuids, OutboxConsumer};
 use gitvault_webhooks::delivery::DeliveryPolicy;
 use gitvault_outbound::{HttpsSender, SystemResolver};
 use gitvault_webhooks::worker::{DeliveryMetrics, DeliveryWorker, DeliveryWorkerConfig};
 use gitvault_worker::adapters::{MysqlRepoContext, NotifyHandler};
-use gitvault_worker::delivery::{MysqlDeliveryQueue, MysqlHooks};
 use gitvault_worker::app::{self, Mode};
 use gitvault_worker::config::{Config, Secret};
 use gitvault_worker::reflog::FileRefLog;

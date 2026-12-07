@@ -12,7 +12,10 @@ use std::time::Duration;
 
 use gitvault_core::outbox::{DeadLetters, EventId, ProcessedLog};
 use gitvault_core::RepoId;
-use gitvault_store_mysql::webhooks::{MysqlDeadLetters, MysqlDeliveryLog, MysqlHookStore, MysqlProcessedLog};
+use gitvault_core::outbox::UnixMillis;
+use gitvault_store_mysql::webhooks::deliveries::Outcome;
+use gitvault_store_mysql::webhooks::{MysqlDeadLetters, MysqlDeliveryLog, MysqlDeliveryQueue, MysqlHookStore, MysqlProcessedLog};
+use gitvault_webhooks::queue::{DeliveryQueue, NewDelivery};
 use gitvault_webhooks::consumer::{DeliveryLog, HookStore, ProcessedEvents};
 use gitvault_webhooks::delivery::DeliveryRecord;
 use gitvault_webhooks::events::TargetKind;
@@ -23,6 +26,7 @@ use sqlx::mysql::MySqlPoolOptions;
 mod common;
 
 const BASELINE: &str = include_str!("../../../../schemas/webhooks/0001_baseline.sql");
+const JOBS: &str = include_str!("../../../../schemas/webhooks/0002_delivery_jobs.sql");
 fn url() -> String {
     std::env::var("GITVAULT_TEST_MYSQL_URL")
         .expect("GITVAULT_TEST_MYSQL_URL must be set to run the MySQL integration tests")
@@ -30,7 +34,7 @@ fn url() -> String {
 
 async fn fresh_pool() -> sqlx::MySqlPool {
     let pool = MySqlPoolOptions::new().max_connections(4).connect(&url()).await.expect("connect");
-    common::reset(&pool, &[BASELINE]).await;
+    common::reset(&pool, &[BASELINE, JOBS]).await;
     pool
 }
 
@@ -128,7 +132,65 @@ async fn deliveries_round_trip() {
     log.record(&env, &rec).await.unwrap();
     let got = log.for_hook(3, 10).await.unwrap();
     assert_eq!(got.len(), 2);
-    assert_eq!(got[0], (env, rec));
+    assert_eq!(got[0], (env.clone(), rec.clone()));
+
+    // Pages, newest first, filtered by outcome; lookups by hook and id.
+    let push = Envelope { payload: serde_json::json!({"repository": {"id": 42}}), guid: "p".into(), ..env.clone() };
+    let ok = DeliveryRecord { status_code: 200, status: "OK".into(), guid: "p".into(), ..rec.clone() };
+    log.record(&push, &ok).await.unwrap();
+    let (page, more) = log.page(3, Outcome::Any, 0, 2).await.unwrap();
+    assert!(more);
+    assert_eq!(page.iter().map(|d| d.record.status_code).collect::<Vec<_>>(), [200, 500]);
+    assert!(page[0].id > page[1].id && page[0].delivered_at > 1_700_000_000);
+    let (page, more) = log.page(3, Outcome::Any, 2, 2).await.unwrap();
+    assert_eq!((page.len(), more), (1, false));
+    assert_eq!(log.page(3, Outcome::Success, 0, 10).await.unwrap().0.len(), 1);
+    assert_eq!(log.page(3, Outcome::Failure, 0, 10).await.unwrap().0.len(), 2);
+    let newest = log.page(3, Outcome::Any, 0, 1).await.unwrap().0.remove(0);
+    assert_eq!(log.find(3, newest.id).await.unwrap().unwrap().envelope, push);
+    assert!(log.find(4, newest.id).await.unwrap().is_none(), "another hook's id");
+    let last = log.last_statuses(&[3, 4]).await.unwrap();
+    assert_eq!(last.get(&3), Some(&(200, "OK".to_owned())));
+    assert!(!last.contains_key(&4));
+    assert_eq!(log.latest_push(42).await.unwrap(), Some(push));
+    assert_eq!(log.latest_push(43).await.unwrap(), None);
+}
+
+#[tokio::test]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
+async fn delivery_queue_claims_completes_and_retries() {
+    let pool = fresh_pool().await;
+    let q = MysqlDeliveryQueue::new(pool);
+    let env = Envelope { event: "ping".into(), action: None, guid: "g1".into(), payload: serde_json::json!({"zen": "z"}) };
+    let now = UnixMillis(1_800_000_000_000);
+    let id = q.enqueue(NewDelivery { hook_id: 7, envelope: env.clone(), redelivery: false }, now).await.unwrap();
+    // A duplicate first delivery is the same job.
+    assert_eq!(q.enqueue(NewDelivery { hook_id: 7, envelope: env.clone(), redelivery: false }, now).await.unwrap(), id);
+    let lease = Duration::from_secs(30);
+    let jobs = q.claim("w1", now, lease, 10).await.unwrap();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!((jobs[0].hook_id, &jobs[0].envelope), (7, &env));
+    assert!(q.claim("w2", now, lease, 10).await.unwrap().is_empty(), "leased");
+    assert!(q.retry(id, "w1", 1, UnixMillis(now.0 + 1_000)).await.unwrap());
+    assert!(q.claim("w2", now, lease, 10).await.unwrap().is_empty(), "not due yet");
+    let again = q.claim("w2", UnixMillis(now.0 + 1_000), lease, 10).await.unwrap();
+    assert_eq!(again[0].failures, 1);
+    assert!(!q.complete(id, "w1").await.unwrap(), "lease owner only");
+    assert!(q.complete(id, "w2").await.unwrap());
+    assert!(q.claim("w3", UnixMillis(now.0 + 60_000), lease, 10).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
+async fn hook_timestamps() {
+    let pool = fresh_pool().await;
+    let store = MysqlHookStore::with_codec(pool, gitvault_secrets::AeadCodec::ephemeral());
+    let mut hook = Hook::new_web(repo_target(), "https://example.test/h", &["push"]);
+    let id = store.save(&mut hook, |_, _| vec![]).await.unwrap().unwrap();
+    let t = store.timestamps(&[id, id + 100]).await.unwrap();
+    let (c, u) = t[&id];
+    assert!(c > 1_700_000_000 && u >= c);
+    assert!(!t.contains_key(&(id + 100)));
 }
 
 #[tokio::test]

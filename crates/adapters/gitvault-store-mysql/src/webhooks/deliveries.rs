@@ -19,6 +19,7 @@ use std::time::Duration;
 use gitvault_core::StorageError;
 use gitvault_webhooks::consumer::DeliveryLog;
 use gitvault_webhooks::delivery::DeliveryRecord;
+use gitvault_webhooks::log::LoggedDelivery;
 use gitvault_webhooks::payload::Envelope;
 use serde_json::Value;
 use sqlx::mysql::MySqlRow;
@@ -132,6 +133,32 @@ const COLUMNS: &str = "hook_id, guid, event, action, redelivery, url, status_cod
     CAST(payload AS CHAR) AS payload, CAST(request_headers AS CHAR) AS request_headers, request_body, \
     CAST(response_headers AS CHAR) AS response_headers, response_body, response_truncated, duration_us";
 
+/// `delivered_at` in Unix seconds (the column holds UTC).
+const DELIVERED_AT: &str = "TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', delivered_at) AS delivered_s";
+
+/// Which attempts a page lists, by HTTP status (`?status=` of the
+/// deliveries endpoint).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// Every attempt.
+    Any,
+    /// A 2xx response.
+    Success,
+    /// Anything else, including no response (status 0).
+    Failure,
+}
+
+impl Outcome {
+    /// The SQL condition (constants only).
+    fn condition(self) -> &'static str {
+        match self {
+            Outcome::Any => "",
+            Outcome::Success => " AND status_code BETWEEN 200 AND 299",
+            Outcome::Failure => " AND NOT (status_code BETWEEN 200 AND 299)",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct MysqlDeliveryLog {
     pool: MySqlPool,
@@ -182,6 +209,126 @@ impl MysqlDeliveryLog {
         rows.iter()
             .map(|r| read_row(r).map_err(|e| map_error(&e, "hook_deliveries")).and_then(delivery_from_row))
             .collect()
+    }
+}
+
+impl MysqlDeliveryLog {
+    /// Reads one row with its id and time.
+    fn logged(r: &MySqlRow) -> Result<LoggedDelivery, StorageError> {
+        let id: u64 = r.try_get("id").map_err(|e| map_error(&e, "hook_deliveries"))?;
+        let delivered_at: i64 = r.try_get("delivered_s").map_err(|e| map_error(&e, "hook_deliveries"))?;
+        let (envelope, record) = read_row(r).map_err(|e| map_error(&e, "hook_deliveries")).and_then(delivery_from_row)?;
+        Ok(LoggedDelivery { id, delivered_at, envelope, record })
+    }
+
+    /// One page of a hook's attempts, newest first.
+    ///
+    /// # Parameters:
+    /// - `hook_id`: the hook.
+    /// - `outcome`: which attempts.
+    /// - `offset`: rows to skip.
+    /// - `limit`: rows to return.
+    ///
+    /// # Returns
+    /// Ok() and the page plus whether more rows follow on success, Err()
+    /// otherwise.
+    ///
+    /// # Errors
+    /// When the table cannot be read or a row does not decode.
+    pub async fn page(&self, hook_id: u64, outcome: Outcome, offset: u64, limit: u64) -> Result<(Vec<LoggedDelivery>, bool), StorageError> {
+        // Built from constants only.
+        let sql = format!(
+            "SELECT id, {DELIVERED_AT}, {COLUMNS} FROM hook_deliveries WHERE hook_id = ?{} ORDER BY id DESC LIMIT ? OFFSET ?",
+            outcome.condition()
+        );
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(hook_id)
+            .bind(limit.saturating_add(1))
+            .bind(offset)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| map_error(&e, "hook_deliveries"))?;
+        let more = rows.len() as u64 > limit;
+        let page = rows.iter().take(limit as usize).map(Self::logged).collect::<Result<_, _>>()?;
+        Ok((page, more))
+    }
+
+    /// One attempt, only if it belongs to the hook.
+    ///
+    /// # Parameters:
+    /// - `hook_id`: the hook.
+    /// - `id`: the attempt id.
+    ///
+    /// # Returns
+    /// Ok() and the attempt, if any, on success, Err() otherwise.
+    ///
+    /// # Errors
+    /// When the table cannot be read or the row does not decode.
+    pub async fn find(&self, hook_id: u64, id: u64) -> Result<Option<LoggedDelivery>, StorageError> {
+        let sql = format!("SELECT id, {DELIVERED_AT}, {COLUMNS} FROM hook_deliveries WHERE id = ? AND hook_id = ?");
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(id)
+            .bind(hook_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| map_error(&e, "hook_deliveries"))?;
+        row.as_ref().map(Self::logged).transpose()
+    }
+
+    /// The latest attempt's status code and message per hook
+    /// (`Hook::StatusLoader`, hook/status_loader.rb:33).
+    ///
+    /// # Parameters:
+    /// - `hook_ids`: the hooks.
+    ///
+    /// # Returns
+    /// Ok() and `(status_code, status)` by hook id (hooks without an
+    /// attempt are absent) on success, Err() otherwise.
+    ///
+    /// # Errors
+    /// When the table cannot be read.
+    pub async fn last_statuses(&self, hook_ids: &[u64]) -> Result<std::collections::BTreeMap<u64, (u16, String)>, StorageError> {
+        let mut out = std::collections::BTreeMap::new();
+        for &hook_id in hook_ids {
+            let row: Option<(u16, String)> =
+                sqlx::query_as("SELECT status_code, status FROM hook_deliveries WHERE hook_id = ? ORDER BY id DESC LIMIT 1")
+                    .bind(hook_id)
+                    .fetch_optional(&self.pool)
+                    .await
+                    .map_err(|e| map_error(&e, "hook_deliveries"))?;
+            if let Some(r) = row {
+                out.insert(hook_id, r);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The envelope of the latest push delivered for a repository, for
+    /// test pushes (`send_test_webhook`).
+    ///
+    /// # Parameters:
+    /// - `repository_id`: the repository (`payload.repository.id`).
+    ///
+    /// # Note
+    /// Scans the repository's push attempts: test pushes are rare.
+    ///
+    /// # Returns
+    /// Ok() and the envelope, if any push was delivered, on success, Err()
+    /// otherwise.
+    ///
+    /// # Errors
+    /// When the table cannot be read or the row does not decode.
+    pub async fn latest_push(&self, repository_id: u64) -> Result<Option<Envelope>, StorageError> {
+        let sql = format!(
+            "SELECT id, {DELIVERED_AT}, {COLUMNS} FROM hook_deliveries \
+             WHERE event = 'push' AND JSON_EXTRACT(payload, '$.repository.id') = ? ORDER BY id DESC LIMIT 1"
+        );
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(repository_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| map_error(&e, "hook_deliveries"))?;
+        Ok(row.as_ref().map(Self::logged).transpose()?.map(|d| d.envelope))
     }
 }
 

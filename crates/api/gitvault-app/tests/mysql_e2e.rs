@@ -61,7 +61,7 @@ impl Instance {
     /// # Returns
     /// The instance.
     async fn build_with(git_root: &Path, configure: impl FnOnce(Full) -> Full) -> Self {
-        let persistence = Persistence::with_pool(common::connect().await);
+        let persistence = Persistence::with_pool(common::connect().await).with_codec(Self::codec());
         let core = AppState::with_stores(
             GitCli::new(FlatLocator::new(git_root)),
             AnyHooks::default(),
@@ -76,6 +76,16 @@ impl Instance {
         .with_ephemeral_writes(persistence.ephemeral_write_path().is_empty());
         let full = Arc::new(configure(Full::with_persistence(core, &persistence)));
         Self { app: gitvault_app::app(full.clone()), full }
+    }
+
+    /// The codec for secrets at rest, the same for every instance of the
+    /// process (a deployment's key ring).
+    ///
+    /// # Returns
+    /// The codec.
+    fn codec() -> Arc<gitvault_secrets::AeadCodec> {
+        static CODEC: std::sync::OnceLock<Arc<gitvault_secrets::AeadCodec>> = std::sync::OnceLock::new();
+        CODEC.get_or_init(|| Arc::new(gitvault_secrets::AeadCodec::ephemeral())).clone()
     }
 
     /// Sends one request.
@@ -725,4 +735,224 @@ async fn web_sessions_survive_a_rebuild() {
     assert!(!replay.signed_in().await, "a signed-out session stays ended");
     other.reconnect(&c);
     assert!(other.signed_in().await);
+}
+
+/// Webhooks on MySQL: a hook created through the API, its queued ping and a
+/// recorded attempt read back on a rebuilt instance (config decrypted with
+/// the deployment's key, last response, deliveries); an edit and a delete
+/// survive a rebuild too.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
+async fn webhooks_survive_a_rebuild() {
+    use gitvault_core::outbox::UnixMillis;
+    use gitvault_webhooks::consumer::DeliveryLog;
+    use gitvault_webhooks::queue::DeliveryQueue;
+    {
+        let pool = common::connect().await;
+        let files = schema_files();
+        let refs: Vec<&str> = files.iter().map(String::as_str).collect();
+        common::reset(&pool, &refs).await;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    const HOOKS: &str = "/repos/octo/hello/hooks";
+
+    let a = Instance::build(root).await;
+    let token = seed_octo_hello(&a, root).await;
+    let t = Some(token.as_str());
+    let body = json!({
+        "config": {"url": "https://example.com/h", "content_type": "json", "secret": "s3"},
+        "events": ["push", "issues"],
+    });
+    let (s, h) = a.send("POST", HOOKS, t, Some(body)).await;
+    assert_eq!(s, StatusCode::CREATED, "{h}");
+    let id = h["id"].as_u64().unwrap();
+    assert_eq!(h["events"], json!(["push", "issues"]), "{h}");
+    let (_, list) = a.send("GET", HOOKS, t, None).await;
+    assert_eq!(list.as_array().map(Vec::len), Some(1), "{list}");
+    assert_eq!(list[0]["events"], json!(["push", "issues"]), "read back at once: {list}");
+    // The ping is on the MySQL queue; the worker would send it and log it.
+    let queue = &a.full.repo.webhooks.queue;
+    let jobs = queue.claim("test", UnixMillis::now(), std::time::Duration::from_secs(30), 10).await.unwrap();
+    assert_eq!(jobs.len(), 1);
+    let ping = &jobs[0];
+    assert_eq!((ping.hook_id, ping.envelope.event.as_str()), (id, "ping"));
+    let record = gitvault_webhooks::delivery::DeliveryRecord {
+        guid: ping.envelope.guid.clone(),
+        hook_id: id,
+        event: "ping".into(),
+        action: None,
+        redelivery: false,
+        url: "https://example.com/h".into(),
+        status_code: 202,
+        status: "OK".into(),
+        request_headers: vec![("X-GitVault-Event".into(), "ping".into())],
+        request_body: ping.envelope.payload.to_string().into_bytes(),
+        response_headers: vec![],
+        response_body: b"thanks".to_vec(),
+        response_truncated: false,
+        duration: std::time::Duration::from_millis(5),
+    };
+    a.full.repo.webhooks.log.record(&ping.envelope, &record).await.unwrap();
+    assert!(queue.complete(ping.id, "test").await.unwrap());
+    drop(a);
+
+    let b = Instance::build(root).await;
+    let (s, h) = b.send("GET", &format!("{HOOKS}/{id}"), t, None).await;
+    assert_eq!(s, StatusCode::OK, "{h}");
+    assert_eq!(h["config"]["url"], "https://example.com/h", "{h}");
+    assert_eq!(h["config"]["secret"], "********", "the secret decrypts and is masked: {h}");
+    assert_eq!(h["events"], json!(["push", "issues"]), "{h}");
+    assert_eq!(h["last_response"]["code"], 202, "{h}");
+    let (s, ds) = b.send("GET", &format!("{HOOKS}/{id}/deliveries"), t, None).await;
+    assert_eq!(s, StatusCode::OK, "{ds}");
+    assert_eq!(ds.as_array().map(Vec::len), Some(1), "{ds}");
+    assert_eq!(ds[0]["event"], "ping", "{ds}");
+    let delivery = ds[0]["id"].as_u64().unwrap();
+    let (s, d) = b.send("GET", &format!("{HOOKS}/{id}/deliveries/{delivery}"), t, None).await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    assert_eq!(d["response"]["payload"], "thanks", "{d}");
+    let (s, e) = b.send("PATCH", &format!("{HOOKS}/{id}"), t, Some(json!({"events": ["push"], "active": false}))).await;
+    assert_eq!(s, StatusCode::OK, "{e}");
+    drop(b);
+
+    let c = Instance::build(root).await;
+    let (_, h) = c.send("GET", &format!("{HOOKS}/{id}"), t, None).await;
+    assert_eq!(h["events"], json!(["push"]), "{h}");
+    assert_eq!(h["active"], false, "{h}");
+    let (s, _) = c.send("DELETE", &format!("{HOOKS}/{id}"), t, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    drop(c);
+
+    let d = Instance::build(root).await;
+    let (s, _) = d.send("GET", &format!("{HOOKS}/{id}"), t, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (_, list) = d.send("GET", HOOKS, t, None).await;
+    assert_eq!(list, json!([]));
+}
+
+/// Sends one request with a raw body and extra headers.
+///
+/// # Parameters:
+/// - `a`: the instance.
+/// - `method`: the HTTP method.
+/// - `uri`: the path.
+/// - `token`: the bearer token.
+/// - `headers`: extra headers.
+/// - `body`: the body bytes.
+///
+/// # Returns
+/// The status and the body bytes.
+async fn send_bytes(
+    a: &Instance,
+    method: &str,
+    uri: &str,
+    token: &str,
+    headers: &[(&str, &str)],
+    body: Vec<u8>,
+) -> (StatusCode, Vec<u8>) {
+    let mut req = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("x-client-ip", "10.0.0.1")
+        .header("authorization", format!("token {token}"))
+        .header("content-length", body.len().to_string());
+    for (k, v) in headers {
+        req = req.header(*k, *v);
+    }
+    let res = a.app.clone().oneshot(req.body(Body::from(body)).unwrap()).await.unwrap();
+    let status = res.status();
+    (status, res.into_body().collect().await.unwrap().to_bytes().to_vec())
+}
+
+/// Releases on MySQL: a release, its uploaded asset (row in MySQL, content
+/// under the LFS root) and the latest-release marker read back on a rebuilt
+/// instance; an edit, an asset download count and a delete survive rebuilds
+/// too.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
+async fn releases_and_assets_survive_a_rebuild() {
+    {
+        let pool = common::connect().await;
+        let files = schema_files();
+        let refs: Vec<&str> = files.iter().map(String::as_str).collect();
+        common::reset(&pool, &refs).await;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("git");
+    let lfs = tmp.path().join("lfs");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(&lfs).unwrap();
+    let root = root.as_path();
+    let git = |full: Full| {
+        full.with_git(gitvault_app::mount::git::GitConfig { lfs_root: Some(lfs.clone()), ..Default::default() })
+    };
+    const RELEASES: &str = "/repos/octo/hello/releases";
+
+    let a = Instance::build_with(root, git).await;
+    let token = seed_octo_hello(&a, root).await;
+    let t = Some(token.as_str());
+    let (s, r) = a
+        .send("POST", RELEASES, t, Some(json!({"tag_name": "v1.0.0", "target_commitish": "main", "name": "One", "body": "notes"})))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+    let id = r["id"].as_u64().unwrap();
+    let (s, raw) = send_bytes(
+        &a,
+        "POST",
+        &format!("{RELEASES}/{id}/assets?name=notes.txt"),
+        &token,
+        &[("content-type", "text/plain")],
+        b"release notes\n".to_vec(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{}", String::from_utf8_lossy(&raw));
+    let asset: Value = serde_json::from_slice(&raw).unwrap();
+    let asset = asset["id"].as_u64().unwrap();
+    let (_, list) = a.send("GET", RELEASES, t, None).await;
+    assert_eq!(names(&json!({"r": list}), "r", "tag_name"), ["v1.0.0"], "read back at once: {list}");
+    drop(a);
+
+    let b = Instance::build_with(root, git).await;
+    let (s, list) = b.send("GET", RELEASES, t, None).await;
+    assert_eq!(s, StatusCode::OK, "{list}");
+    assert_eq!(list.as_array().map(Vec::len), Some(1), "{list}");
+    assert_eq!(list[0]["name"], "One", "{list}");
+    assert_eq!(list[0]["body"], "notes", "{list}");
+    assert_eq!(names(&list[0], "assets", "name"), ["notes.txt"], "{list}");
+    let (s, latest) = b.send("GET", &format!("{RELEASES}/latest"), t, None).await;
+    assert_eq!(s, StatusCode::OK, "{latest}");
+    assert_eq!(latest["id"], id, "{latest}");
+    let (s, tag) = b.send("GET", &format!("{RELEASES}/tags/v1.0.0"), t, None).await;
+    assert_eq!(s, StatusCode::OK, "{tag}");
+    let (s, bytes) = send_bytes(
+        &b,
+        "GET",
+        &format!("{RELEASES}/assets/{asset}"),
+        &token,
+        &[("accept", "application/octet-stream")],
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{}", String::from_utf8_lossy(&bytes));
+    assert_eq!(bytes, b"release notes\n", "the content survives on disk");
+    let (s, e) = b.send("PATCH", &format!("{RELEASES}/{id}"), t, Some(json!({"name": "One, edited"}))).await;
+    assert_eq!(s, StatusCode::OK, "{e}");
+    drop(b);
+
+    let c = Instance::build_with(root, git).await;
+    let (_, r) = c.send("GET", &format!("{RELEASES}/{id}"), t, None).await;
+    assert_eq!(r["name"], "One, edited", "{r}");
+    assert_eq!(r["assets"][0]["download_count"], 1, "{r}");
+    let (s, _) = c.send("DELETE", &format!("{RELEASES}/{id}"), t, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    drop(c);
+
+    let d = Instance::build_with(root, git).await;
+    let (s, _) = d.send("GET", &format!("{RELEASES}/{id}"), t, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = d.send("GET", &format!("{RELEASES}/assets/{asset}"), t, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (_, list) = d.send("GET", RELEASES, t, None).await;
+    assert_eq!(list, json!([]));
 }

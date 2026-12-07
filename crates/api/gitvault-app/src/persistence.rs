@@ -62,9 +62,9 @@ impl Domain {
         Domain::new("commit comments", false, false),
         Domain::new("checks, statuses and deployments", false, false),
         Domain::new("apps and installations", false, false),
-        Domain::new("webhooks", false, false),
+        Domain::new("webhooks (hooks, delivery queue and log)", true, true),
         Domain::new("notifications", false, false),
-        Domain::new("releases and release assets", false, false),
+        Domain::new("releases and release assets (content under GITVAULT_LFS_ROOT)", true, true),
         Domain::new("gists", false, false),
         Domain::new("repository admin (stars, topics, deploy keys, invitations, transfers)", false, false),
         Domain::new("discussions", false, false),
@@ -97,6 +97,8 @@ pub struct MysqlCollab {
 #[derive(Clone, Default)]
 pub struct Persistence {
     pool: Option<MySqlPool>,
+    /// Encrypts secrets at rest (hook config); `None`: a process-local key.
+    codec: Option<std::sync::Arc<gitvault_secrets::AeadCodec>>,
 }
 
 impl Persistence {
@@ -105,7 +107,7 @@ impl Persistence {
     /// # Returns
     /// The in-memory selection.
     pub fn memory() -> Self {
-        Self { pool: None }
+        Self { pool: None, codec: None }
     }
 
     /// Connects to MySQL.
@@ -125,7 +127,7 @@ impl Persistence {
             .pool(16)
             .await
             .map_err(|e| format!("cannot connect to MySQL ({})", Self::error_kind(&e)))?;
-        Ok(Self { pool: Some(pool) })
+        Ok(Self { pool: Some(pool), codec: None })
     }
 
     /// Over an existing pool (tests).
@@ -136,7 +138,32 @@ impl Persistence {
     /// # Returns
     /// The MySQL selection.
     pub fn with_pool(pool: MySqlPool) -> Self {
-        Self { pool: Some(pool) }
+        Self { pool: Some(pool), codec: None }
+    }
+
+    /// `self` with the codec for secrets at rest (the deployment's key
+    /// ring).
+    ///
+    /// # Parameters:
+    /// - `codec`: the codec.
+    ///
+    /// # Note
+    /// Without one, secrets stored on MySQL use a process-local key and do
+    /// not decrypt after a restart; the server always sets it.
+    ///
+    /// # Returns
+    /// The selection.
+    pub fn with_codec(mut self, codec: std::sync::Arc<gitvault_secrets::AeadCodec>) -> Self {
+        self.codec = Some(codec);
+        self
+    }
+
+    /// The codec for secrets at rest.
+    ///
+    /// # Returns
+    /// The configured codec, or a process-local one.
+    pub fn codec(&self) -> std::sync::Arc<gitvault_secrets::AeadCodec> {
+        self.codec.clone().unwrap_or_else(|| std::sync::Arc::new(gitvault_secrets::AeadCodec::ephemeral()))
     }
 
     /// The pool, when on MySQL.
@@ -246,6 +273,9 @@ impl Persistence {
                 tokio::runtime::Handle::current(),
             )),
             users: Some(Arc::new(MysqlUserStore::new(UserPools { users: pool.clone(), ballast: pool.clone() }))),
+            releases: gitvault_api::stores::AnyReleases::Mysql(gitvault_store_mysql::releases::MysqlReleaseStore::new(
+                pool.clone(),
+            )),
         }
     }
 }

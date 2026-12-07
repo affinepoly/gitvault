@@ -2234,6 +2234,7 @@ dependencies = [
  "gitvault-notify",
  "gitvault-orgs",
  "gitvault-pulls",
+ "gitvault-release-assets",
  "gitvault-repos",
  "gitvault-review-comments",
  "gitvault-secrets",

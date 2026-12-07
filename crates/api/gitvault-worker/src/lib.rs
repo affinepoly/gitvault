@@ -9,12 +9,11 @@
 //!   ([`adapters::NotifyHandler`]); the webhooks consumer only queues
 //!   deliveries;
 //! - the webhook delivery worker (`gitvault_webhooks::worker::DeliveryWorker`)
-//!   over the MySQL queue ([`delivery::MysqlDeliveryQueue`]), sending with
+//!   over the MySQL queue (`gitvault_store_mysql::webhooks::MysqlDeliveryQueue`), sending with
 //!   `gitvault_outbound::HttpsSender`;
 //! - the ref history reconciler (`gitvault_jobs::reconcile::Reconciler`).
 
 pub mod adapters;
 pub mod app;
 pub mod config;
-pub mod delivery;
 pub mod reflog;
