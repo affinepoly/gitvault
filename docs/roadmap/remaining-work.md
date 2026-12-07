@@ -112,7 +112,7 @@ Unserved routes by area, from `unserved.tsv`:
 | Enterprise and site administration (`enterprises/*`, `enterprise/*`, `admin/*`, staff) | ~340 | |
 | Internal service APIs | ~150 | port only those the Rust services need; each needs caller authentication that signs method, path and body |
 | Organization administration (settings, custom roles, custom properties, teams, org hooks) | ~90 | |
-| Security products (code scanning, secret scanning, Dependabot, advisories, dismissal requests) | ~85 | `gitvault-api-security` needs a legacy-exact credential mapping first |
+| Security products (code scanning, secret scanning, Dependabot, advisories, dismissal requests) | ~73 | code scanning alerts, analyses, SARIF uploads and default setup are served (credential layer over `security_events`); secret scanning, Dependabot and settings need the same legacy-exact credential mapping first |
 | Environments | 0 | served: `gitvault-environments` + `gitvault-api-environments` (in memory; the MySQL adapter is pending) |
 | Pages, repository hooks, source imports | ~40 | Pages: the health check and deployment creation are held back |
 | Copilot, Codespaces, agents | ~130 | out of scope |
@@ -123,7 +123,6 @@ Each wave ends with parity tests, smoke probes and a smaller `unserved.tsv`.
 
 These APIs can be served today, but the work behind them is faked:
 - Actions runners and job execution;
-- code scanning analyses;
 - package storage.
 
 Each needs a real adapter or an integration with an external service.
@@ -134,6 +133,13 @@ Pages builds and deployments are real (`gitvault_pages::engine`):
 - Sites are stored content-addressed (memory, or files under `GITVAULT_PAGES_ROOT`) and activated atomically; the newest request wins.
 - The deployment status and cancel routes are served. Creating a deployment from a workflow artifact waits for the Actions artifact store and OIDC validation.
 - Left: MySQL adapters for the Pages stores, build queue and deployment statuses (then the `pages` consumer in `gitvault-worker`); serving sites on their own hosts (item 7; `PagesSiteReader` is the port, and `GITVAULT_PAGES_DEV_SERVE` serves them on the main origin for development only).
+
+Code scanning analyses are real (`gitvault-code-scanning`). GitVault runs no analysis tool: clients upload SARIF.
+- `POST .../code-scanning/sarifs` checks the legacy limits (gzip and decompressed size, schema) and that the commit and ref exist in the repository, stores the gzip (memory, or files under `GITVAULT_CODE_SCANNING_ROOT`), queues it and answers 202 with `{id, url}`.
+- A leased worker parses SARIF 2.1.0 strictly and with bounds (runs, results, rules, locations, nesting, string sizes), records one analysis per tool and category, matches results to alerts by fingerprint, and creates, fixes, reopens and closes alerts and their instances per ref. Dismissals survive re-analysis. URIs in SARIF are never fetched or used as paths; rule help and messages are stored raw.
+- Pull request uploads create and complete a check run per tool, listing the new alerts.
+- Upload status, analyses (JSON, SARIF download, deletion with the `confirm_delete` chain), alerts and instances are served from this data. Default setup reports not-configured and refuses to enable.
+- Left: MySQL adapters for the code scanning stores and queue (then the `code-scanning` consumer in `gitvault-worker`; the server processes uploads in process meanwhile); check run annotations (the checks store has none yet); audit log entries for deletions; organization security manager roles in the app.
 
 ### 7. Separate hosts
 
