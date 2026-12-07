@@ -218,9 +218,9 @@ pub async fn execute_mysql(cmd: &Command, cfg: &Config, url: &str, out: &mut dyn
     use gitvault_store_mysql::credentials::{CredentialPools, MysqlTokenStore};
 
     // The URL holds a password: connection errors are reported by kind only.
-    let pool = sqlx::mysql::MySqlPoolOptions::new()
-        .max_connections(4)
-        .connect(url)
+    let pool = gitvault_store_mysql::MysqlConnection::from_env(url)
+        .map_err(|e| SetupError::Io(format!("cannot connect to MySQL ({})", error_kind(&e))))?
+        .pool(4)
         .await
         .map_err(|e| SetupError::Io(format!("cannot connect to MySQL ({})", error_kind(&e))))?;
     let users = MysqlUserStore::new(UserPools { users: pool.clone(), ballast: pool.clone() });

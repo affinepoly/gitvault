@@ -14,6 +14,7 @@
 //! | `GITVAULT_HOOK_TIMEOUT_SECS` | no | `30` |
 //! | `GITVAULT_MYSQL_URL_FILE` | no | path to a file holding the MySQL URL (`mysql://...`, a secret). Preferred over `GITVAULT_MYSQL_URL`. When set, every domain that has a MySQL adapter persists in that database (`gitvault_app::persistence`); the others stay in memory and are listed at startup |
 //! | `GITVAULT_MYSQL_URL` | no | the MySQL URL itself; not with `_FILE` |
+//! | `GITVAULT_MYSQL_CA_FILE` | no | PEM file of the CA that signed the MySQL server certificate: connections then require TLS and verify the certificate (`VERIFY_CA`). Unset: the URL's `ssl-mode` (default `PREFERRED`). Read by `gitvault_store_mysql::MysqlConnection` |
 //! | `GITVAULT_ENV` | no | `development`, `test`, `staging` or `production`. Only needed for `GITVAULT_MIGRATE_ON_START` |
 //! | `GITVAULT_MIGRATE_ON_START` | no | `false`. `true` applies pending `schemas/` migrations before serving; needs a MySQL URL and `GITVAULT_ENV=development` or `test` (deployments run `gitvault-admin migrate` instead, fundamental 11 decision 11) |
 //! | `GITVAULT_SCHEMAS_DIR` | no | `schemas` (for `GITVAULT_MIGRATE_ON_START`) |

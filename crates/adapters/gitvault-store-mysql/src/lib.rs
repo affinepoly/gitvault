@@ -20,6 +20,9 @@ use gitvault_core::outbox::{DecodeError, EventId, OutboxPayload, OutboxRecord, O
 use gitvault_core::ports::{OutboxEnvelope, PushRecord, Transactional};
 use sqlx::MySqlPool;
 
+pub use connect::MysqlConnection;
+
+pub mod connect;
 pub mod protection;
 pub mod protection_rows;
 pub use protection::{MysqlProtectionStore, ProtectedBranchRow, ProtectionChildren};

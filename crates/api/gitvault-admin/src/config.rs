@@ -10,6 +10,7 @@
 //! | `GITVAULT_SCHEMAS_DIR` | no | `schemas` |
 //! | `GITVAULT_MYSQL_URL_FILE` | no | path to a file holding the MySQL URL (secret) |
 //! | `GITVAULT_MYSQL_URL` | no | the MySQL URL itself (secret); not with `_FILE` |
+//! | `GITVAULT_MYSQL_CA_FILE` | no | PEM file of the CA that signed the MySQL server certificate: connections then require TLS and verify the certificate (`VERIFY_CA`). Unset: the URL's `ssl-mode` (default `PREFERRED`). Read by `gitvault_store_mysql::MysqlConnection` |
 //! | `GITVAULT_INITIAL_ADMINS` | no | `login:email[,login:email...]` |
 //! | `GITVAULT_STAFF_USER` | no | `true` on dotcom, `false` on enterprise |
 //! | `GITVAULT_GIST_CLIENT_ID` | no | with `_HOST` and `_SECRET_FILE`, creates the Gist OAuth app |

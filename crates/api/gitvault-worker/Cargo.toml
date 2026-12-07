@@ -19,5 +19,5 @@ gitvault-webhooks = { path = "../../domain/gitvault-webhooks" }
 gitvault-outbound = { path = "../../adapters/gitvault-outbound" }
 serde_json = "1"
 gitvault-store-mysql = { path = "../../adapters/gitvault-store-mysql" }
-sqlx = { version = "0.9", default-features = false, features = ["mysql", "runtime-tokio"] }
+sqlx = { version = "0.9", default-features = false, features = ["mysql", "runtime-tokio", "tls-rustls-ring-webpki"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "time", "fs", "io-util"] }

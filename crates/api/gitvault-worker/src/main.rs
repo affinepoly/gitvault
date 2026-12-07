@@ -34,7 +34,6 @@ use gitvault_worker::delivery::{MysqlDeliveryQueue, MysqlHooks};
 use gitvault_worker::app::{self, Mode};
 use gitvault_worker::config::{Config, Secret};
 use gitvault_worker::reflog::FileRefLog;
-use sqlx::mysql::MySqlPoolOptions;
 use sqlx::MySqlPool;
 
 type Webhooks = OutboxConsumer<MysqlHookStore<Arc<AeadCodec>>, MysqlRepoContext, DerivedGuids, Arc<MysqlDeliveryQueue>, MysqlProcessedLog>;
@@ -68,9 +67,8 @@ type Repairer = Reconciler<
 
 fn pool(url: &Secret, size: u32, variable: &str) -> Result<MySqlPool, String> {
     // The error text could quote the URL; report only the variable.
-    MySqlPoolOptions::new()
-        .max_connections(size)
-        .connect_lazy(url.expose())
+    gitvault_store_mysql::MysqlConnection::from_env(url.expose())
+        .map(|c| c.pool_lazy(size))
         .map_err(|_| format!("{variable} is not a valid MySQL URL"))
 }
 

@@ -17,7 +17,7 @@ sha2 = "0.11"
 base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"
-sqlx = { version = "0.9", default-features = false, features = ["mysql", "runtime-tokio"] }
+sqlx = { version = "0.9", default-features = false, features = ["mysql", "runtime-tokio", "tls-rustls-ring-webpki"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread"] }

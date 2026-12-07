@@ -119,9 +119,9 @@ impl Persistence {
     /// When the database cannot be reached or refuses the login. The message
     /// names the kind of failure only, never the URL.
     pub async fn connect(url: &str) -> Result<Self, String> {
-        let pool = sqlx::mysql::MySqlPoolOptions::new()
-            .max_connections(16)
-            .connect(url)
+        let pool = gitvault_store_mysql::MysqlConnection::from_env(url)
+            .map_err(|e| format!("cannot connect to MySQL ({})", Self::error_kind(&e)))?
+            .pool(16)
             .await
             .map_err(|e| format!("cannot connect to MySQL ({})", Self::error_kind(&e)))?;
         Ok(Self { pool: Some(pool) })

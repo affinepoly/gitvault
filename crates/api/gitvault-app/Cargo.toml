@@ -15,7 +15,7 @@ tower = { version = "0.5", default-features = false }
 tokio = { version = "1", features = ["sync", "rt", "rt-multi-thread"] }
 gitvault-store-mysql = { path = "../../adapters/gitvault-store-mysql" }
 gitvault-setup = { path = "../../core/gitvault-setup" }
-sqlx = { version = "0.9", default-features = false, features = ["mysql", "runtime-tokio"] }
+sqlx = { version = "0.9", default-features = false, features = ["mysql", "runtime-tokio", "tls-rustls-ring-webpki"] }
 
 # platform
 gitvault-api = { path = "../gitvault-api" }

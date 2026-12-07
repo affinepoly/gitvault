@@ -8,6 +8,7 @@
 //! | `GITVAULT_MYSQL_URL` | yes | (secret) outbox, `ref_history`, `schemas/jobs` tables |
 //! | `GITVAULT_HOOKS_MYSQL_URL` | no | `GITVAULT_MYSQL_URL` (secret) `schemas/webhooks` tables, dead letters |
 //! | `GITVAULT_REPOSITORIES_MYSQL_URL` | no | `GITVAULT_MYSQL_URL` (secret) repositories and users, for webhook payloads |
+//! | `GITVAULT_MYSQL_CA_FILE` | no | PEM file of the CA that signed the MySQL server certificate: connections then require TLS and verify the certificate (`VERIFY_CA`). Unset: the URL's `ssl-mode` (default `PREFERRED`). Read by `gitvault_store_mysql::MysqlConnection` |
 //! | `GITVAULT_WORKER_CONSUMERS` | no | `webhooks,reconcile` (any of `webhooks`, `notify`, `pages`, `reconcile`) |
 //! | `GITVAULT_WORKER_ID` | no | `<HOSTNAME>:<pid>` |
 //! | `GITVAULT_GIT_ROOT` | with `reconcile` | (an existing directory of `<repo_id>.git` bare repositories) |

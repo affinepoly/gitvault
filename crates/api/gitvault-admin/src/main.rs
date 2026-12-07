@@ -70,7 +70,7 @@ async fn secrets(rest: &[String]) -> ExitCode {
             match (keyring, cfg) {
                 (Ok(ring), Ok(cfg)) => match &cfg.mysql_url {
                     None => Err("secrets reencrypt needs a MySQL URL".into()),
-                    Some(url) => match sqlx::mysql::MySqlPoolOptions::new().max_connections(2).connect(url.expose()).await {
+                    Some(url) => match async { gitvault_store_mysql::MysqlConnection::from_env(url.expose())?.pool(2).await }.await {
                         // The URL holds a password: never echo it or the driver's message.
                         Err(_) => Err("cannot connect to MySQL".into()),
                         Ok(pool) => SecretsCommand::reencrypt(ring, &MysqlSecretRows::new(pool), dry_run, &mut out).await,
