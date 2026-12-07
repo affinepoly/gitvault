@@ -224,6 +224,27 @@ impl<E: CodeScanningEnv> SarifUploads<'_, E> {
     }
 }
 
+/// Upload ids.
+pub struct SarifId;
+
+impl SarifId {
+    /// A random version 4 UUID (legacy `SecureRandom.uuid`).
+    ///
+    /// # Returns
+    /// The id, lowercase and hyphenated.
+    ///
+    /// # Note
+    /// Panics only when the operating system has no random source.
+    pub fn generate() -> String {
+        let mut b = [0u8; 16];
+        getrandom::fill(&mut b).expect("OS random source");
+        b[6] = (b[6] & 0x0f) | 0x40;
+        b[8] = (b[8] & 0x3f) | 0x80;
+        let h = hex::encode(b);
+        format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32])
+    }
+}
+
 /// `refs/pull/<n>/head` or `refs/pull/<n>/merge`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PullRef {
@@ -267,6 +288,14 @@ mod tests {
         for r in ["refs/pull/x/head", "refs/pull//head", "refs/pull/1/other", "refs/heads/main", "refs/pull/1/head/x"] {
             assert_eq!(PullRef::parse(r), None, "{r}");
         }
+    }
+
+    #[test]
+    fn sarif_ids_are_v4_uuids() {
+        let id = SarifId::generate();
+        assert_eq!(id.len(), 36);
+        assert_eq!(&id[14..15], "4");
+        assert_ne!(id, SarifId::generate());
     }
 
     #[test]

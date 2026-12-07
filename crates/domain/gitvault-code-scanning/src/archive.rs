@@ -3,8 +3,13 @@
 
 use futures_util::StreamExt;
 
+use serde_json::Value;
+
 use gitvault_blobs::{BlobError, BlobStore, Namespace, OneChunk, PutOptions};
 use gitvault_core::StorageError;
+
+use crate::limits::SarifLimits;
+use crate::payload::SarifPayload;
 
 /// Puts and reads raw uploads.
 pub struct SarifArchive<'a, B> {
@@ -58,6 +63,44 @@ impl<B: BlobStore> SarifArchive<'_, B> {
             out.extend_from_slice(&chunk);
         }
         Ok(Some(out))
+    }
+
+    /// The SARIF of one analysis: the upload's document with only the runs
+    /// the analysis came from (`Accept: application/sarif+json`).
+    ///
+    /// # Parameters:
+    /// - `oid`: the upload's blob id.
+    /// - `run_indices`: the analysis's runs.
+    /// - `limits`: the decompression limit.
+    ///
+    /// # Returns
+    /// The JSON document, or `None` when the blob is gone.
+    ///
+    /// # Errors
+    /// When the store fails or the stored document can no longer be read.
+    pub async fn analysis_document(
+        &self,
+        oid: &str,
+        run_indices: &[usize],
+        limits: &SarifLimits,
+    ) -> Result<Option<Vec<u8>>, StorageError> {
+        let Some(gzip) = self.get(oid).await? else { return Ok(None) };
+        let unreadable = |_| StorageError::Other("stored SARIF cannot be read".into());
+        let document = SarifPayload::gunzip(&gzip, limits).map_err(unreadable)?;
+        drop(gzip);
+        let mut value: Value =
+            serde_json::from_slice(&document).map_err(|_| StorageError::Other("stored SARIF cannot be read".into()))?;
+        drop(document);
+        if let Some(runs) = value.get_mut("runs").and_then(Value::as_array_mut) {
+            let kept: Vec<Value> = std::mem::take(runs)
+                .into_iter()
+                .enumerate()
+                .filter(|(i, _)| run_indices.contains(i))
+                .map(|(_, r)| r)
+                .collect();
+            *runs = kept;
+        }
+        serde_json::to_vec(&value).map(Some).map_err(|e| StorageError::Other(e.to_string()))
     }
 
     fn storage(e: BlobError) -> StorageError {
