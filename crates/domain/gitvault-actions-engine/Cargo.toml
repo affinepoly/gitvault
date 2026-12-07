@@ -13,7 +13,7 @@ gitvault-environments = { path = "../gitvault-environments" }
 gitvault-secrets = { path = "../../core/gitvault-secrets" }
 gitvault-workflows = { path = "../gitvault-workflows" }
 base64 = "0.22"
-crypto_box = { version = "0.9", default-features = false, features = ["alloc", "salsa20", "seal"] }
+crypto_box = { version = "0.9", default-features = false, features = ["alloc", "salsa20", "seal", "rand_core"] }
 ring = "0.17"
 serde_json = "1"
 tokio = { version = "1", features = ["sync", "time", "fs", "io-util"] }
