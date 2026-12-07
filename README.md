@@ -4,7 +4,11 @@ GitVault is a code hosting platform: repositories, issues, pull requests with re
 
 ![A merged pull request in the GitVault web interface](docs/images/pull-request.png)
 
-> **Status:** in active development. All data is kept in memory for now and lost on restart. MySQL persistence is the current work. Git clone, fetch and push work over HTTP and SSH, with Git LFS. See the [roadmap](docs/roadmap/remaining-work.md).
+> **Status:** pre-release ([v0.1.0](https://github.com/affinepoly/gitvault/releases/tag/v0.1.0)), for evaluation and testing. On MySQL most data survives restarts; a few domains (apps, gists, Actions runs, code scanning results) are still kept in memory. Git clone, fetch and push work over HTTP and SSH, with Git LFS. See the [changelog](CHANGELOG.md) for known limitations and the [roadmap](docs/roadmap/remaining-work.md) for what comes next.
+
+## Install a release
+
+Prebuilt Linux x86_64 binaries and the built web interface are attached to each [release](https://github.com/affinepoly/gitvault/releases). See [docs/install.md](docs/install.md).
 
 ## Requirements
 
@@ -69,9 +73,7 @@ When you reach it through a port forward (socat, `ssh -L`) on a different addres
 
 ### 3. Sign in
 
-Open <http://127.0.0.1:5173>. On the sign-in page, paste the token from `/tmp/gitvault/dev-token.txt`. Then open `dev/hello` from the dashboard.
-
-Password sign-in and sessions are on the roadmap. Until then the web interface signs in with a personal access token.
+Open <http://127.0.0.1:5173>. With `GITVAULT_DEV_SEED_PASSWORD_FILE=/tmp/gitvault/dev-password.txt` set on the server's first start, sign in as `dev` with the password from that file. Or open <http://127.0.0.1:5173/login/token> and paste the token from `/tmp/gitvault/dev-token.txt`. Then open `dev/hello` from the dashboard.
 
 ### Clone and push
 
@@ -125,6 +127,10 @@ Use a disposable database for the MySQL tests: they create and drop tables.
 - [Design decisions](docs/fundamentals/)
 - [Parity with the legacy system](docs/parity/)
 - [Web interface](web/README.md)
+
+## Security
+
+Please report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
