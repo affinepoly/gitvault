@@ -104,7 +104,14 @@ async fn concurrent_acquires_never_share_a_key() {
             assert!(seen.insert(k.clone()), "{k} leased twice");
         }
     }
-    assert_eq!(seen.len(), 20);
+    // SKIP LOCKED skips a row another worker holds only for a moment (its
+    // missing-row upsert), so one concurrent round need not lease every
+    // key. Whatever it left is free: a later acquire takes exactly that.
+    let rest = state.acquire(&keys, "late", Duration::from_secs(30), UnixMillis(1)).await.unwrap();
+    for k in &rest {
+        assert!(!seen.contains(k), "{k} leased by a worker and by the late owner");
+    }
+    assert_eq!(seen.len() + rest.len(), 20, "every key is leased exactly once");
 }
 
 #[tokio::test]
