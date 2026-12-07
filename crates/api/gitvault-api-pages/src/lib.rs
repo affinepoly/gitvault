@@ -114,6 +114,14 @@ pub fn deployment_routes<B: PagesBackend>() -> Router<Arc<B>> {
         // unreleased legacy route, repos/create-pages-deployment
         .route("/repositories/{id}/pages/deployment", post(create_deployment::<B>))
         .route("/repositories/{id}/pages/deployments", post(create_deployment::<B>))
+        .merge(deployment_status_routes::<B>())
+}
+
+/// The deployment status and cancel routes: they read and write deployment
+/// statuses through the [`PagesDeployer`] port and need no Actions token.
+pub fn deployment_status_routes<B: PagesBackend>() -> Router<Arc<B>> {
+    use handlers::*;
+    Router::new()
         // unreleased legacy route, repos/get-pages-deployment
         .route("/repositories/{id}/pages/deployment/status/{deployment_id}", get(get_deployment::<B>))
         .route("/repositories/{id}/pages/deployments/{deployment_id}", get(get_deployment::<B>))

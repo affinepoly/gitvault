@@ -357,6 +357,28 @@ async fn update_source_and_delete() {
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
+/// `rebuild_pages`: a build request on a repository with a pages branch but
+/// no site creates the site only for an admin (`can_create_page?`); a
+/// writer gets the same answer and nothing is created or queued.
+#[tokio::test]
+async fn build_requests_create_sites_for_admins_only() {
+    let (b, app) = setup();
+    let (s, _, v) = call(&app, "POST", "/repositories/1/pages/builds", Some("writer"), None).await;
+    assert_eq!((s, v["status"].clone()), (StatusCode::CREATED, json!("queued")));
+    assert!(b.store.page(repo_id(1)).is_none());
+    assert!(b.builder.requests.lock().unwrap().is_empty());
+    let (s, _, _) = call(&app, "POST", "/repositories/1/pages/builds", Some("reader"), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _, _) = call(&app, "POST", "/repositories/1/pages/builds", Some("admin"), None).await;
+    assert_eq!(s, StatusCode::CREATED);
+    let page = b.store.page(repo_id(1)).expect("an admin's request creates the site");
+    assert_eq!(b.builder.requests.lock().unwrap().as_slice(), &[(page.id, Some(ADMIN), false)]);
+    // Once it exists, writers queue builds.
+    let (s, _, _) = call(&app, "POST", "/repositories/1/pages/builds", Some("writer"), None).await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert_eq!(b.builder.requests.lock().unwrap().len(), 2);
+}
+
 #[tokio::test]
 async fn builds() {
     let (b, app) = setup();

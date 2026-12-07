@@ -556,6 +556,19 @@ pub async fn request_build<B: PagesBackend>(
         if existing.as_ref().is_some_and(|pg| pg.disabled_by_plan(f.flags.soft_deletion)) {
             return Err(PagesError::DisabledByPlan.into());
         }
+        // `rebuild_pages`: a site is only created (and a disabled one only
+        // rebuilt) for someone who may create it, `can_create_page?`
+        // (repository admins); otherwise nothing is queued and the answer
+        // is the same.
+        let admin = b.pages_decision(&p, PagesAbility::Admin, repo.id) == Decision::Allow;
+        let blocked = match &existing {
+            None => !admin,
+            Some(pg) => pg.deleted_at.is_some() && !admin,
+        };
+        if blocked {
+            let url = serial::repo_url(b.api().config(), &repo, "/pages/builds/latest");
+            return Ok(ok(StatusCode::CREATED, &serial::Obj::default().put("status", "queued").put("url", url)));
+        }
         let page = match existing {
             Some(pg) => pg,
             None => {
