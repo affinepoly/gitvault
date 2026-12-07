@@ -66,6 +66,53 @@ pub trait AuthBackend: Send + Sync + 'static {
     fn verify_password(&self, _login: &str, _password: &str) -> Option<u64> {
         None
     }
+
+    /// The browser-session authenticator for requests that carry no token
+    /// (the web app calling the API with its session cookie), if one is
+    /// installed.
+    ///
+    /// # Returns
+    /// `None` by default: such requests are anonymous.
+    fn sessions(&self) -> Option<&dyn SessionAuthenticator> {
+        None
+    }
+}
+
+/// A browser session's verdict on an API request without a token.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SessionAuth {
+    /// No (usable) session cookie: the request is anonymous.
+    None,
+    /// A live session of this user. It does not narrow, like a legacy web
+    /// session.
+    User(u64),
+    /// A session cookie on a state-changing request without a valid CSRF
+    /// token, or from another site: 403 with this message.
+    Rejected(&'static str),
+    /// The session store did not answer: 503.
+    Unavailable,
+}
+
+/// Resolves the session cookie of an API request (implemented by the web
+/// sign-in crate). Safe methods need only the cookie; state-changing ones
+/// also need the session's CSRF token in the `Scoped-CSRF-Token` header.
+pub trait SessionAuthenticator: Send + Sync {
+    /// Authenticates a request from its headers.
+    ///
+    /// # Parameters:
+    /// - `headers`: the request headers (cookies, CSRF header,
+    ///   `Sec-Fetch-Site`).
+    /// - `method`: the request method.
+    /// - `peer_ip`: the client address, when known.
+    ///
+    /// # Returns
+    /// The verdict; see [`SessionAuth`].
+    fn authenticate<'a>(
+        &'a self,
+        headers: &'a HeaderMap,
+        method: &'a axum::http::Method,
+        peer_ip: Option<String>,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = SessionAuth> + Send + 'a>>;
 }
 
 /// `Api::RequestCredentials::AUTHORIZATION_SCHEMES`.
@@ -288,10 +335,28 @@ pub async fn middleware<B: AuthBackend>(
     mut req: Request,
     next: Next,
 ) -> Response {
-    let (outcome, actor_id) = match login(&*b, req.headers(), req.uri()) {
+    let (mut outcome, mut actor_id) = match login(&*b, req.headers(), req.uri()) {
         Ok(o) => o,
         Err(e) => return e.render(b.config()),
     };
+    // No token: the web app's browser session, when one is installed.
+    if actor_id.is_none() {
+        if let Some(sessions) = b.sessions() {
+            let peer = req
+                .extensions()
+                .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+                .map(|c| c.0.ip().to_string());
+            match sessions.authenticate(req.headers(), req.method(), peer).await {
+                SessionAuth::None => {}
+                SessionAuth::User(id) => {
+                    outcome = AuthOutcome { principal: Principal::actor(id), token: None };
+                    actor_id = Some(id);
+                }
+                SessionAuth::Rejected(message) => return ApiError::new(403, message).render(b.config()),
+                SessionAuth::Unavailable => return ApiError::new(503, "Service unavailable").render(b.config()),
+            }
+        }
+    }
     let token = outcome.token.clone();
     if let Some(id) = actor_id {
         req.extensions_mut().insert(platform::Actor {

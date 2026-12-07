@@ -492,7 +492,8 @@ impl<P: SignInPorts> SignInService<P> {
     ///
     /// # Parameters:
     /// - `key`: the cookie value.
-    /// - `ip`: the client address.
+    /// - `ip`: the client address; empty when unknown (the recorded one is
+    ///   kept).
     ///
     /// # Returns
     /// The session and account; `None` for an unknown, revoked, expired or
@@ -513,10 +514,11 @@ impl<P: SignInPorts> SignInService<P> {
             return Ok(None);
         };
         let mut session = session;
+        let ip = if ip.is_empty() { session.last_ip.clone() } else { ip.to_owned() };
         if now >= session.accessed_at + self.config.touch_secs || session.last_ip != ip {
-            self.ports.store().touch_session(session.id, now, ip).await?;
+            self.ports.store().touch_session(session.id, now, &ip).await?;
             session.accessed_at = now;
-            session.last_ip = ip.to_owned();
+            session.last_ip = ip;
         }
         Ok(Some(CurrentSession { session, account }))
     }

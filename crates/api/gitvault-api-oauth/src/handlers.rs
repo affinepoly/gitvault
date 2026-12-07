@@ -122,9 +122,19 @@ fn authorize_params(p: &Params) -> AuthorizeParams {
 /// variant for same-origin referrers is not reproduced); the consent page
 /// and the invalid redirect URI page are JSON decision bodies with status
 /// 200, as the legacy pages are.
-pub fn authorize<B: OAuthBackend>(b: &B, headers: &HeaderMap, raw_q: Option<&str>, body: &[u8], method: AuthorizeMethod) -> Response {
+pub async fn authorize<B: OAuthBackend>(b: &B, headers: &HeaderMap, raw_q: Option<&str>, body: &[u8], method: AuthorizeMethod) -> Response {
     let Ok(p) = request_params(headers, raw_q, body) else { return StatusCode::BAD_REQUEST.into_response() };
-    let user = b.session_user(headers);
+    // The consent form carries the session's CSRF token (form field, or the
+    // header for script submissions); the consent page needs none.
+    let csrf = match method {
+        AuthorizeMethod::Get => None,
+        AuthorizeMethod::Post => Some(
+            get(&p, "authenticity_token")
+                .or_else(|| headers.get("scoped-csrf-token").and_then(|v| v.to_str().ok()).map(str::to_owned))
+                .unwrap_or_default(),
+        ),
+    };
+    let user = b.session_user(headers, csrf.as_deref()).await;
     let decision = match b.service().authorize(&authorize_params(&p), user, method) {
         Ok(d) => d,
         Err(_) => return server_error(),
@@ -173,7 +183,7 @@ pub fn authorize<B: OAuthBackend>(b: &B, headers: &HeaderMap, raw_q: Option<&str
 }
 
 pub async fn authorize_get<B: OAuthBackend>(State(b): State<Arc<B>>, RawQuery(q): RawQuery, headers: HeaderMap) -> Response {
-    authorize(&*b, &headers, q.as_deref(), &[], AuthorizeMethod::Get)
+    authorize(&*b, &headers, q.as_deref(), &[], AuthorizeMethod::Get).await
 }
 
 pub async fn authorize_post<B: OAuthBackend>(
@@ -182,7 +192,7 @@ pub async fn authorize_post<B: OAuthBackend>(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    authorize(&*b, &headers, q.as_deref(), &body, AuthorizeMethod::Post)
+    authorize(&*b, &headers, q.as_deref(), &body, AuthorizeMethod::Post).await
 }
 
 // ----- token endpoints --------------------------------------------------

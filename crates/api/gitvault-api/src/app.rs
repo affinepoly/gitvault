@@ -232,6 +232,10 @@ pub struct AppState<G, H = MemHooks> {
     /// [`write_guard`]. `gitvault-server` sets it from
     /// `GITVAULT_ALLOW_EPHEMERAL_WRITES`.
     pub allow_ephemeral_writes: bool,
+    /// The browser-session authenticator for API requests without a token
+    /// (installed once by the assembly that serves web sign-in; unset means
+    /// such requests are anonymous).
+    pub sessions: std::sync::OnceLock<Arc<dyn auth::SessionAuthenticator>>,
 }
 
 impl<G, H> AppState<G, H> {
@@ -285,6 +289,7 @@ impl<G, H> AppState<G, H> {
             config,
             platform,
             allow_ephemeral_writes: false,
+            sessions: std::sync::OnceLock::new(),
         }
     }
 
@@ -470,6 +475,9 @@ impl<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static> AuthBackend for 
     }
     fn config(&self) -> &ApiConfig {
         &self.api
+    }
+    fn sessions(&self) -> Option<&dyn auth::SessionAuthenticator> {
+        self.sessions.get().map(|s| &**s)
     }
 }
 

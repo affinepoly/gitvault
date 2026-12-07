@@ -47,6 +47,8 @@ pub struct Full {
     pub people: mount::people::Stores,
     /// Git over HTTP and SSH, and LFS (`mount::git`).
     pub git: mount::git::Stores,
+    /// Web sign-in (`mount::signin`).
+    pub signin: Arc<mount::signin::SignInMount>,
 }
 
 impl Full {
@@ -78,7 +80,11 @@ impl Full {
             protection.roles = mount::protection::RoleSource::mysql(pool.clone());
             protection.rulesets.roles = protection.roles.clone();
         }
+        let settings = mount::signin::SignInSettings::for_web_base(&core.config.web_base);
+        let signin = mount::signin::SignInMount::new(people.accounts.users.store.clone(), &core.config.web_base, settings)
+            .expect("in-memory mail needs no directory");
         Self {
+            signin: Arc::new(signin),
             protection,
             collab: mount::collab::Stores::with_mysql(&core, &people, persistence.collab().as_ref()),
             repo: mount::repo::Stores::new(&core),
@@ -95,6 +101,24 @@ impl Full {
     pub fn with_git(mut self, cfg: mount::git::GitConfig) -> Self {
         self.git = mount::git::Stores::new(&self.core, cfg);
         self
+    }
+
+    /// Replaces the web sign-in settings (cookies, mail, pepper, clock).
+    /// Call before building the router; sessions and passwords set before
+    /// are dropped.
+    ///
+    /// # Parameters:
+    /// - `settings`: the settings.
+    ///
+    /// # Returns
+    /// The application.
+    ///
+    /// # Errors
+    /// When the development mail directory cannot be created.
+    pub fn with_signin(mut self, settings: mount::signin::SignInSettings) -> std::io::Result<Self> {
+        let web_base = self.core.config.web_base.clone();
+        self.signin = Arc::new(mount::signin::SignInMount::new(self.people.accounts.users.store.clone(), &web_base, settings)?);
+        Ok(self)
     }
 
     pub fn api_config(&self) -> &ApiConfig {
@@ -265,5 +289,8 @@ impl AuthBackend for Full {
     }
     fn config(&self) -> &ApiConfig {
         self.api_config()
+    }
+    fn sessions(&self) -> Option<&dyn gitvault_api::auth::SessionAuthenticator> {
+        <Core as AuthBackend>::sessions(&self.core)
     }
 }

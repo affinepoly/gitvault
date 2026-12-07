@@ -1,6 +1,6 @@
 //! [`app`]: every router over [`Full`], and the dispatchers for paths more
-//! than one crate serves. The avatar routes ([`crate::avatars`]) are merged
-//! outside the API middleware.
+//! than one crate serves. The avatar routes ([`crate::avatars`]) and web
+//! sign-in ([`crate::mount::signin`]) are merged outside the API middleware.
 //!
 //! Each path has one owner in this router; where legacy defines several
 //! routes under one splat (Sinatra tries them in definition order, the
@@ -66,7 +66,10 @@ fn build(full: Arc<Full>, write_exempt: fn(&Method, &str) -> bool) -> Router {
     // Avatars sit outside the API middleware (see `avatars`). The host form
     // rewrites the path, so it wraps the router (a `Router::layer` would
     // run after routing).
-    let inner = app_with(full.core.clone(), routes(full.clone()), opts).merge(avatars::routes(full.clone()));
+    // Web sign-in also sits outside the API middleware: it authenticates
+    // with the session cookie (`mount::signin`).
+    let signin = mount::signin::SignInMount::routes(&full);
+    let inner = app_with(full.core.clone(), routes(full.clone()), opts).merge(avatars::routes(full.clone())).merge(signin);
     let by_host = axum::middleware::map_request_with_state(avatars_host, avatars::host_to_path).layer(inner);
     let git = mount::git::GitHost::new(full);
     Router::new()

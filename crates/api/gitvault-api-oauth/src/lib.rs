@@ -63,8 +63,18 @@ pub trait OAuthBackend: Send + Sync + 'static {
     fn service(&self) -> &OAuthService<Self::Store, Self::Tokens, Self::Limits, Self::Users, Self::Clock>;
     fn api_config(&self) -> &ApiConfig;
     /// The signed-in web user (the browser session), for the authorize
-    /// endpoint. No web session exists in the rewrite yet.
-    fn session_user(&self, headers: &HeaderMap) -> Option<u64>;
+    /// endpoint.
+    ///
+    /// # Parameters:
+    /// - `headers`: the request headers (the session cookie).
+    /// - `csrf`: `None` for the consent page (GET); for the consent form
+    ///   (POST), the submitted `authenticity_token` (or `Scoped-CSRF-Token`
+    ///   header), empty when missing. A POST whose token does not belong to
+    ///   the session must be treated as signed out.
+    ///
+    /// # Returns
+    /// The user id, or `None` when signed out.
+    fn session_user(&self, headers: &HeaderMap, csrf: Option<&str>) -> impl std::future::Future<Output = Option<u64>> + Send;
     /// `simple_user_hash(access.user)`.
     fn user_json(&self, user_id: u64) -> Option<Value>;
     /// `User.find_by(id: target_id)` or `User.find_by(login: target)`.

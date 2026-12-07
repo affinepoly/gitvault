@@ -14,6 +14,8 @@
 //! - [`git`]: git over HTTP and SSH and Git LFS on the web host
 //!   (`gitvault-git-http`, `gitvault-git-ssh`, `gitvault-lfs`), dispatched
 //!   in front of the API middleware ([`git::GitHost::dispatch`]).
+//! - [`signin`]: web sign-in, sessions, sudo mode and password reset,
+//!   served outside the API middleware.
 //!
 //! Hooks [`crate::routes`] and [`crate::state`] call into the groups, with
 //! fixed signatures: `skip_auth` and `write_exempt` (every group), the
@@ -33,3 +35,4 @@ pub mod git;
 pub mod people;
 pub mod protection;
 pub mod repo;
+pub mod signin;

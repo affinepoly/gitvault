@@ -1514,10 +1514,12 @@ dependencies = [
  "gitvault-review-comments",
  "gitvault-search",
  "gitvault-setup",
+ "gitvault-signin",
  "gitvault-sso",
  "gitvault-store-mysql",
  "gitvault-timeline",
  "gitvault-users",
+ "gitvault-web-signin",
  "http-body-util",
  "ring",
  "serde_json",
@@ -2061,6 +2063,19 @@ name = "gitvault-users"
 version = "0.1.0"
 dependencies = [
  "gitvault-core",
+ "tokio",
+]
+
+[[package]]
+name = "gitvault-web-signin"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "form_urlencoded",
+ "gitvault-api",
+ "gitvault-core",
+ "gitvault-signin",
+ "serde_json",
  "tokio",
 ]
 

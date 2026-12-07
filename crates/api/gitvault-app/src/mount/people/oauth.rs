@@ -10,8 +10,8 @@
 //! device grants are the domain's in-memory store, whose ids start above
 //! 1000 (the core token ids are its access ids).
 //!
-//! - No browser session exists yet, so the authorize endpoints see a
-//!   signed-out user.
+//! - The authorize endpoints see the browser session of
+//!   `crate::mount::signin`; the consent form must carry its CSRF token.
 //! - Scoped user-to-server tokens (`POST /applications/{client_id}/token/scoped`)
 //!   need an installation from the apps domain, which this assembly cannot
 //!   create: that request answers 403 with the reason.
@@ -77,6 +77,9 @@ impl TokenStore for CoreTokens {
     fn bump(&self, id: u64, now: u64) -> Result<(), StoreError> {
         self.0.tokens.store().bump(id, now)
     }
+    fn revoke_all_for_actor(&self, actor: u64, now: u64) -> Result<u64, StoreError> {
+        self.0.tokens.store().revoke_all_for_actor(actor, now)
+    }
 }
 
 /// Users over the core accounts.
@@ -104,9 +107,10 @@ impl OAuthBackend for Full {
     fn api_config(&self) -> &ApiConfig {
         Full::api_config(self)
     }
-    /// No web session yet.
-    fn session_user(&self, _headers: &HeaderMap) -> Option<u64> {
-        None
+    /// The browser session (`crate::mount::signin`); the consent form also
+    /// needs the session's CSRF token.
+    async fn session_user(&self, headers: &HeaderMap, csrf: Option<&str>) -> Option<u64> {
+        gitvault_web_signin::WebSignIn::session_user(self, headers, csrf).await
     }
     fn user_json(&self, user_id: u64) -> Option<Value> {
         Some(super::simple_user_json(self, user_id)).filter(|v| !v.is_null())

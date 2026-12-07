@@ -69,7 +69,7 @@ impl OAuthBackend for MemOAuthBackend {
         &self.api
     }
 
-    fn session_user(&self, headers: &HeaderMap) -> Option<u64> {
+    async fn session_user(&self, headers: &HeaderMap, _csrf: Option<&str>) -> Option<u64> {
         headers.get(SESSION_HEADER)?.to_str().ok()?.parse().ok()
     }
 
