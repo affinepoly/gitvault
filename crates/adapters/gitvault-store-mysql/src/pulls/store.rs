@@ -24,6 +24,16 @@ impl MysqlPullStore {
     pub fn new(pool: MySqlPool) -> Self {
         Self { pool }
     }
+
+    /// The `issues_pull_requests` pool, for the other modules' queries.
+    pub(crate) fn pool(&self) -> &MySqlPool {
+        &self.pool
+    }
+
+    /// Decodes a row selected with `GET_SQL`'s columns.
+    pub(crate) fn pull_row(r: &MySqlRow) -> Result<PullRow, sqlx::Error> {
+        pull_row(r)
+    }
 }
 
 /// `PullRequest#find_existing` (packages/pull_requests/app/models/pull_request.rb:2661-2672).
@@ -251,6 +261,18 @@ impl PullStore for MysqlPullStore {
     /// already belongs to another pull request is a `Conflict`.
     async fn save_review(&self, review: &Review) -> Result<(), StorageError> {
         let state = i32::from(review.state.db_value());
+        // Claim a reservation (`queries::reserve_review_id`).
+        sqlx::query(
+            "UPDATE pull_request_reviews r JOIN pull_requests p ON p.id = ? \
+             SET r.pull_request_id = p.id, r.repository_id = p.repository_id, r.user_id = ?, r.created_at = UTC_TIMESTAMP() \
+             WHERE r.id = ? AND r.pull_request_id = 0",
+        )
+        .bind(review.pull.0)
+        .bind(review.user.0)
+        .bind(review.id.0)
+        .execute(&self.pool)
+        .await
+        .map_err(se("pull_request_reviews"))?;
         sqlx::query(
             "INSERT INTO pull_request_reviews (id, pull_request_id, user_id, state, head_sha, body, \
              merge_base_sha, repository_id, created_at, updated_at, submitted_at) \
@@ -360,6 +382,17 @@ impl PullStore for MysqlPullStore {
     async fn save_review_request(&self, request: &ReviewRequest) -> Result<(), StorageError> {
         let (kind, reviewer_id) = rows::reviewer_columns(request.reviewer);
         let mut tx = self.pool.begin().await.map_err(se("review_requests"))?;
+        // Claim a reservation (`queries::reserve_review_request_id`).
+        sqlx::query(
+            "UPDATE review_requests rr JOIN pull_requests p ON p.id = ? \
+             SET rr.pull_request_id = p.id, rr.repository_id = p.repository_id, rr.created_at = UTC_TIMESTAMP() \
+             WHERE rr.id = ? AND rr.pull_request_id = 0",
+        )
+        .bind(request.pull.0)
+        .bind(request.id.0)
+        .execute(&mut *tx)
+        .await
+        .map_err(se("review_requests"))?;
         let owner: Option<u64> =
             sqlx::query_scalar("SELECT pull_request_id FROM review_requests WHERE id = ? FOR UPDATE")
                 .bind(request.id.0)

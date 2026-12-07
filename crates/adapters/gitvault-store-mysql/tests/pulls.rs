@@ -10,7 +10,7 @@
 //! below (verbatim from the legacy dumps; 0001 is owned elsewhere).
 //! Table names are fixed constants, so the dynamic SQL is wrapped in `AssertSqlSafe`.
 //!
-//! These tests have **not been run yet**: no MySQL server was available when they were written.
+
 
 use gitvault_core::refs::Oid;
 use gitvault_core::{RepoId, StorageError};
@@ -20,7 +20,7 @@ use gitvault_pulls::ports::{BackingIssue, DuplicateKey, IssueBacking, PullStore}
 use gitvault_pulls::review_requests::{ReviewRequest, ReviewRequestId, Reviewer};
 use gitvault_pulls::reviews::{ReviewDismissed, ReviewId};
 use gitvault_pulls::{BranchSide, PullRequest, Review, ReviewState, ReviewableState};
-use gitvault_store_mysql::pulls::{MysqlIssueBacking, MysqlPullStore};
+use gitvault_store_mysql::pulls::{MysqlIssueBacking, MysqlPullStore, PullTimes};
 use sqlx::mysql::MySqlPoolOptions;
 use sqlx::MySqlPool;
 
@@ -210,4 +210,86 @@ async fn reviews_dismissal_and_requests() {
     req.dismiss(true);
     store.save_review_request(&req).await.unwrap();
     assert_eq!(store.review_requests(pull.id).await.unwrap(), vec![req]);
+}
+
+#[tokio::test]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
+async fn queries_list_update_times_reservations_and_review_deletion() {
+    let pool = setup().await;
+    exec(&pool, "INSERT INTO repository_sequences (repository_id, number, created_at, updated_at) VALUES (1, 0, NOW(), NOW())").await;
+    let backing = MysqlIssueBacking::new(pool.clone(), pool.clone());
+    let store = MysqlPullStore::new(pool.clone());
+    let first = open_pull(&backing, &store).await;
+    let second = open_pull(&backing, &store).await;
+
+    let listed = store.list(repo(1)).await.unwrap();
+    assert_eq!(listed, vec![first.clone(), second.clone()]);
+    assert!(store.list(repo(2)).await.unwrap().is_empty());
+    assert_eq!(store.by_id(second.id).await.unwrap(), Some(second.clone()));
+    assert_eq!(store.by_id(PullRequestId(999)).await.unwrap(), None);
+
+    let mut edited = first.clone();
+    edited.base.ref_name = "develop".into();
+    edited.base.sha = oid('c');
+    edited.head.sha = oid('d');
+    edited.mergeable = Some(true);
+    edited.reviewable_state = ReviewableState::Ready;
+    edited.fork_collab_allowed = false;
+    store.update(&edited).await.unwrap();
+    assert_eq!(store.by_id(first.id).await.unwrap(), Some(edited.clone()));
+    let mut ghost = edited.clone();
+    ghost.id = PullRequestId(999);
+    assert!(matches!(store.update(&ghost).await, Err(StorageError::Other(_))));
+
+    let times = PullTimes { created_at: 1_700_000_000, updated_at: 1_700_000_100, merged_at: None, ..PullTimes::default() };
+    store.set_times(first.id, times).await.unwrap();
+    let got = store.times(first.id).await.unwrap();
+    assert_eq!((got.created_at, got.updated_at, got.merged_at, got.closed_at, got.locked), (1_700_000_000, 1_700_000_100, None, None, false));
+    store.set_times(first.id, PullTimes { merged_at: Some(1_700_000_200), ..times }).await.unwrap();
+    assert_eq!(store.times(first.id).await.unwrap().merged_at, Some(1_700_000_200));
+    assert_eq!(store.times(PullRequestId(999)).await.unwrap(), PullTimes::default());
+
+    assert_eq!(store.author_counts(5, repo(1)).await.unwrap(), (2, 2));
+    assert_eq!(store.author_counts(5, repo(7)).await.unwrap(), (0, 2));
+    assert_eq!(store.author_counts(6, repo(1)).await.unwrap(), (0, 0));
+
+    // Reserved ids are unique, invisible, and claimed by the save.
+    let a = store.reserve_review_id().await.unwrap();
+    let b = store.reserve_review_id().await.unwrap();
+    assert_ne!(a, b);
+    assert_eq!(store.review_pull(a).await.unwrap(), None);
+    let review = Review {
+        id: ReviewId(a),
+        pull: first.id,
+        user: UserId(8),
+        state: ReviewState::Pending,
+        body: None,
+        head_sha: oid('d'),
+        merge_base_sha: None,
+        comment_count: 0,
+    };
+    store.save_review(&review).await.unwrap();
+    assert_eq!(store.reviews(first.id).await.unwrap(), vec![review.clone()]);
+    assert_eq!(store.review_pull(a).await.unwrap(), Some(first.id));
+    assert_eq!(store.review_submitted_at(a).await.unwrap(), None);
+    store.set_review_submitted_at(a, 1_700_000_300).await.unwrap();
+    assert_eq!(store.review_submitted_at(a).await.unwrap(), Some(1_700_000_300));
+
+    let r = store.reserve_review_request_id().await.unwrap();
+    let request = ReviewRequest {
+        id: ReviewRequestId(r),
+        pull: first.id,
+        reviewer: Reviewer::User(UserId(8)),
+        dismissed: false,
+        dismissed_via_assignment: false,
+        fulfilled_by: vec![ReviewId(a)],
+    };
+    store.save_review_request(&request).await.unwrap();
+    assert_eq!(store.review_requests(first.id).await.unwrap(), vec![request.clone()]);
+
+    assert!(store.delete_review(a).await.unwrap());
+    assert!(!store.delete_review(a).await.unwrap());
+    assert!(!store.delete_review(b).await.unwrap(), "a reservation is not a review");
+    assert!(store.reviews(first.id).await.unwrap().is_empty());
+    assert!(store.review_requests(first.id).await.unwrap()[0].fulfilled_by.is_empty());
 }

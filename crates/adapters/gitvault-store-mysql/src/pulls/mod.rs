@@ -5,6 +5,8 @@
 //!   `pull_request_reviews`, `pull_request_review_comments` (counts only),
 //!   `review_requests`, `pull_request_reviews_review_requests`, `issue_events`
 //!   and `issue_event_details`.
+//! - [`queries`]: what the endpoints need beyond `PullStore` (listing,
+//!   updating, timestamps, review deletion, author counts, id reservations).
 //! - [`backing::MysqlIssueBacking`]: `IssueBacking` over `issues` and
 //!   `issue_events`, with numbers from [`sequence`] (`repository_sequences`,
 //!   `repositories` keyspace).
@@ -35,11 +37,13 @@
 
 pub mod backing;
 pub mod legacy;
+pub mod queries;
 pub mod store;
 pub mod rows;
 pub mod sequence;
 
 pub use backing::MysqlIssueBacking;
+pub use queries::PullTimes;
 pub use store::MysqlPullStore;
 
 pub use crate::map_error;
