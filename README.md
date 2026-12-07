@@ -4,7 +4,7 @@ GitVault is a code hosting platform: repositories, issues, pull requests with re
 
 ![A merged pull request in the GitVault web interface](docs/images/pull-request.png)
 
-> **Status:** in active development. All data is kept in memory for now and lost on restart. MySQL persistence is the current work, and git clone and push over HTTP and SSH come next. See the [roadmap](docs/roadmap/remaining-work.md).
+> **Status:** in active development. All data is kept in memory for now and lost on restart. MySQL persistence is the current work. Git clone, fetch and push work over HTTP and SSH, with Git LFS. See the [roadmap](docs/roadmap/remaining-work.md).
 
 ## Requirements
 
@@ -44,7 +44,7 @@ npm run build
 python3 dev_server.py --port 5173 --upstream http://127.0.0.1:8080
 ```
 
-The development server serves the built app and forwards `/api/*` and `/avatars/*` to the API server.
+The development server serves the built app and forwards `/api/*`, `/avatars/*` and the git and LFS paths to the API server.
 
 When you reach it through a port forward (socat, `ssh -L`) on a different address, add `--public-base http://127.0.0.1:5173`. The server's absolute URLs are then rewritten to the address your browser uses.
 
@@ -53,6 +53,16 @@ When you reach it through a port forward (socat, `ssh -L`) on a different addres
 Open <http://127.0.0.1:5173>. On the sign-in page, paste the token from `/tmp/gitvault/dev-token.txt`. Then open `dev/hello` from the dashboard.
 
 Password sign-in and sessions are on the roadmap. Until then the web interface signs in with a personal access token.
+
+### Clone and push
+
+Repositories are served to git at `{web base}/{owner}/{repo}.git`, through the development server too:
+
+```sh
+git clone http://127.0.0.1:5173/dev/hello.git
+```
+
+Pushes need a token: use any user name and the token as the password. For SSH, start the server with `GITVAULT_SSH_BIND=127.0.0.1:2222`, `GITVAULT_SSH_HOST_KEY=/tmp/gitvault/ssh_host_ed25519` and, in development, `GITVAULT_SSH_GENERATE_HOST_KEY=true`. Add your public key with `POST /user/keys` (the account needs an email first, `POST /user/emails`), then clone `ssh://git@127.0.0.1:2222/dev/hello.git`. Set `GITVAULT_LFS_ROOT` to an existing directory to enable Git LFS.
 
 ### Using the API directly
 

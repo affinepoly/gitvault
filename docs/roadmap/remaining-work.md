@@ -35,12 +35,14 @@ All server state is in memory and lost on restart. MySQL adapters exist for repo
 
 ### 2. Git over HTTP, SSH and LFS
 
-The Rust server cannot be cloned from or pushed to.
-- `gitvault-git-http` exists but is not mounted. It must stream request and response bodies with size limits, timeouts and a concurrency limit before it is exposed.
-- There is no SSH git server.
-- LFS needs its own host route.
+Status: done (2026-12-07). `git clone`, `fetch` and `push` work over HTTP with a token (`/{owner}/{repo}.git`, also through `web/dev_server.py`) and over SSH with a registered user key or deploy key (`GITVAULT_SSH_BIND`). Pushes go through `UpdateRefService` with the API's protection and ruleset stores, record `pushed_at` and relay the outbox (PushEvent, search); rejected refs are reported per ref with the legacy messages. LFS batch, upload and download work with git-lfs over both transports, objects stored under `GITVAULT_LFS_ROOT`. Streaming, size limits, timeouts and a concurrency limit apply to both transports. `crates/api/gitvault-app/tests/git_transport.rs` drives real git and git-lfs.
 
-- Done when `git clone`, `fetch` and `push`, over HTTP with a token and over SSH with a registered key, work against the dev server. Pushes must go through `UpdateRefService`, so protections and rulesets apply. LFS upload and download must work.
+- Left for later:
+  - LFS object and lock rows, and `public_keys.accessed_at`, are in memory (they follow the MySQL wiring of item 1);
+  - LFS budgets and per-plan size limits (one deployment-wide limit today) and per-repository LFS switches;
+  - SSH certificates, `git-lfs-transfer` (the pure-SSH LFS protocol; clients fall back to `git-lfs-authenticate`), and `git-upload-archive`;
+  - a separate git host (item 7): the transports share the web host today;
+  - rewriting LFS hrefs in `web/dev_server.py` for port forwards (git bodies are relayed unchanged).
 
 ### 3. Web sign-in and sessions
 
