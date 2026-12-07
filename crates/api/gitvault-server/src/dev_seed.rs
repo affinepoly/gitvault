@@ -21,9 +21,9 @@
 //! so a restart neither duplicates the data nor rewrites the token file.
 //! The ids above are then the first ones the tables hand out: the user is
 //! created through the users store and the repository id is allocated,
-//! and either differing is an error. The pull request and the release are
-//! left out there, because those domains are still in memory and would
-//! not survive the restart that the issues do.
+//! and either differing is an error. The release is left out there,
+//! because releases are still in memory and would not survive the restart
+//! that the issues and the pull request do.
 //!
 //! Accounts, the repository row, the token and the organization and team
 //! go straight into the domain stores: no endpoint creates them. Everything
@@ -249,10 +249,6 @@ async fn seed_repository(full: &Arc<Full>, token: &str, mysql: bool) -> Result<(
         )
         .await?;
     }
-    if mysql {
-        // Pull requests and releases are in memory (see the module docs).
-        return Ok(());
-    }
     api.call(
         "POST",
         &format!("{repo}/pulls"),
@@ -264,6 +260,10 @@ async fn seed_repository(full: &Arc<Full>, token: &str, mysql: bool) -> Result<(
         }),
     )
     .await?;
+    if mysql {
+        // Releases are in memory (see the module docs).
+        return Ok(());
+    }
 
     api.call(
         "POST",

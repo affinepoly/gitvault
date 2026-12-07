@@ -204,11 +204,12 @@ async fn seed_if_configured(cfg: &Config, full: &Arc<Full>, locator: &FlatLocato
         std::process::exit(2);
     }
     eprintln!(
-        "gitvault-server: DEVELOPMENT SEED: user {:?}, repository {}/{} (id {}) with issues, a pull request and a release, organization {:?}; token written to {}",
+        "gitvault-server: DEVELOPMENT SEED: user {:?}, repository {}/{} (id {}) with issues, a pull request{}, organization {:?}; token written to {}",
         dev_seed::DEV_USER_LOGIN,
         dev_seed::DEV_USER_LOGIN,
         dev_seed::DEV_REPO_NAME,
         dev_seed::DEV_REPO_ID,
+        if cfg.mysql_url.is_some() { "" } else { " and a release" },
         dev_seed::DEV_ORG_LOGIN,
         file.display()
     );
