@@ -38,6 +38,7 @@ use gitvault_web_signin::{ApiSessions, WebConfig, WebSignIn, WebSignInBackend};
 
 use super::people::users::CoreUsers;
 use crate::state::Full;
+use crate::stores::AnySignInStore;
 
 /// Deployment settings for web sign-in.
 #[derive(Clone)]
@@ -202,7 +203,7 @@ impl CredentialRevoker for AppRevoker {
 
 /// The adapters of the application's sign-in service.
 pub struct AppPorts {
-    pub store: MemSignInStore,
+    pub store: AnySignInStore,
     pub accounts: AppAccounts,
     pub revoker: AppRevoker,
     pub mailer: AppMailer,
@@ -211,14 +212,14 @@ pub struct AppPorts {
 }
 
 impl SignInPorts for AppPorts {
-    type Store = MemSignInStore;
+    type Store = AnySignInStore;
     type Accounts = AppAccounts;
     type Revoker = AppRevoker;
     type Mailer = AppMailer;
     type Codec = Arc<AeadCodec>;
     type Weak = CommonPasswords;
 
-    fn store(&self) -> &MemSignInStore {
+    fn store(&self) -> &AnySignInStore {
         &self.store
     }
     fn accounts(&self) -> &AppAccounts {
@@ -259,13 +260,35 @@ impl SignInMount {
     /// When the development mail directory cannot be created, or the SMTP
     /// settings are unusable (such as CA roots that are not PEM).
     pub fn new(users: CoreUsers, web_base: &str, settings: SignInSettings) -> std::io::Result<Self> {
+        Self::with_store(users, web_base, settings, AnySignInStore::Memory(Box::new(MemSignInStore::new())))
+    }
+
+    /// Builds the mount over the core accounts and a sign-in store.
+    ///
+    /// # Parameters:
+    /// - `users`: the core accounts.
+    /// - `web_base`: `GitVault.url`, for links in mail.
+    /// - `settings`: deployment settings.
+    /// - `store`: sessions, passwords, two-factor credentials and counters.
+    ///
+    /// # Returns
+    /// The mount.
+    ///
+    /// # Errors
+    /// As [`SignInMount::new`].
+    pub fn with_store(
+        users: CoreUsers,
+        web_base: &str,
+        settings: SignInSettings,
+        store: AnySignInStore,
+    ) -> std::io::Result<Self> {
         let mailer = match (&settings.smtp, &settings.mail_dir) {
             (Some(cfg), _) => AppMailer::Smtp(Box::new(gitvault_outbound::SmtpMailer::new(cfg).map_err(std::io::Error::other)?)),
             (None, Some(dir)) => AppMailer::Directory(DirMailer::new(dir)?),
             (None, None) => AppMailer::Memory(MemMailer::default()),
         };
         let ports = AppPorts {
-            store: MemSignInStore::new(),
+            store,
             accounts: AppAccounts(users),
             revoker: AppRevoker { full: OnceLock::new() },
             mailer,

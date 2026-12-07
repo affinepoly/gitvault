@@ -117,6 +117,7 @@ The server prints this list at startup. Every legacy keyspace is one database: e
 | accounts (users, organizations, emails) | `repos::MysqlAccounts`, `accounts::MysqlUserStore`, `accounts::MysqlOrgStore` | `AnyAccounts`, `AnyOrgs`, `Stores::users` |
 | abilities | `accounts::MysqlAbilityStore` (org base permission is not supported) | `AnyAbilities` |
 | tokens | `credentials::MysqlTokenStore` | `AnyTokens` |
+| web sign-in (sessions, passwords, two-factor, passkeys, counters) | `signin::MysqlSignInStore` (`schemas/signin`); password resets revoke tokens through `MysqlTokenStore::revoke_all_for_actor` | `gitvault_app::stores::AnySignInStore` |
 | ref history and outbox | `MysqlTransactional` | `AnyTx` |
 | reconcile queue | `jobs::MysqlReconcileQueue` | `AnyReconcile` |
 | issues, labels, milestones | `issues::MysqlIssueStore` | `gitvault_app::stores::AnyIssues` |

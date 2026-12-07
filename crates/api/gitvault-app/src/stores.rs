@@ -1192,3 +1192,266 @@ mod review_comments {
         }
     }
 }
+
+/// The web sign-in store: sessions, pending sign-ins, reset tokens,
+/// passwords, two-factor credentials, passkeys and attempt counters.
+pub enum AnySignInStore {
+    Memory(Box<gitvault_signin::memory::MemSignInStore>),
+    Mysql(gitvault_store_mysql::signin::MysqlSignInStore),
+}
+
+mod signin {
+    use gitvault_core::StorageError;
+    use gitvault_signin::limits::{Counter, Limit};
+    use gitvault_signin::model::{Passkey, PendingSignIn, ResetToken, TwoFactorRecord, WebSession};
+    use gitvault_signin::SignInStore;
+
+    use super::AnySignInStore;
+
+    impl SignInStore for AnySignInStore {
+        async fn password_hash(&self, user: u64) -> Result<Option<String>, StorageError> {
+            match self {
+                Self::Memory(m) => m.password_hash(user).await,
+                Self::Mysql(s) => s.password_hash(user).await,
+            }
+        }
+
+        async fn set_password_hash(&self, user: u64, hash: &str, now: u64) -> Result<(), StorageError> {
+            match self {
+                Self::Memory(m) => m.set_password_hash(user, hash, now).await,
+                Self::Mysql(s) => s.set_password_hash(user, hash, now).await,
+            }
+        }
+
+        async fn insert_session(&self, session: WebSession) -> Result<WebSession, StorageError> {
+            match self {
+                Self::Memory(m) => m.insert_session(session).await,
+                Self::Mysql(s) => s.insert_session(session).await,
+            }
+        }
+
+        async fn session_by_key(&self, hashed_key: &str) -> Result<Option<WebSession>, StorageError> {
+            match self {
+                Self::Memory(m) => m.session_by_key(hashed_key).await,
+                Self::Mysql(s) => s.session_by_key(hashed_key).await,
+            }
+        }
+
+        async fn session(&self, id: u64) -> Result<Option<WebSession>, StorageError> {
+            match self {
+                Self::Memory(m) => m.session(id).await,
+                Self::Mysql(s) => s.session(id).await,
+            }
+        }
+
+        async fn sessions_for_user(&self, user: u64) -> Result<Vec<WebSession>, StorageError> {
+            match self {
+                Self::Memory(m) => m.sessions_for_user(user).await,
+                Self::Mysql(s) => s.sessions_for_user(user).await,
+            }
+        }
+
+        async fn touch_session(&self, id: u64, now: u64, ip: &str) -> Result<(), StorageError> {
+            match self {
+                Self::Memory(m) => m.touch_session(id, now, ip).await,
+                Self::Mysql(s) => s.touch_session(id, now, ip).await,
+            }
+        }
+
+        async fn rotate_session(&self, id: u64, new_hashed_key: &str, sudo_until: Option<u64>) -> Result<bool, StorageError> {
+            match self {
+                Self::Memory(m) => m.rotate_session(id, new_hashed_key, sudo_until).await,
+                Self::Mysql(s) => s.rotate_session(id, new_hashed_key, sudo_until).await,
+            }
+        }
+
+        async fn extend_sudo(&self, id: u64, sudo_until: u64) -> Result<(), StorageError> {
+            match self {
+                Self::Memory(m) => m.extend_sudo(id, sudo_until).await,
+                Self::Mysql(s) => s.extend_sudo(id, sudo_until).await,
+            }
+        }
+
+        async fn revoke_session(&self, id: u64, now: u64) -> Result<bool, StorageError> {
+            match self {
+                Self::Memory(m) => m.revoke_session(id, now).await,
+                Self::Mysql(s) => s.revoke_session(id, now).await,
+            }
+        }
+
+        async fn revoke_user_sessions(&self, user: u64, except: Option<u64>, now: u64) -> Result<u64, StorageError> {
+            match self {
+                Self::Memory(m) => m.revoke_user_sessions(user, except, now).await,
+                Self::Mysql(s) => s.revoke_user_sessions(user, except, now).await,
+            }
+        }
+
+        async fn insert_pending(&self, pending: PendingSignIn) -> Result<PendingSignIn, StorageError> {
+            match self {
+                Self::Memory(m) => m.insert_pending(pending).await,
+                Self::Mysql(s) => s.insert_pending(pending).await,
+            }
+        }
+
+        async fn pending_by_handle(&self, hashed_handle: &str) -> Result<Option<PendingSignIn>, StorageError> {
+            match self {
+                Self::Memory(m) => m.pending_by_handle(hashed_handle).await,
+                Self::Mysql(s) => s.pending_by_handle(hashed_handle).await,
+            }
+        }
+
+        async fn fail_pending(&self, id: u64) -> Result<u32, StorageError> {
+            match self {
+                Self::Memory(m) => m.fail_pending(id).await,
+                Self::Mysql(s) => s.fail_pending(id).await,
+            }
+        }
+
+        async fn take_pending(&self, id: u64) -> Result<bool, StorageError> {
+            match self {
+                Self::Memory(m) => m.take_pending(id).await,
+                Self::Mysql(s) => s.take_pending(id).await,
+            }
+        }
+
+        async fn delete_pending_for_user(&self, user: u64) -> Result<(), StorageError> {
+            match self {
+                Self::Memory(m) => m.delete_pending_for_user(user).await,
+                Self::Mysql(s) => s.delete_pending_for_user(user).await,
+            }
+        }
+
+        async fn replace_reset_token(&self, token: ResetToken) -> Result<ResetToken, StorageError> {
+            match self {
+                Self::Memory(m) => m.replace_reset_token(token).await,
+                Self::Mysql(s) => s.replace_reset_token(token).await,
+            }
+        }
+
+        async fn reset_token(&self, hashed_token: &str) -> Result<Option<ResetToken>, StorageError> {
+            match self {
+                Self::Memory(m) => m.reset_token(hashed_token).await,
+                Self::Mysql(s) => s.reset_token(hashed_token).await,
+            }
+        }
+
+        async fn mark_reset_two_factor(&self, id: u64, now: u64) -> Result<(), StorageError> {
+            match self {
+                Self::Memory(m) => m.mark_reset_two_factor(id, now).await,
+                Self::Mysql(s) => s.mark_reset_two_factor(id, now).await,
+            }
+        }
+
+        async fn reset_two_factor_at(&self, id: u64) -> Result<Option<u64>, StorageError> {
+            match self {
+                Self::Memory(m) => m.reset_two_factor_at(id).await,
+                Self::Mysql(s) => s.reset_two_factor_at(id).await,
+            }
+        }
+
+        async fn take_reset_token(&self, id: u64) -> Result<bool, StorageError> {
+            match self {
+                Self::Memory(m) => m.take_reset_token(id).await,
+                Self::Mysql(s) => s.take_reset_token(id).await,
+            }
+        }
+
+        async fn delete_reset_tokens(&self, user: u64) -> Result<(), StorageError> {
+            match self {
+                Self::Memory(m) => m.delete_reset_tokens(user).await,
+                Self::Mysql(s) => s.delete_reset_tokens(user).await,
+            }
+        }
+
+        async fn two_factor(&self, user: u64) -> Result<Option<TwoFactorRecord>, StorageError> {
+            match self {
+                Self::Memory(m) => m.two_factor(user).await,
+                Self::Mysql(s) => s.two_factor(user).await,
+            }
+        }
+
+        async fn put_two_factor(&self, record: TwoFactorRecord) -> Result<(), StorageError> {
+            match self {
+                Self::Memory(m) => m.put_two_factor(record).await,
+                Self::Mysql(s) => s.put_two_factor(record).await,
+            }
+        }
+
+        async fn delete_two_factor(&self, user: u64) -> Result<(), StorageError> {
+            match self {
+                Self::Memory(m) => m.delete_two_factor(user).await,
+                Self::Mysql(s) => s.delete_two_factor(user).await,
+            }
+        }
+
+        async fn claim_totp_step(&self, user: u64, step: u64) -> Result<bool, StorageError> {
+            match self {
+                Self::Memory(m) => m.claim_totp_step(user, step).await,
+                Self::Mysql(s) => s.claim_totp_step(user, step).await,
+            }
+        }
+
+        async fn set_recovery_codes(&self, user: u64, hashes: &[String]) -> Result<(), StorageError> {
+            match self {
+                Self::Memory(m) => m.set_recovery_codes(user, hashes).await,
+                Self::Mysql(s) => s.set_recovery_codes(user, hashes).await,
+            }
+        }
+
+        async fn consume_recovery_code(&self, user: u64, hash: &str, now: u64) -> Result<bool, StorageError> {
+            match self {
+                Self::Memory(m) => m.consume_recovery_code(user, hash, now).await,
+                Self::Mysql(s) => s.consume_recovery_code(user, hash, now).await,
+            }
+        }
+
+        async fn recovery_codes_left(&self, user: u64) -> Result<u32, StorageError> {
+            match self {
+                Self::Memory(m) => m.recovery_codes_left(user).await,
+                Self::Mysql(s) => s.recovery_codes_left(user).await,
+            }
+        }
+
+        async fn passkeys(&self, user: u64) -> Result<Vec<Passkey>, StorageError> {
+            match self {
+                Self::Memory(m) => m.passkeys(user).await,
+                Self::Mysql(s) => s.passkeys(user).await,
+            }
+        }
+
+        async fn insert_passkey(&self, key: Passkey) -> Result<Passkey, StorageError> {
+            match self {
+                Self::Memory(m) => m.insert_passkey(key).await,
+                Self::Mysql(s) => s.insert_passkey(key).await,
+            }
+        }
+
+        async fn delete_passkeys(&self, user: u64) -> Result<u64, StorageError> {
+            match self {
+                Self::Memory(m) => m.delete_passkeys(user).await,
+                Self::Mysql(s) => s.delete_passkeys(user).await,
+            }
+        }
+
+        async fn counter(&self, key: &str) -> Result<Counter, StorageError> {
+            match self {
+                Self::Memory(m) => m.counter(key).await,
+                Self::Mysql(s) => s.counter(key).await,
+            }
+        }
+
+        async fn hit(&self, key: &str, limit: &Limit, now: u64) -> Result<Counter, StorageError> {
+            match self {
+                Self::Memory(m) => m.hit(key, limit, now).await,
+                Self::Mysql(s) => s.hit(key, limit, now).await,
+            }
+        }
+
+        async fn clear_counter(&self, key: &str) -> Result<(), StorageError> {
+            match self {
+                Self::Memory(m) => m.clear_counter(key).await,
+                Self::Mysql(s) => s.clear_counter(key).await,
+            }
+        }
+    }
+}

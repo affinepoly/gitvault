@@ -50,6 +50,7 @@ impl Domain {
         Domain::new("accounts (users, organizations, emails)", true, true),
         Domain::new("abilities (collaborators, org roles, teams)", true, true),
         Domain::new("tokens (OAuth and personal access tokens)", true, true),
+        Domain::new("web sign-in (sessions, passwords, two-factor, passkeys)", true, true),
         Domain::new("ref history and outbox", true, true),
         Domain::new("reconcile queue", true, true),
         Domain::new("issues (labels, milestones, assignees)", true, true),

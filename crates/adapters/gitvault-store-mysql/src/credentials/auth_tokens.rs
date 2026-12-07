@@ -548,6 +548,59 @@ impl MysqlTokenStore {
         Ok(true)
     }
 
+    /// Revokes every live token acting as `actor` (password reset): each
+    /// hash of the actor's `oauth_accesses` rows (installation tokens
+    /// excluded, as in `find`) and fine-grained tokens is loaded, skipped
+    /// when already expired, and revoked with [`MysqlTokenStore::revoke`]'s
+    /// semantics.
+    ///
+    /// # Parameters:
+    /// - `actor`: the user id.
+    /// - `now`: Unix seconds.
+    ///
+    /// # Note
+    /// One transaction per token, in the order `revoke` uses, so a failure
+    /// part way leaves the remaining tokens alive and the caller's retry
+    /// finishes the job.
+    ///
+    /// # Returns
+    /// Ok() and how many tokens were revoked on success, Err() otherwise.
+    ///
+    /// # Errors
+    /// When a table cannot be read or a revocation fails.
+    async fn revoke_all(&self, actor: u64, now: u64) -> Result<u64, StorageError> {
+        let mut hashes: Vec<Vec<u8>> =
+            sqlx::query_scalar("SELECT hashed_token FROM oauth_accesses WHERE user_id = ? AND installation_type IS NULL")
+                .bind(actor)
+                .fetch_all(&self.pools.authnd)
+                .await
+                .map_err(|e| map_error(&e, "oauth_accesses"))?;
+        let accesses: Vec<u64> = sqlx::query_scalar("SELECT id FROM user_programmatic_accesses WHERE user_id = ?")
+            .bind(actor)
+            .fetch_all(&self.pools.permissions)
+            .await
+            .map_err(|e| map_error(&e, "user_programmatic_accesses"))?;
+        for access in accesses {
+            let more: Vec<Vec<u8>> = sqlx::query_scalar(
+                "SELECT hashed_token FROM programmatic_access_tokens WHERE user_programmatic_access_id = ?",
+            )
+            .bind(access)
+            .fetch_all(&self.pools.authnd)
+            .await
+            .map_err(|e| map_error(&e, "programmatic_access_tokens"))?;
+            hashes.extend(more);
+        }
+        let mut revoked = 0;
+        for raw in hashes {
+            let hashed = String::from_utf8(raw).map_err(|_| bad_data("hashed_token: not UTF-8"))?;
+            let live = self.find(&hashed).await?.is_some_and(|t| t.actor_id == actor && !t.expired(now));
+            if live && self.revoke(&hashed, now).await? {
+                revoked += 1;
+            }
+        }
+        Ok(revoked)
+    }
+
     async fn bump_access(&self, id: u64, now: u64) -> Result<(), StorageError> {
         let (sql, pool, table, row_id) = if id & FINE_GRAINED_ID_FLAG != 0 {
             (
@@ -585,6 +638,10 @@ impl TokenStore for MysqlTokenStore {
 
     fn bump(&self, id: u64, now: u64) -> Result<(), StoreError> {
         self.block(self.bump_access(id, now))
+    }
+
+    fn revoke_all_for_actor(&self, actor: u64, now: u64) -> Result<u64, StoreError> {
+        self.block(self.revoke_all(actor, now))
     }
 }
 

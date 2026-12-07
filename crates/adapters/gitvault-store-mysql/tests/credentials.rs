@@ -147,6 +147,61 @@ async fn classic_pat_insert_find_bump_revoke() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
+async fn revoke_all_for_actor_revokes_every_live_token_of_the_user() {
+    let pool = fresh_pool().await;
+    let store = MysqlTokenStore::new(CredentialPools::single(pool.clone()), tokio::runtime::Handle::current());
+    let now = 1_800_000_000;
+    // Two live classic PATs and an expired one of user 2; one of user 3.
+    let a = pat(20, "ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa000020", now);
+    let b = pat(21, "ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa000021", now);
+    let old = StoredToken { expires_at: Some(now - 10), ..pat(22, "ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa000022", now) };
+    let other = StoredToken { actor_id: 3, ..pat(23, "ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa000023", now) };
+    for t in [&a, &b, &old, &other] {
+        store.insert(t.clone()).unwrap();
+    }
+    // An OAuth token of user 2 and a fine-grained one.
+    let oauth = hash_token("gho_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb000024");
+    exec(
+        &pool,
+        &format!(
+            "INSERT INTO oauth_accesses (id, user_id, application_id, application_type, created_at, updated_at, hashed_token) \
+             VALUES (24, 2, 77, 'OauthApplication', '2024-01-01 00:00:00', UTC_TIMESTAMP(), '{oauth}')"
+        ),
+    )
+    .await;
+    exec(
+        &pool,
+        "INSERT INTO user_programmatic_accesses (id, programmatic_access_bot_id, user_id, name, created_at, updated_at) \
+         VALUES (6, 901, 2, 'ci', '2024-01-01 00:00:00', UTC_TIMESTAMP(6))",
+    )
+    .await;
+    let fine = StoredToken {
+        id: FINE_GRAINED_ID_FLAG | 6,
+        actor_id: 2,
+        kind: TokenKind::FineGrained,
+        hashed_token: hash_token("gitvault_pat_dddddddddddddddddddddd"),
+        token_last_eight: "dddddddd".into(),
+        access: TokenAccess::FineGrained(FineGrantedAccess::default()),
+        expires_at: Some(1_900_000_000),
+        accessed_at: None,
+        created_at: 1_704_067_200,
+        app_token_expiration_enabled: false,
+    };
+    store.insert(fine.clone()).unwrap();
+
+    assert_eq!(store.revoke_all_for_actor(2, now).unwrap(), 4);
+    for t in [&a, &b] {
+        assert_eq!(store.find_by_hash(&t.hashed_token).unwrap().unwrap().expires_at, Some(now));
+    }
+    assert_eq!(store.find_by_hash(&old.hashed_token).unwrap().unwrap().expires_at, Some(now - 10), "already expired: untouched");
+    assert!(store.find_by_hash(&oauth).unwrap().is_none());
+    assert!(store.find_by_hash(&fine.hashed_token).unwrap().is_none());
+    assert_eq!(store.find_by_hash(&other.hashed_token).unwrap().unwrap().expires_at, None, "another user's token lives");
+    assert_eq!(store.revoke_all_for_actor(2, now + 1).unwrap(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn oauth_tokens_are_destroyed_on_revoke() {
     let pool = fresh_pool().await;
     let store = MysqlTokenStore::new(

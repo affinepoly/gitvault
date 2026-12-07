@@ -48,6 +48,19 @@ impl Instance {
     /// # Returns
     /// The instance.
     async fn build(git_root: &Path) -> Self {
+        Self::build_with(git_root, |full| full).await
+    }
+
+    /// [`Instance::build`] with a hook that configures `Full` before it is
+    /// shared.
+    ///
+    /// # Parameters:
+    /// - `git_root`: the bare repositories' directory.
+    /// - `configure`: applied to the state (sign-in settings, ...).
+    ///
+    /// # Returns
+    /// The instance.
+    async fn build_with(git_root: &Path, configure: impl FnOnce(Full) -> Full) -> Self {
         let persistence = Persistence::with_pool(common::connect().await);
         let core = AppState::with_stores(
             GitCli::new(FlatLocator::new(git_root)),
@@ -61,7 +74,7 @@ impl Instance {
             persistence.core_stores(git_root),
         )
         .with_ephemeral_writes(persistence.ephemeral_write_path().is_empty());
-        let full = Arc::new(Full::with_persistence(core, &persistence));
+        let full = Arc::new(configure(Full::with_persistence(core, &persistence)));
         Self { app: gitvault_app::app(full.clone()), full }
     }
 
@@ -572,4 +585,144 @@ async fn ui_writes_read_back_and_survive_a_rebuild() {
     assert_eq!(found["total_count"], 1, "{found}");
     let (_, open) = b.send("GET", "/search/issues?q=repo:octo/hello+is:issue+is:open", t, None).await;
     assert_eq!(open["total_count"], 2, "{open}");
+}
+
+/// A cookie jar over one instance's router (web sign-in).
+struct Browser {
+    app: axum::Router,
+    jar: std::collections::BTreeMap<String, String>,
+    csrf: String,
+}
+
+impl Browser {
+    /// A browser without cookies.
+    ///
+    /// # Parameters:
+    /// - `a`: the instance it talks to.
+    ///
+    /// # Returns
+    /// The browser.
+    fn new(a: &Instance) -> Self {
+        Self { app: a.app.clone(), jar: Default::default(), csrf: String::new() }
+    }
+
+    /// The same cookies against another instance (a rebuilt server).
+    ///
+    /// # Parameters:
+    /// - `a`: the instance.
+    fn reconnect(&mut self, a: &Instance) {
+        self.app = a.app.clone();
+    }
+
+    /// Sends one request with the jar's cookies, keeping the cookies and
+    /// CSRF token of the reply.
+    ///
+    /// # Parameters:
+    /// - `method`: the HTTP method.
+    /// - `uri`: the path.
+    /// - `body`: the JSON body, if any; writes carry the CSRF header.
+    ///
+    /// # Returns
+    /// The status and the JSON body.
+    async fn send(&mut self, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let mut req = Request::builder().method(method).uri(uri).header("x-client-ip", "10.0.0.1");
+        if !self.jar.is_empty() {
+            let c: Vec<String> = self.jar.iter().map(|(k, v)| format!("{k}={v}")).collect();
+            req = req.header(axum::http::header::COOKIE, c.join("; "));
+        }
+        let req = match body {
+            Some(b) => req
+                .header("scoped-csrf-token", self.csrf.clone())
+                .header("content-type", "application/json")
+                .body(Body::from(b.to_string())),
+            None => req.body(Body::empty()),
+        }
+        .unwrap();
+        let res = self.app.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        for c in res.headers().get_all(axum::http::header::SET_COOKIE) {
+            let c = c.to_str().unwrap();
+            let (pair, attrs) = c.split_once(';').unwrap_or((c, ""));
+            let (k, v) = pair.split_once('=').unwrap();
+            if attrs.contains("Max-Age=0") {
+                self.jar.remove(k);
+            } else {
+                self.jar.insert(k.into(), v.into());
+            }
+        }
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        if let Some(t) = body.get("csrf_token").and_then(Value::as_str) {
+            self.csrf = t.to_owned();
+        }
+        (status, body)
+    }
+
+    /// Whether `GET /session` says signed in.
+    async fn signed_in(&mut self) -> bool {
+        self.send("GET", "/session", None).await.1["signed_in"] == json!(true)
+    }
+}
+
+/// Sign-in settings for tests: cheap hashing, client address from
+/// `X-Client-IP`.
+fn signin(full: Full) -> Full {
+    let mut s = gitvault_app::mount::signin::SignInSettings::for_web_base("https://gitvault.test");
+    s.trust_client_ip_header = true;
+    s.hash_cost = gitvault_signin::HashCost::insecure_for_tests();
+    full.with_signin(s).unwrap()
+}
+
+/// Web sign-in on MySQL: the password and the session written by one
+/// instance work on a rebuilt one, and sign-out there ends the session
+/// for good.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
+async fn web_sessions_survive_a_rebuild() {
+    {
+        let pool = common::connect().await;
+        let files = schema_files();
+        let refs: Vec<&str> = files.iter().map(String::as_str).collect();
+        common::reset(&pool, &refs).await;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    const PW: &str = "correct horse battery staple";
+
+    let a = Instance::build_with(root, signin).await;
+    let users = a.full.core.users.as_ref().expect("users on MySQL");
+    let octo = users
+        .create_user(&NewUser { login: "octo".into(), account_type: AccountType::User, enterprise_managed: false })
+        .await
+        .unwrap();
+    a.full.signin.set_password(octo.id.0, PW).await.unwrap();
+    let mut browser = Browser::new(&a);
+    assert!(!browser.signed_in().await);
+    let (s, b) = browser.send("POST", "/session", Some(json!({"login": "octo", "password": PW}))).await;
+    assert!(s.is_success() || s.is_redirection(), "{s} {b}");
+    assert!(browser.jar.contains_key("__Host-user_session"), "session cookie set");
+    assert!(browser.signed_in().await);
+    drop(a);
+
+    // ---- rebuilt: the session still authenticates, the password still
+    // signs in, and sign-out ends the server session.
+    let b = Instance::build_with(root, signin).await;
+    browser.reconnect(&b);
+    assert!(browser.signed_in().await, "the session survives the rebuild");
+    let mut other = Browser::new(&b);
+    other.send("GET", "/session", None).await;
+    let (s, r) = other.send("POST", "/session", Some(json!({"login": "octo", "password": PW}))).await;
+    assert!(s.is_success() || s.is_redirection(), "{s} {r}");
+    assert!(other.signed_in().await, "the password survives the rebuild");
+    let stolen = browser.jar.clone();
+    let (s, r) = browser.send("POST", "/logout", Some(json!({}))).await;
+    assert!(s.is_success() || s.is_redirection(), "{s} {r}");
+    drop(b);
+
+    let c = Instance::build_with(root, signin).await;
+    let mut replay = Browser::new(&c);
+    replay.jar = stolen;
+    assert!(!replay.signed_in().await, "a signed-out session stays ended");
+    other.reconnect(&c);
+    assert!(other.signed_in().await);
 }

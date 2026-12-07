@@ -83,8 +83,13 @@ impl Full {
             protection.rulesets.roles = protection.roles.clone();
         }
         let settings = mount::signin::SignInSettings::for_web_base(&core.config.web_base);
-        let signin = mount::signin::SignInMount::new(people.accounts.users.store.clone(), &core.config.web_base, settings)
-            .expect("in-memory mail needs no directory");
+        let store = match persistence.pool() {
+            Some(pool) => crate::stores::AnySignInStore::Mysql(gitvault_store_mysql::signin::MysqlSignInStore::new(pool.clone())),
+            None => crate::stores::AnySignInStore::Memory(Default::default()),
+        };
+        let signin =
+            mount::signin::SignInMount::with_store(people.accounts.users.store.clone(), &core.config.web_base, settings, store)
+                .expect("in-memory mail needs no directory");
         let web_sso = mount::sso_web::WebSsoMount::new(
             &core.config.web_base,
             &mount::sso_web::WebSsoSettings::default(),
@@ -113,8 +118,8 @@ impl Full {
     }
 
     /// Replaces the web sign-in settings (cookies, mail, pepper, clock).
-    /// Call before building the router; sessions and passwords set before
-    /// are dropped.
+    /// Call before building the router. In memory, sessions and passwords
+    /// set before are dropped; on MySQL the same database is kept.
     ///
     /// # Parameters:
     /// - `settings`: the settings.
@@ -126,7 +131,16 @@ impl Full {
     /// When the development mail directory cannot be created.
     pub fn with_signin(mut self, settings: mount::signin::SignInSettings) -> std::io::Result<Self> {
         let web_base = self.core.config.web_base.clone();
-        self.signin = Arc::new(mount::signin::SignInMount::new(self.people.accounts.users.store.clone(), &web_base, settings)?);
+        let store = match &self.signin.service.ports.store {
+            crate::stores::AnySignInStore::Mysql(s) => crate::stores::AnySignInStore::Mysql(s.clone()),
+            crate::stores::AnySignInStore::Memory(_) => crate::stores::AnySignInStore::Memory(Default::default()),
+        };
+        self.signin = Arc::new(mount::signin::SignInMount::with_store(
+            self.people.accounts.users.store.clone(),
+            &web_base,
+            settings,
+            store,
+        )?);
         Ok(self)
     }
 
