@@ -139,7 +139,7 @@ pub enum SignInOutcome {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TwoFactorOutcome {
     /// Signed in.
-    SignedIn { issued: IssuedSession, return_to: Option<String> },
+    SignedIn { issued: Box<IssuedSession>, return_to: Option<String> },
     /// "Two-factor authentication failed." The user may try again while
     /// the half-finished sign-in lasts.
     Failed,
@@ -468,7 +468,7 @@ impl<P: SignInPorts> SignInService<P> {
             _ => return Ok(TwoFactorOutcome::Expired),
         }
         let issued = self.issue_session(pending.user_id, client, true).await?;
-        Ok(TwoFactorOutcome::SignedIn { issued, return_to: pending.return_to })
+        Ok(TwoFactorOutcome::SignedIn { issued: Box::new(issued), return_to: pending.return_to })
     }
 
     /// Whether a pending handle is live (the 2FA page shows only then).
