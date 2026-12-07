@@ -16,6 +16,9 @@
 //!   in front of the API middleware ([`git::GitHost::dispatch`]).
 //! - [`signin`]: web sign-in, sessions, sudo mode and password reset,
 //!   served outside the API middleware.
+//! - [`sso_web`]: organization and enterprise SAML and OIDC sign-in,
+//!   recovery codes and provider settings, also outside the middleware;
+//!   [`sso_enforce`]: the SSO requirement on organization resources.
 //!
 //! Hooks [`crate::routes`] and [`crate::state`] call into the groups, with
 //! fixed signatures: `skip_auth` and `write_exempt` (every group), the
@@ -36,3 +39,5 @@ pub mod people;
 pub mod protection;
 pub mod repo;
 pub mod signin;
+pub mod sso_enforce;
+pub mod sso_web;

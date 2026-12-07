@@ -17,6 +17,8 @@
 //! | `GITVAULT_IN_PROCESS_DELIVERY` | no | `false`. `true` queues webhook deliveries from the in-process relay and runs a delivery worker in the server (development; deployments run `gitvault-worker`) |
 //! | `GITVAULT_WEBHOOKS_ALLOW_LOOPBACK` | no | `false`. `true` allows hooks on loopback addresses (development receivers) |
 //! | `GITVAULT_WEBHOOKS_CA_FILE` | no | none: the Mozilla roots. Extra PEM roots for `https://` hooks |
+//! | `GITVAULT_SSO_ALLOW_INSECURE_IDP` | no | `false`. `true` allows `http://` and loopback or private OpenID providers (development test IdPs) |
+//! | `GITVAULT_SSO_CA_FILE` | no | none: the Mozilla roots. Extra PEM roots for OpenID providers |
 //!
 //! Key files and the SMTP password are read at startup; their content is
 //! never printed.
@@ -26,6 +28,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gitvault_app::mount::repo::webhooks::DeliverySettings;
+use gitvault_app::mount::sso_web::WebSsoSettings;
 use gitvault_outbound::{SmtpConfig, SmtpPassword, SmtpSecurity};
 use gitvault_secrets::{AeadCodec, Keyring, PlaintextReads};
 
@@ -44,6 +47,10 @@ pub struct OutboundConfig {
     pub allow_loopback: bool,
     /// `GITVAULT_WEBHOOKS_CA_FILE`.
     pub webhooks_ca_file: Option<PathBuf>,
+    /// `GITVAULT_SSO_ALLOW_INSECURE_IDP`.
+    pub sso_allow_insecure_idp: bool,
+    /// `GITVAULT_SSO_CA_FILE`.
+    pub sso_ca_file: Option<PathBuf>,
 }
 
 /// SMTP settings before the secret files are read.
@@ -66,6 +73,8 @@ pub struct Outbound {
     pub smtp: Option<SmtpConfig>,
     /// The delivery settings.
     pub delivery: DeliverySettings,
+    /// SSO sign-in: OpenID provider connections.
+    pub sso: WebSsoSettings,
 }
 
 impl OutboundConfig {
@@ -134,6 +143,8 @@ impl OutboundConfig {
             in_process_delivery: flag("GITVAULT_IN_PROCESS_DELIVERY")?,
             allow_loopback: flag("GITVAULT_WEBHOOKS_ALLOW_LOOPBACK")?,
             webhooks_ca_file: file("GITVAULT_WEBHOOKS_CA_FILE")?,
+            sso_allow_insecure_idp: flag("GITVAULT_SSO_ALLOW_INSECURE_IDP")?,
+            sso_ca_file: file("GITVAULT_SSO_CA_FILE")?,
         })
     }
 
@@ -173,7 +184,11 @@ impl OutboundConfig {
             extra_roots_pem: Self::read_opt("GITVAULT_WEBHOOKS_CA_FILE", self.webhooks_ca_file.as_deref())?,
             ..DeliverySettings::default()
         };
-        Ok(Outbound { codec: Arc::new(AeadCodec::new(keyring, plaintext)), smtp, delivery })
+        let sso = WebSsoSettings {
+            allow_insecure_idp: self.sso_allow_insecure_idp,
+            extra_roots_pem: Self::read_opt("GITVAULT_SSO_CA_FILE", self.sso_ca_file.as_deref())?,
+        };
+        Ok(Outbound { codec: Arc::new(AeadCodec::new(keyring, plaintext)), smtp, delivery, sso })
     }
 
     fn read_opt(variable: &str, path: Option<&Path>) -> Result<Option<Vec<u8>>, String> {

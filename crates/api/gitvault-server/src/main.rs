@@ -85,7 +85,9 @@ async fn main() {
             .with_git(git_config)
             .with_delivery(loaded.delivery.clone())
             .with_signin(s)
-            .map_err(|e| format!("mail: {e}"))
+            .map_err(|e| format!("mail: {e}"))?
+            .with_sso(&loaded.sso)
+            .map_err(|e| format!("GITVAULT_SSO_CA_FILE: {e}"))
     }) {
         Ok(f) => Arc::new(f),
         Err(e) => {

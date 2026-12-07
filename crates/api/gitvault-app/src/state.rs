@@ -49,6 +49,8 @@ pub struct Full {
     pub git: mount::git::Stores,
     /// Web sign-in (`mount::signin`).
     pub signin: Arc<mount::signin::SignInMount>,
+    /// SSO sign-in (`mount::sso_web`).
+    pub web_sso: Arc<mount::sso_web::WebSsoMount>,
 }
 
 impl Full {
@@ -83,8 +85,15 @@ impl Full {
         let settings = mount::signin::SignInSettings::for_web_base(&core.config.web_base);
         let signin = mount::signin::SignInMount::new(people.accounts.users.store.clone(), &core.config.web_base, settings)
             .expect("in-memory mail needs no directory");
+        let web_sso = mount::sso_web::WebSsoMount::new(
+            &core.config.web_base,
+            &mount::sso_web::WebSsoSettings::default(),
+            persistence.pool().cloned(),
+        )
+            .expect("no extra roots");
         Self {
             signin: Arc::new(signin),
+            web_sso: Arc::new(web_sso),
             protection,
             collab: mount::collab::Stores::with_mysql(&core, &people, persistence.collab().as_ref()),
             repo: mount::repo::Stores::new(&core),
@@ -118,6 +127,23 @@ impl Full {
     pub fn with_signin(mut self, settings: mount::signin::SignInSettings) -> std::io::Result<Self> {
         let web_base = self.core.config.web_base.clone();
         self.signin = Arc::new(mount::signin::SignInMount::new(self.people.accounts.users.store.clone(), &web_base, settings)?);
+        Ok(self)
+    }
+
+    /// Replaces the SSO sign-in settings. Call before building the router;
+    /// pending sign-ins, OIDC providers and recovery codes set before are
+    /// dropped.
+    ///
+    /// # Parameters:
+    /// - `settings`: the settings.
+    ///
+    /// # Returns
+    /// The application.
+    ///
+    /// # Errors
+    /// When the extra roots are not PEM.
+    pub fn with_sso(mut self, settings: &mount::sso_web::WebSsoSettings) -> std::io::Result<Self> {
+        self.web_sso = Arc::new(mount::sso_web::WebSsoMount::new(&self.core.config.web_base, settings, self.web_sso.pool.clone())?);
         Ok(self)
     }
 

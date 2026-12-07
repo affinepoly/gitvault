@@ -103,9 +103,18 @@ gitvault-git-http = { path = "../gitvault-git-http" }
 gitvault-git-ssh = { path = "../gitvault-git-ssh" }
 gitvault-git-transport = { path = "../../adapters/gitvault-git-transport" }
 gitvault-web-signin = { path = "../gitvault-web-signin" }
+gitvault-web-sso = { path = "../gitvault-web-sso" }
+gitvault-saml = { path = "../../adapters/gitvault-saml" }
+
+[features]
+# SAML signature verification with libxmlsec1 (system library; see the README).
+saml = ["gitvault-saml/xmlsec"]
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "process", "io-util", "time"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 tempfile = "3"
+rcgen = "0.14"
+base64 = "0.22"
+url = "2"

@@ -6,6 +6,13 @@ version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = ["saml"]
+# SAML signature verification with libxmlsec1 (libxmlsec1-dev, libxml2-dev
+# and pkg-config to build; libxmlsec1-openssl to run). Without it every
+# SAML response is refused.
+saml = ["gitvault-app/saml"]
+
 [dependencies]
 gitvault-api = { path = "../gitvault-api" }
 gitvault-app = { path = "../gitvault-app" }

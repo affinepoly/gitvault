@@ -67,9 +67,12 @@ fn build(full: Arc<Full>, write_exempt: fn(&Method, &str) -> bool) -> Router {
     // rewrites the path, so it wraps the router (a `Router::layer` would
     // run after routing).
     // Web sign-in also sits outside the API middleware: it authenticates
-    // with the session cookie (`mount::signin`).
+    // with the session cookie (`mount::signin`), and so does SSO sign-in
+    // (`mount::sso_web`).
     let signin = mount::signin::SignInMount::routes(&full);
-    let inner = app_with(full.core.clone(), routes(full.clone()), opts).merge(avatars::routes(full.clone())).merge(signin);
+    let sso = mount::sso_web::WebSsoMount::routes(&full);
+    let inner =
+        app_with(full.core.clone(), routes(full.clone()), opts).merge(avatars::routes(full.clone())).merge(signin).merge(sso);
     let by_host = axum::middleware::map_request_with_state(avatars_host, avatars::host_to_path).layer(inner);
     let git = mount::git::GitHost::new(full);
     Router::new()
@@ -96,6 +99,8 @@ pub fn routes(full: Arc<Full>) -> Router {
         .merge(mount::people::routes());
     core_routes(full.clone(), true, true)
         .merge(crates.with_state(full.clone()))
+        // SAML SSO on organization resources (`mount::sso_enforce`).
+        .layer(axum::middleware::from_fn_with_state(full.clone(), mount::sso_enforce::SsoEnforcement::layer))
         // The request's user for the event-recording stores (`crate::actor`).
         .layer(axum::middleware::from_fn(crate::actor::RequestActor::scope))
         // The in-process outbox relay (`mount::collab::outbox`).
