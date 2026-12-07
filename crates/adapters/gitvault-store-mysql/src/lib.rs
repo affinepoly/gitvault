@@ -1,6 +1,6 @@
 //! MySQL adapters for the GitVault ports, one module per domain
 //! ([`accounts`], [`checks`], [`credentials`], [`issues`], [`jobs`],
-//! [`notify`], [`pulls`], [`repos`], [`review_comments`], [`webhooks`]), over the tables in
+//! [`notify`], [`pulls`], [`repos`], [`review_comments`], [`sso`], [`webhooks`]), over the tables in
 //! `schemas/`. The crate root holds what they share: [`map_error`], the
 //! `Transactional` and `OutboxSource` implementation ([`MysqlTransactional`])
 //! and [`MysqlProtectionStore`].
@@ -48,6 +48,8 @@ pub mod review_comments;
 pub mod signin;
 #[cfg(feature = "signin")]
 pub use signin::MysqlSignInStore;
+#[cfg(feature = "sso")]
+pub mod sso;
 #[cfg(feature = "webhooks")]
 pub mod webhooks;
 
