@@ -73,14 +73,9 @@ impl RunTrust {
 }
 
 /// Plans runs from workflow files.
+#[derive(Default)]
 pub struct Planner {
     limits: Limits,
-}
-
-impl Default for Planner {
-    fn default() -> Self {
-        Self { limits: Limits::default() }
-    }
 }
 
 impl Planner {

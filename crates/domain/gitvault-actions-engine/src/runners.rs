@@ -6,8 +6,6 @@
 //! signs OAuth client assertions with its private key to get short-lived
 //! access tokens for the broker and the run service.
 
-use std::future::Future;
-
 use gitvault_actions::ports::{RunnerService, Upstream};
 use gitvault_actions::runners::{GroupVisibility, Label, LabelType, Runner, RunnerGroup, RunnerOwner, RunnerStatus, DEFAULT_GROUP_ID};
 use serde_json::{json, Value};
@@ -426,113 +424,96 @@ impl<S: EngineStore, L: LogStore> Engine<S, L> {
     }
 }
 
-
 impl<S: EngineStore, L: LogStore> RunnerService for Engine<S, L> {
-    fn list_runners(&self, owner: RunnerOwner) -> impl Future<Output = Result<Vec<Runner>, Upstream>> + Send + '_ {
-        async move {
-            let rows = self.store.runners(owner).await.map_err(|e| EngineError::from(e).into_upstream())?;
-            Ok(rows.iter().filter(|r| !r.retired).map(|r| self.api_runner(r)).collect())
-        }
+    async fn list_runners(&self, owner: RunnerOwner) -> Result<Vec<Runner>, Upstream> {
+        let rows = self.store.runners(owner).await.map_err(|e| EngineError::from(e).into_upstream())?;
+        Ok(rows.iter().filter(|r| !r.retired).map(|r| self.api_runner(r)).collect())
     }
 
-    fn get_runner(&self, owner: RunnerOwner, id: u64) -> impl Future<Output = Result<Option<Runner>, Upstream>> + Send + '_ {
-        async move {
-            let r = self.store.runner(id).await.map_err(|e| EngineError::from(e).into_upstream())?;
-            Ok(r.filter(|r| r.owner == owner && !r.retired).map(|r| self.api_runner(&r)))
-        }
+    async fn get_runner(&self, owner: RunnerOwner, id: u64) -> Result<Option<Runner>, Upstream> {
+        let r = self.store.runner(id).await.map_err(|e| EngineError::from(e).into_upstream())?;
+        Ok(r.filter(|r| r.owner == owner && !r.retired).map(|r| self.api_runner(&r)))
     }
 
-    fn update_labels(&self, owner: RunnerOwner, runner_id: u64, add: Vec<String>, remove_ids: Vec<u64>) -> impl Future<Output = Result<Runner, Upstream>> + Send + '_ {
-        async move {
-            let mut ids = Vec::new();
-            for _ in &add {
-                ids.push(self.store.next_id(Sequence::Label).await.map_err(|e| EngineError::from(e).into_upstream())?);
-            }
-            let r = self
-                .edit_runner(owner, runner_id, |r| {
-                    r.labels.retain(|l| l.system || !remove_ids.contains(&l.id));
-                    for (name, id) in add.iter().zip(&ids) {
-                        if r.labels.len() < Limits::LABELS && !r.labels.iter().any(|l| l.name.eq_ignore_ascii_case(name)) {
-                            r.labels.push(LabelRecord { id: *id, name: name.clone(), system: false });
-                        }
+    async fn update_labels(&self, owner: RunnerOwner, runner_id: u64, add: Vec<String>, remove_ids: Vec<u64>) -> Result<Runner, Upstream> {
+        let mut ids = Vec::new();
+        for _ in &add {
+            ids.push(self.store.next_id(Sequence::Label).await.map_err(|e| EngineError::from(e).into_upstream())?);
+        }
+        let r = self
+            .edit_runner(owner, runner_id, |r| {
+                r.labels.retain(|l| l.system || !remove_ids.contains(&l.id));
+                for (name, id) in add.iter().zip(&ids) {
+                    if r.labels.len() < Limits::LABELS && !r.labels.iter().any(|l| l.name.eq_ignore_ascii_case(name)) {
+                        r.labels.push(LabelRecord { id: *id, name: name.clone(), system: false });
                     }
-                })
-                .await
-                .map_err(EngineError::into_upstream)?
-                .ok_or(Upstream { status: 404, message: Some("Not Found".into()) })?;
-            self.wake_runners();
-            Ok(self.api_runner(&r))
-        }
-    }
-
-    fn delete_runner(&self, owner: RunnerOwner, id: u64) -> impl Future<Output = Result<(), Upstream>> + Send + '_ {
-        async move {
-            match self.remove_runner(owner, id).await.map_err(EngineError::into_upstream)? {
-                true => Ok(()),
-                false => Err(Upstream { status: 404, message: Some("Not Found".into()) }),
-            }
-        }
-    }
-
-    fn list_groups(&self, owner: RunnerOwner) -> impl Future<Output = Result<Vec<RunnerGroup>, Upstream>> + Send + '_ {
-        async move { self.groups_of(owner).await.map_err(EngineError::into_upstream) }
-    }
-
-    fn get_group(&self, owner: RunnerOwner, id: u64) -> impl Future<Output = Result<Option<RunnerGroup>, Upstream>> + Send + '_ {
-        async move { Ok(self.groups_of(owner).await.map_err(EngineError::into_upstream)?.into_iter().find(|g| g.id == id)) }
-    }
-
-    fn create_group(&self, owner: RunnerOwner, mut group: RunnerGroup) -> impl Future<Output = Result<RunnerGroup, Upstream>> + Send + '_ {
-        async move {
-            let groups = self.groups_of(owner).await.map_err(EngineError::into_upstream)?;
-            if groups.iter().any(|g| g.name.eq_ignore_ascii_case(&group.name)) {
-                return Err(Upstream { status: 409, message: Some("Runner group name already exists".into()) });
-            }
-            group.id = self.store.next_id(Sequence::Group).await.map_err(|e| EngineError::from(e).into_upstream())?;
-            group.owner = owner;
-            self.store.save_group(group.clone()).await.map_err(|e| EngineError::from(e).into_upstream())?;
-            Ok(group)
-        }
-    }
-
-    fn update_group(&self, owner: RunnerOwner, group: RunnerGroup) -> impl Future<Output = Result<Option<RunnerGroup>, Upstream>> + Send + '_ {
-        async move {
-            let groups = self.groups_of(owner).await.map_err(EngineError::into_upstream)?;
-            if groups.iter().any(|g| g.id != group.id && g.name.eq_ignore_ascii_case(&group.name)) {
-                return Err(Upstream { status: 409, message: Some("Runner group name already exists".into()) });
-            }
-            if !groups.iter().any(|g| g.id == group.id) {
-                return Ok(None);
-            }
-            let group = RunnerGroup { owner, ..group };
-            self.store.save_group(group.clone()).await.map_err(|e| EngineError::from(e).into_upstream())?;
-            self.wake_runners();
-            Ok(Some(group))
-        }
-    }
-
-    fn delete_group(&self, owner: RunnerOwner, id: u64) -> impl Future<Output = Result<bool, Upstream>> + Send + '_ {
-        async move {
-            if id == DEFAULT_GROUP_ID {
-                return Ok(false);
-            }
-            let deleted = self.store.delete_group(owner, id).await.map_err(|e| EngineError::from(e).into_upstream())?;
-            if deleted {
-                // Runners of a deleted group fall back to the default group.
-                for r in self.store.runners(owner).await.map_err(|e| EngineError::from(e).into_upstream())?.into_iter().filter(|r| r.group_id == id) {
-                    self.edit_runner(owner, r.id, |r| r.group_id = DEFAULT_GROUP_ID).await.map_err(EngineError::into_upstream)?;
                 }
-            }
-            Ok(deleted)
+            })
+            .await
+            .map_err(EngineError::into_upstream)?
+            .ok_or(Upstream { status: 404, message: Some("Not Found".into()) })?;
+        self.wake_runners();
+        Ok(self.api_runner(&r))
+    }
+
+    async fn delete_runner(&self, owner: RunnerOwner, id: u64) -> Result<(), Upstream> {
+        match self.remove_runner(owner, id).await.map_err(EngineError::into_upstream)? {
+            true => Ok(()),
+            false => Err(Upstream { status: 404, message: Some("Not Found".into()) }),
         }
     }
 
-    fn move_runner(&self, owner: RunnerOwner, runner_id: u64, group_id: u64) -> impl Future<Output = Result<bool, Upstream>> + Send + '_ {
-        async move {
-            if !self.groups_of(owner).await.map_err(EngineError::into_upstream)?.iter().any(|g| g.id == group_id) {
-                return Ok(false);
-            }
-            Ok(self.edit_runner(owner, runner_id, |r| r.group_id = group_id).await.map_err(EngineError::into_upstream)?.is_some())
+    async fn list_groups(&self, owner: RunnerOwner) -> Result<Vec<RunnerGroup>, Upstream> {
+        self.groups_of(owner).await.map_err(EngineError::into_upstream)
+    }
+
+    async fn get_group(&self, owner: RunnerOwner, id: u64) -> Result<Option<RunnerGroup>, Upstream> {
+        Ok(self.groups_of(owner).await.map_err(EngineError::into_upstream)?.into_iter().find(|g| g.id == id))
+    }
+
+    async fn create_group(&self, owner: RunnerOwner, mut group: RunnerGroup) -> Result<RunnerGroup, Upstream> {
+        let groups = self.groups_of(owner).await.map_err(EngineError::into_upstream)?;
+        if groups.iter().any(|g| g.name.eq_ignore_ascii_case(&group.name)) {
+            return Err(Upstream { status: 409, message: Some("Runner group name already exists".into()) });
         }
+        group.id = self.store.next_id(Sequence::Group).await.map_err(|e| EngineError::from(e).into_upstream())?;
+        group.owner = owner;
+        self.store.save_group(group.clone()).await.map_err(|e| EngineError::from(e).into_upstream())?;
+        Ok(group)
+    }
+
+    async fn update_group(&self, owner: RunnerOwner, group: RunnerGroup) -> Result<Option<RunnerGroup>, Upstream> {
+        let groups = self.groups_of(owner).await.map_err(EngineError::into_upstream)?;
+        if groups.iter().any(|g| g.id != group.id && g.name.eq_ignore_ascii_case(&group.name)) {
+            return Err(Upstream { status: 409, message: Some("Runner group name already exists".into()) });
+        }
+        if !groups.iter().any(|g| g.id == group.id) {
+            return Ok(None);
+        }
+        let group = RunnerGroup { owner, ..group };
+        self.store.save_group(group.clone()).await.map_err(|e| EngineError::from(e).into_upstream())?;
+        self.wake_runners();
+        Ok(Some(group))
+    }
+
+    async fn delete_group(&self, owner: RunnerOwner, id: u64) -> Result<bool, Upstream> {
+        if id == DEFAULT_GROUP_ID {
+            return Ok(false);
+        }
+        let deleted = self.store.delete_group(owner, id).await.map_err(|e| EngineError::from(e).into_upstream())?;
+        if deleted {
+            // Runners of a deleted group fall back to the default group.
+            for r in self.store.runners(owner).await.map_err(|e| EngineError::from(e).into_upstream())?.into_iter().filter(|r| r.group_id == id) {
+                self.edit_runner(owner, r.id, |r| r.group_id = DEFAULT_GROUP_ID).await.map_err(EngineError::into_upstream)?;
+            }
+        }
+        Ok(deleted)
+    }
+
+    async fn move_runner(&self, owner: RunnerOwner, runner_id: u64, group_id: u64) -> Result<bool, Upstream> {
+        if !self.groups_of(owner).await.map_err(EngineError::into_upstream)?.iter().any(|g| g.id == group_id) {
+            return Ok(false);
+        }
+        Ok(self.edit_runner(owner, runner_id, |r| r.group_id = group_id).await.map_err(EngineError::into_upstream)?.is_some())
     }
 }

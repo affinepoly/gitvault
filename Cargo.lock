@@ -920,6 +920,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-actions-service"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "gitvault-actions",
+ "gitvault-actions-engine",
+ "gitvault-environments",
+ "gitvault-secrets",
+ "gitvault-workflows",
+ "http-body-util",
+ "ring",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "gitvault-activity"
 version = "0.1.0"
 dependencies = [

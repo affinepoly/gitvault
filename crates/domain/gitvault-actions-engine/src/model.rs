@@ -219,6 +219,8 @@ pub struct JobRecord {
     pub job_token: Option<u64>,
     /// Why the server failed the job (shown in its log).
     pub failure: Option<String>,
+    /// The result was kept from an earlier attempt (a partial re-run).
+    pub reused: bool,
     /// Compare-and-swap version.
     pub version: u64,
 }

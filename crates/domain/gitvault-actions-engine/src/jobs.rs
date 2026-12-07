@@ -39,9 +39,12 @@ pub struct StepUpdate {
     pub number: u32,
     /// The display name.
     pub name: String,
-    /// `in_progress`, `completed`, ... (or the protocol's numeric codes).
+    /// `pending`, `in_progress` or `completed` (a `STATUS_` prefix is
+    /// ignored).
     pub status: String,
-    /// `success`, `failure`, `cancelled`, `skipped`, or empty.
+    /// `success`, `failure`, `cancelled`, `skipped` (or the runner's
+    /// `succeeded`, `failed`, `canceled`; a `CONCLUSION_` prefix is
+    /// ignored), or empty.
     pub conclusion: String,
     /// Start time.
     pub started_at: Option<i64>,
@@ -314,16 +317,18 @@ impl<S: EngineStore, L: LogStore> Engine<S, L> {
 
     fn merge_steps(job: &mut JobRecord, steps: &[StepUpdate]) {
         for s in steps.iter().take(1000) {
-            let status = match s.status.to_ascii_lowercase().as_str() {
-                "completed" | "2" => Status::Completed,
-                "in_progress" | "inprogress" | "1" => Status::InProgress,
+            let status_name = s.status.to_ascii_lowercase();
+            let status = match status_name.trim_start_matches("status_") {
+                "completed" => Status::Completed,
+                "in_progress" | "inprogress" => Status::InProgress,
                 _ => Status::Queued,
             };
-            let conclusion = match s.conclusion.to_ascii_lowercase().as_str() {
-                "success" | "succeeded" | "1" => Some(Conclusion::Success),
-                "failure" | "failed" | "2" => Some(Conclusion::Failure),
-                "cancelled" | "canceled" | "3" => Some(Conclusion::Cancelled),
-                "skipped" | "4" | "7" => Some(Conclusion::Skipped),
+            let conclusion_name = s.conclusion.to_ascii_lowercase();
+            let conclusion = match conclusion_name.trim_start_matches("conclusion_") {
+                "success" | "succeeded" | "succeededwithissues" => Some(Conclusion::Success),
+                "failure" | "failed" => Some(Conclusion::Failure),
+                "cancelled" | "canceled" | "abandoned" => Some(Conclusion::Cancelled),
+                "skipped" => Some(Conclusion::Skipped),
                 _ => None,
             };
             let row = StepRecord {

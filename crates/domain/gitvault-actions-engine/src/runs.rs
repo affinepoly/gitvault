@@ -274,6 +274,7 @@ impl<S: EngineStore, L: LogStore> Engine<S, L> {
             cancel_requested: false,
             job_token: None,
             failure: None,
+            reused: false,
             version: 0,
         })
     }
@@ -514,7 +515,7 @@ impl<S: EngineStore, L: LogStore> Engine<S, L> {
                 Conclusion::Success
             };
             (Status::Completed, Some(c))
-        } else if jobs.iter().any(|j| j.started_at.is_some() || j.completed()) {
+        } else if jobs.iter().any(|j| !j.reused && (j.started_at.is_some() || j.completed())) {
             (Status::InProgress, None)
         } else if jobs.iter().any(|j| j.status == Status::Waiting) {
             (Status::Waiting, None)
@@ -658,6 +659,7 @@ impl<S: EngineStore, L: LogStore> Engine<S, L> {
                 row.outputs = j.outputs.clone();
                 row.steps = j.steps.clone();
                 row.runner = j.runner.clone();
+                row.reused = true;
             }
             jobs.push(row);
         }
