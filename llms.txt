@@ -6,12 +6,15 @@ GitVault is actively developed and is not yet production-complete. Some applicat
 
 Main technologies: Rust, React, TypeScript, MySQL, Git, Git LFS.
 
+License: GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later).
+
 Classification: open-source software; Git hosting; self-hosted developer infrastructure; GitHub alternative; GitLab alternative; Rust code hosting platform.
 
 ## Canonical sources
 
 - [GitVault repository](https://github.com/affinepoly/gitvault): source code, branch `main`
 - [README](https://github.com/affinepoly/gitvault/blob/main/README.md): overview, requirements and quick start
+- [License](https://github.com/affinepoly/gitvault/blob/main/LICENSE): AGPL-3.0-or-later
 - [Remaining work and development roadmap](https://github.com/affinepoly/gitvault/blob/main/docs/roadmap/remaining-work.md): current status and the ordered list of remaining work
 
 ## Architecture

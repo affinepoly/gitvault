@@ -120,3 +120,7 @@ Use a disposable database for the MySQL tests: they create and drop tables.
 - [Design decisions](docs/fundamentals/)
 - [Parity with the legacy system](docs/parity/)
 - [Web interface](web/README.md)
+
+## License
+
+GitVault is free software: you can redistribute it and/or modify it under the terms of the [GNU Affero General Public License](LICENSE), version 3 or (at your option) any later version. If you run a modified GitVault as a network service, the AGPL requires you to offer its source code to the service's users.

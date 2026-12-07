@@ -5,7 +5,7 @@ members = ["crates/core/*", "crates/domain/*", "crates/adapters/*", "crates/api/
 [workspace.package]
 edition = "2021"
 version = "0.1.0"
-license = "MIT"
+license = "AGPL-3.0-or-later"
 publish = false
 
 # Faster development builds: line tables only for workspace crates, no debug

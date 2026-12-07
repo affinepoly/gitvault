@@ -3,6 +3,7 @@ name = "gitvault-actions"
 description = "Actions domain contract: workflow runs, workflows, secrets, variables, runners, artifacts, caches, policies."
 edition = "2021"
 version = "0.1.0"
+license.workspace = true
 
 [dependencies]
 gitvault-core = { path = "../../core/gitvault-core" }
