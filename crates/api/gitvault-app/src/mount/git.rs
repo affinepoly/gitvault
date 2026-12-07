@@ -71,10 +71,15 @@ impl Default for GitConfig {
 
 /// The LFS stores.
 pub struct LfsStores {
+    /// Object rows (`media_blobs`), per repository network.
     pub objects: MemLfsObjects,
+    /// File locks (Git LFS locking API).
     pub locks: MemLocks,
+    /// Object contents on disk.
     pub blobs: LocalFsBlobStore,
+    /// URLs, the token key and the global switch.
     pub settings: LfsSettings,
+    /// The object size limit.
     pub quota: SizeLimit,
 }
 
@@ -93,9 +98,13 @@ impl LfsQuota for SizeLimit {
 
 /// The git host's stores.
 pub struct Stores {
+    /// git upload-pack and receive-pack over the repositories on disk.
     pub transport: GitTransport<FlatLocator>,
+    /// Limits and the web and docs bases of the messages.
     pub settings: GitHttpSettings,
+    /// Push locks and the concurrency slots shared by HTTP and SSH.
     pub guards: GitGuards,
+    /// Git LFS.
     pub lfs: LfsStores,
 }
 
