@@ -41,6 +41,8 @@ pub enum Namespace {
     Lfs,
     /// Pages site files and manifests (`gitvault_pages::engine`).
     Pages,
+    /// Raw SARIF uploads (gzip), for code scanning processing and download.
+    CodeScanning,
 }
 
 impl Namespace {
@@ -49,6 +51,7 @@ impl Namespace {
             Namespace::ReleaseAssets => "release-assets",
             Namespace::Lfs => "lfs",
             Namespace::Pages => "pages",
+            Namespace::CodeScanning => "code-scanning",
         }
     }
 }

@@ -1734,6 +1734,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-code-scanning"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "futures-util",
+ "gitvault-blobs",
+ "gitvault-core",
+ "gitvault-jobs",
+ "gitvault-security",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+]
+
+[[package]]
 name = "gitvault-commit-comments"
 version = "0.1.0"
 dependencies = [

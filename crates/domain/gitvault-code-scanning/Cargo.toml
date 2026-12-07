@@ -1,0 +1,24 @@
+[package]
+name = "gitvault-code-scanning"
+description = "Code scanning engine: SARIF upload checks, bounded SARIF parsing, analyses, alert matching across analyses and the leased processing worker."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-jobs = { path = "../../core/gitvault-jobs" }
+gitvault-blobs = { path = "../gitvault-blobs" }
+gitvault-security = { path = "../gitvault-security" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+flate2 = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+hex = "0.4"
+sha2 = "0.11"
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "time"] }

@@ -1,6 +1,6 @@
 [package]
 name = "gitvault-blobs"
-description = "Content-addressed blob storage port (release assets, Git LFS objects) with in-memory and local-filesystem adapters."
+description = "Content-addressed blob storage port (release assets, Git LFS objects, SARIF uploads) with in-memory and local-filesystem adapters."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
