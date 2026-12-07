@@ -141,7 +141,8 @@ fn schema_files() -> Vec<String> {
     out
 }
 
-/// A bare repository with one commit on `main` and a second on `feature`.
+/// A bare repository with one commit on `main` (and `release`) and a
+/// second on `feature`.
 fn bare_repo(dir: &Path) {
     let git = |args: &[&str], stdin: &str| -> String {
         let mut child = Command::new("git")
@@ -168,6 +169,7 @@ fn bare_repo(dir: &Path) {
     let tree = git(&["mktree"], &format!("100644 blob {blob}\tREADME\n"));
     let c0 = git(&["commit-tree", &tree, "-m", "c0"], "");
     git(&["update-ref", "refs/heads/main", &c0], "");
+    git(&["update-ref", "refs/heads/release", &c0], "");
     let blob = git(&["hash-object", "-w", "--stdin"], "hello, feature\n");
     let tree = git(&["mktree"], &format!("100644 blob {blob}\tREADME\n"));
     let c1 = git(&["commit-tree", &tree, "-p", &c0, "-m", "c1"], "");
@@ -269,6 +271,25 @@ async fn api_writes_survive_a_rebuild() {
             )
             .await;
         assert_eq!(s, StatusCode::CREATED, "{b}");
+        // A RepositoryRole bypass names a `roles` id: on a database without
+        // preset roles, the id setup gives `write`.
+        let write = gitvault_api_protection::ruleset::RoleNames::system().id_of("write").unwrap();
+        let (s, b) = a
+            .send(
+                "POST",
+                "/repos/octo/hello/rulesets",
+                t,
+                Some(json!({
+                    "name": "tags",
+                    "target": "tag",
+                    "enforcement": "active",
+                    "conditions": {"ref_name": {"include": ["~ALL"], "exclude": []}},
+                    "rules": [{"type": "deletion"}],
+                    "bypass_actors": [{"actor_id": write, "actor_type": "RepositoryRole", "bypass_mode": "always"}]
+                })),
+            )
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
         let (s, b) = a
             .send("POST", "/repos/octo/hello/pulls", t, Some(json!({"title": "Feature", "head": "feature", "base": "main", "body": "pr body"})))
             .await;
@@ -278,6 +299,25 @@ async fn api_writes_survive_a_rebuild() {
             .send("POST", "/repos/octo/hello/pulls/2/reviews", t, Some(json!({"event": "COMMENT", "body": "looks fine"})))
             .await;
         assert!(s.is_success(), "{s} {b}");
+        // A merge closes the issue its body references (owner/repo#N goes
+        // through the repository lookup). `main` is protected, so the merge
+        // goes to `release`.
+        let (s, b) = a.send("POST", "/repos/octo/hello/issues", t, Some(json!({"title": "Close me"}))).await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+        assert_eq!(b["number"], 3);
+        let (s, b) = a
+            .send(
+                "POST",
+                "/repos/octo/hello/pulls",
+                t,
+                Some(json!({"title": "Release", "head": "feature", "base": "release", "body": "Closes octo/hello#3"})),
+            )
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+        assert_eq!(b["number"], 4);
+        let (s, b) = a.send("PUT", "/repos/octo/hello/pulls/4/merge", t, Some(json!({}))).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        assert_eq!(b["merged"], true, "{b}");
         let (s, b) = a.send("POST", "/credentials/revoke", None, Some(json!({"credentials": [revoked.clone()]}))).await;
         assert!(s.is_success(), "{s} {b}");
         (token, revoked)
@@ -312,6 +352,10 @@ async fn api_writes_survive_a_rebuild() {
     let (s, rulesets) = b.send("GET", "/repos/octo/hello/rulesets", t, None).await;
     assert_eq!(s, StatusCode::OK, "{rulesets}");
     assert_eq!(rulesets[0]["name"], "no deletes", "{rulesets}");
+    let tags = rulesets[1]["id"].as_u64().unwrap();
+    let (s, rs) = b.send("GET", &format!("/repos/octo/hello/rulesets/{tags}"), t, None).await;
+    assert_eq!(s, StatusCode::OK, "{rs}");
+    assert_eq!(rs["current_user_can_bypass"], "always", "the owner holds the write role's bypass: {rs}");
     let id = rulesets[0]["id"].as_u64().unwrap();
     let (s, rs) = b.send("GET", &format!("/repos/octo/hello/rulesets/{id}"), t, None).await;
     assert_eq!(s, StatusCode::OK, "{rs}");
@@ -338,4 +382,17 @@ async fn api_writes_survive_a_rebuild() {
     assert_eq!(s, StatusCode::OK, "{reviews}");
     assert_eq!(reviews[0]["body"], "looks fine", "{reviews}");
     assert_eq!(reviews[0]["state"], "COMMENTED", "{reviews}");
+
+    let (s, merged) = b.send("GET", "/repos/octo/hello/pulls/4", t, None).await;
+    assert_eq!(s, StatusCode::OK, "{merged}");
+    assert_eq!(merged["merged"], true, "{merged}");
+    assert!(merged["merged_at"].is_string(), "{merged}");
+    assert_eq!(merged["merged_by"]["login"], "octo", "{merged}");
+    let (s, closed) = b.send("GET", "/repos/octo/hello/issues/3", t, None).await;
+    assert_eq!(s, StatusCode::OK, "{closed}");
+    assert_eq!(closed["state"], "closed", "the merge closed the referenced issue: {closed}");
+    let (s, events) = b.send("GET", "/repos/octo/hello/issues/4/events", t, None).await;
+    assert_eq!(s, StatusCode::OK, "{events}");
+    let merged_events = events.as_array().unwrap().iter().filter(|e| e["event"] == "merged").count();
+    assert_eq!(merged_events, 1, "exactly one merged event: {events}");
 }
