@@ -1145,6 +1145,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-api-environments"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "gitvault-api",
+ "gitvault-core",
+ "gitvault-environments",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "gitvault-api-gists"
 version = "0.1.0"
 dependencies = [
@@ -1550,6 +1564,7 @@ dependencies = [
  "gitvault-api-contents",
  "gitvault-api-dependency-graph",
  "gitvault-api-discussions",
+ "gitvault-api-environments",
  "gitvault-api-gists",
  "gitvault-api-issues",
  "gitvault-api-keys",
@@ -1583,6 +1598,7 @@ dependencies = [
  "gitvault-core",
  "gitvault-dependency-graph",
  "gitvault-discussions",
+ "gitvault-environments",
  "gitvault-gists",
  "gitvault-git",
  "gitvault-git-http",

@@ -1,0 +1,19 @@
+[package]
+name = "gitvault-api-environments"
+description = "Deployment environments REST API: environments, deployment branch policies and custom deployment protection rules."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-environments = { path = "../../domain/gitvault-environments" }
+gitvault-api = { path = "../gitvault-api" }
+gitvault-core = { path = "../../core/gitvault-core" }
+axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio"] }
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
