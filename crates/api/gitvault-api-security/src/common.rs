@@ -19,12 +19,12 @@ use gitvault_security::SecurityError;
 use crate::access::{has_user_layer, org_user_allows, user_allows, Perm, Verdict};
 use crate::model::{SecurityOrg, SecurityRepo, SimpleUser};
 use crate::ports::{OrgActor, SecurityAuthz, SecurityDirectory};
-use crate::SecurityBackend;
+use crate::SecurityBase;
 
 pub type Result<T> = std::result::Result<T, ApiError>;
 
 /// Renders the handler's outcome with the deployment's docs base.
-pub fn finish<B: SecurityBackend>(b: &B, r: Result<Response>) -> Response {
+pub fn finish<B: SecurityBase>(b: &B, r: Result<Response>) -> Response {
     match r {
         Ok(res) => res,
         Err(e) => e.render(b.config()),
@@ -67,12 +67,12 @@ impl RepoCaller {
     }
 }
 
-pub fn authenticate<B: SecurityBackend>(b: &B, auth: &Authed, headers: &HeaderMap) -> Result<Principal> {
+pub fn authenticate<B: SecurityBase>(b: &B, auth: &Authed, headers: &HeaderMap) -> Result<Principal> {
     principal(auth, b.authn(), headers)
 }
 
 /// `find_repo!`: an unknown or malformed id is a 404.
-pub async fn find_repo<B: SecurityBackend>(b: &B, id: &str) -> Result<SecurityRepo> {
+pub async fn find_repo<B: SecurityBase>(b: &B, id: &str) -> Result<SecurityRepo> {
     let repo_id = id.parse::<u64>().ok().and_then(RepoId::new).ok_or_else(ApiError::not_found)?;
     b.directory()
         .repo(repo_id)
@@ -81,7 +81,7 @@ pub async fn find_repo<B: SecurityBackend>(b: &B, id: &str) -> Result<SecurityRe
         .ok_or_else(ApiError::not_found)
 }
 
-pub async fn find_org<B: SecurityBackend>(b: &B, id: &str) -> Result<SecurityOrg> {
+pub async fn find_org<B: SecurityBase>(b: &B, id: &str) -> Result<SecurityOrg> {
     let org_id = id.parse::<u64>().map_err(|_| ApiError::not_found())?;
     b.directory()
         .org(org_id)
@@ -90,7 +90,7 @@ pub async fn find_org<B: SecurityBackend>(b: &B, id: &str) -> Result<SecurityOrg
         .ok_or_else(ApiError::not_found)
 }
 
-pub async fn repo_caller<B: SecurityBackend>(b: &B, p: Principal, repo: &SecurityRepo) -> Result<RepoCaller> {
+pub async fn repo_caller<B: SecurityBase>(b: &B, p: Principal, repo: &SecurityRepo) -> Result<RepoCaller> {
     let actor = match &p {
         Principal::Anonymous => SecurityActor { org_owned: repo.owner_is_org, ..SecurityActor::default() },
         Principal::Installation { bot_id, .. } => {
@@ -104,7 +104,7 @@ pub async fn repo_caller<B: SecurityBackend>(b: &B, p: Principal, repo: &Securit
 }
 
 /// User layer AND credential layer for a repository ability.
-pub fn verdict<B: SecurityBackend>(b: &B, c: &RepoCaller, repo: &SecurityRepo, perm: Perm) -> Verdict {
+pub fn verdict<B: SecurityBase>(b: &B, c: &RepoCaller, repo: &SecurityRepo, perm: Perm) -> Verdict {
     let granular = c.principal.grant().is_some_and(|g| matches!(g.kind(), CredentialKind::FineGrainedToken | CredentialKind::App));
     if has_user_layer(&c.principal) && !user_allows(&c.actor, repo, perm, granular) {
         return Verdict::Deny;
@@ -128,7 +128,7 @@ pub fn verdict<B: SecurityBackend>(b: &B, c: &RepoCaller, repo: &SecurityRepo, p
 
 /// `control_access` without `forbid`: a denied user is a 404, a denied
 /// credential a 403 with its message.
-pub fn control_access<B: SecurityBackend>(b: &B, c: &RepoCaller, repo: &SecurityRepo, perm: Perm) -> Result<()> {
+pub fn control_access<B: SecurityBase>(b: &B, c: &RepoCaller, repo: &SecurityRepo, perm: Perm) -> Result<()> {
     match verdict(b, c, repo, perm) {
         Verdict::Allow => Ok(()),
         Verdict::Deny => Err(ApiError::not_found()),
@@ -138,7 +138,7 @@ pub fn control_access<B: SecurityBackend>(b: &B, c: &RepoCaller, repo: &Security
 
 /// `control_access ..., forbid: true, forbid_message:` on a repository the
 /// caller can read: any denial is a 403 with the endpoint's message.
-pub fn control_access_forbid<B: SecurityBackend>(
+pub fn control_access_forbid<B: SecurityBase>(
     b: &B,
     c: &RepoCaller,
     repo: &SecurityRepo,
@@ -156,7 +156,7 @@ pub fn control_access_forbid<B: SecurityBackend>(
 /// (code_scanning_helpers.rb:34-44, dependabot_alerts_helpers.rb:18-36):
 /// a repository the caller cannot read is a bare 403 when public, 404 when
 /// private.
-pub fn ensure_read_repo<B: SecurityBackend>(b: &B, c: &RepoCaller, repo: &SecurityRepo) -> Result<()> {
+pub fn ensure_read_repo<B: SecurityBase>(b: &B, c: &RepoCaller, repo: &SecurityRepo) -> Result<()> {
     if verdict(b, c, repo, Perm::ReadRepo).allowed() {
         Ok(())
     } else if repo.public {
@@ -168,7 +168,7 @@ pub fn ensure_read_repo<B: SecurityBackend>(b: &B, c: &RepoCaller, repo: &Securi
 
 /// Organization abilities: members of the security roles and owners; a
 /// narrowing credential must also allow it. Denials are 404.
-pub async fn org_control_access<B: SecurityBackend>(b: &B, p: &Principal, org: &SecurityOrg, perm: Perm) -> Result<OrgActor> {
+pub async fn org_control_access<B: SecurityBase>(b: &B, p: &Principal, org: &SecurityOrg, perm: Perm) -> Result<OrgActor> {
     let actor = match p {
         Principal::Actor { id, .. } => {
             b.authz().org_actor(*id, org).await.map_err(|e| port_error(e, "Service unavailable"))?
@@ -286,11 +286,11 @@ pub fn opt_time(t: Option<u64>) -> Option<String> {
     t.map(time)
 }
 
-pub fn api_url<B: SecurityBackend>(b: &B, path: &str) -> String {
+pub fn api_url<B: SecurityBase>(b: &B, path: &str) -> String {
     format!("{}{path}", b.config().api_base)
 }
 
-pub fn html_url<B: SecurityBackend>(b: &B, path: &str) -> String {
+pub fn html_url<B: SecurityBase>(b: &B, path: &str) -> String {
     format!("{}{path}", web_base_from_api(&b.config().api_base))
 }
 
@@ -308,13 +308,13 @@ pub struct UserBody {
     pub site_admin: bool,
 }
 
-pub async fn user_body<B: SecurityBackend>(b: &B, id: Option<u64>) -> Result<Option<UserBody>> {
+pub async fn user_body<B: SecurityBase>(b: &B, id: Option<u64>) -> Result<Option<UserBody>> {
     let Some(id) = id.filter(|i| *i != 0) else { return Ok(None) };
     let user = b.directory().user(id).await.map_err(|e| port_error(e, "Service unavailable"))?;
     Ok(user.map(|u| simple_user(b, &u)))
 }
 
-pub fn simple_user<B: SecurityBackend>(b: &B, u: &SimpleUser) -> UserBody {
+pub fn simple_user<B: SecurityBase>(b: &B, u: &SimpleUser) -> UserBody {
     let web = web_base_from_api(&b.config().api_base);
     UserBody {
         login: u.login.clone(),
@@ -340,7 +340,7 @@ pub struct RepoBody {
     pub url: String,
 }
 
-pub fn repo_body<B: SecurityBackend>(b: &B, r: &SecurityRepo) -> RepoBody {
+pub fn repo_body<B: SecurityBase>(b: &B, r: &SecurityRepo) -> RepoBody {
     RepoBody {
         id: r.id.get(),
         node_id: node_id("R", r.id.get()),

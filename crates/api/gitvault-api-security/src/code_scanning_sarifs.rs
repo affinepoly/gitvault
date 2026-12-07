@@ -26,7 +26,7 @@ use gitvault_core::outbox::UnixMillis;
 use crate::access::Perm;
 use crate::code_scanning::{CodeScanningRequest, Unavailable, FORBID_WRITE};
 use crate::common::*;
-use crate::SecurityBackend;
+use crate::SecurityBase;
 
 const FORBID_READ_SARIF: &str = "You are not authorized to read the requested SARIF data.";
 const FORBID_READ_SETUP: &str = "You are not authorized to read code scanning default setup.";
@@ -161,7 +161,7 @@ struct StatusBody {
 }
 
 /// code-scanning/upload-sarif.
-pub async fn upload<B: SecurityBackend>(
+pub async fn upload<B: SecurityBase>(
     State(b): State<Arc<B>>,
     Path(id): Path<String>,
     auth: Authed,
@@ -206,7 +206,7 @@ pub async fn upload<B: SecurityBackend>(
 }
 
 /// code-scanning/get-sarif.
-pub async fn upload_status<B: SecurityBackend>(
+pub async fn upload_status<B: SecurityBase>(
     State(b): State<Arc<B>>,
     Path((id, sarif_id)): Path<(String, String)>,
     auth: Authed,
@@ -248,7 +248,7 @@ struct DefaultSetupBody {
 /// code-scanning/get-default-setup. Default setup runs CodeQL in Actions,
 /// which this server does not do: every repository reports
 /// `not-configured` and results arrive as SARIF uploads.
-pub async fn default_setup<B: SecurityBackend>(
+pub async fn default_setup<B: SecurityBase>(
     State(b): State<Arc<B>>,
     Path(id): Path<String>,
     auth: Authed,
@@ -275,7 +275,7 @@ pub async fn default_setup<B: SecurityBackend>(
 /// code-scanning/update-default-setup: disabling succeeds (it is never
 /// enabled); enabling is refused with 422, as legacy refuses a change the
 /// service cannot make.
-pub async fn update_default_setup<B: SecurityBackend>(
+pub async fn update_default_setup<B: SecurityBase>(
     State(b): State<Arc<B>>,
     Path(id): Path<String>,
     auth: Authed,

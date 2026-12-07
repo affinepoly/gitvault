@@ -30,7 +30,7 @@ use crate::access::Perm;
 use crate::common::*;
 use crate::model::SecurityRepo;
 use crate::ports::{SecurityAuthz, SecurityDirectory};
-use crate::SecurityBackend;
+use crate::SecurityBase;
 
 /// `MAX_ALERT_NUMBER` / `MAX_PAGE` (code_scanning_helpers.rb:10,
 /// repository_code_scanning.rb:11).
@@ -178,7 +178,7 @@ pub(crate) struct CodeScanningJson<'a, B> {
     pub repo: &'a SecurityRepo,
 }
 
-impl<B: SecurityBackend> CodeScanningJson<'_, B> {
+impl<B: SecurityBase> CodeScanningJson<'_, B> {
     fn instance(i: &Instance, dismissed: bool) -> InstanceBody {
         InstanceBody {
             ref_name: i.set.ref_name.clone(),
@@ -311,7 +311,7 @@ impl CodeScanningRequest {
     ///
     /// # Errors
     /// 401, 404, 403 as legacy.
-    pub(crate) async fn open<B: SecurityBackend>(
+    pub(crate) async fn open<B: SecurityBase>(
         b: &B,
         id: &str,
         auth: &Authed,
@@ -348,7 +348,7 @@ impl CodeScanningRequest {
 
     /// [`Self::open`], then an optional alert number, then the ability
     /// with its forbid message.
-    async fn prelude<B: SecurityBackend>(
+    async fn prelude<B: SecurityBase>(
         b: &B,
         id: &str,
         auth: &Authed,
@@ -363,7 +363,7 @@ impl CodeScanningRequest {
         Ok((repo, c, n))
     }
 
-    async fn find_alert<B: SecurityBackend>(b: &B, repo: &SecurityRepo, number: u64) -> Result<Alert> {
+    async fn find_alert<B: SecurityBase>(b: &B, repo: &SecurityRepo, number: u64) -> Result<Alert> {
         b.code_scanning()
             .store()
             .alert(repo.id, number)
@@ -372,11 +372,11 @@ impl CodeScanningRequest {
             .ok_or_else(|| ApiError::new(404, format!("No alert found for alert number {number}")))
     }
 
-    async fn alerts<B: SecurityBackend>(b: &B, repo: &SecurityRepo) -> Result<Vec<Alert>> {
+    async fn alerts<B: SecurityBase>(b: &B, repo: &SecurityRepo) -> Result<Vec<Alert>> {
         b.code_scanning().store().alerts(repo.id).await.map_err(Unavailable::from_storage)
     }
 
-    async fn analyses<B: SecurityBackend>(b: &B, repo: &SecurityRepo) -> Result<Vec<Analysis>> {
+    async fn analyses<B: SecurityBase>(b: &B, repo: &SecurityRepo) -> Result<Vec<Analysis>> {
         b.code_scanning().store().analyses(repo.id).await.map_err(Unavailable::from_storage)
     }
 
@@ -483,7 +483,7 @@ impl LifecycleState {
 // ------------------------------------------------------------ handlers
 
 /// code-scanning/list-alerts-for-repo (repository_code_scanning.rb:93-165).
-pub async fn list<B: SecurityBackend>(
+pub async fn list<B: SecurityBase>(
     State(b): State<Arc<B>>,
     Path(id): Path<String>,
     RawQuery(raw): RawQuery,
@@ -527,7 +527,7 @@ pub async fn list<B: SecurityBackend>(
 
 /// code-scanning/get-alert (repository_code_scanning.rb:167-210). Linked
 /// pull requests are not ported.
-pub async fn get_alert<B: SecurityBackend>(
+pub async fn get_alert<B: SecurityBase>(
     State(b): State<Arc<B>>,
     Path((id, number)): Path<(String, String)>,
     auth: Authed,
@@ -546,7 +546,7 @@ pub async fn get_alert<B: SecurityBackend>(
 
 /// code-scanning/update-alert (repository_code_scanning.rb:13-91, 511-598).
 /// Assignees are not ported.
-pub async fn update<B: SecurityBackend>(
+pub async fn update<B: SecurityBase>(
     State(b): State<Arc<B>>,
     Path((id, number)): Path<(String, String)>,
     auth: Authed,
@@ -616,7 +616,7 @@ pub async fn update<B: SecurityBackend>(
 }
 
 /// code-scanning/list-alert-instances (repository_code_scanning.rb:212-244).
-pub async fn instances<B: SecurityBackend>(
+pub async fn instances<B: SecurityBase>(
     State(b): State<Arc<B>>,
     Path((id, number)): Path<(String, String)>,
     RawQuery(raw): RawQuery,
@@ -654,7 +654,7 @@ pub async fn instances<B: SecurityBackend>(
 }
 
 /// code-scanning/list-recent-analyses (repository_code_scanning.rb:351-400).
-pub async fn analyses<B: SecurityBackend>(
+pub async fn analyses<B: SecurityBase>(
     State(b): State<Arc<B>>,
     Path(id): Path<String>,
     RawQuery(raw): RawQuery,
@@ -704,7 +704,7 @@ pub async fn analyses<B: SecurityBackend>(
 
 /// code-scanning/get-analysis (repository_code_scanning.rb:248-299): JSON,
 /// or the analysis's SARIF when `Accept` asks for `application/sarif+json`.
-pub async fn analysis<B: SecurityBackend>(
+pub async fn analysis<B: SecurityBase>(
     State(b): State<Arc<B>>,
     Path((id, analysis)): Path<(String, String)>,
     auth: Authed,
@@ -745,7 +745,7 @@ pub async fn analysis<B: SecurityBackend>(
 }
 
 /// code-scanning/delete-analysis (repository_code_scanning.rb:301-349).
-pub async fn delete_analysis<B: SecurityBackend>(
+pub async fn delete_analysis<B: SecurityBase>(
     State(b): State<Arc<B>>,
     Path((id, analysis)): Path<(String, String)>,
     RawQuery(raw): RawQuery,
@@ -779,7 +779,7 @@ pub async fn delete_analysis<B: SecurityBackend>(
 
 /// code-scanning/list-alerts-for-org (organization_code_scanning.rb:9-96):
 /// alerts on each repository's default branch. Page-number paging only.
-pub async fn list_org<B: SecurityBackend>(
+pub async fn list_org<B: SecurityBase>(
     State(b): State<Arc<B>>,
     Path(id): Path<String>,
     RawQuery(raw): RawQuery,
@@ -827,7 +827,7 @@ pub async fn list_org<B: SecurityBackend>(
 /// The organization's repositories a narrowing credential reaches
 /// (`programmatic_actor_grant.repository_ids`); none is a 404
 /// (organization_code_scanning.rb:28-37).
-pub(crate) async fn visible_org_repos<B: SecurityBackend>(
+pub(crate) async fn visible_org_repos<B: SecurityBase>(
     b: &B,
     p: &Principal,
     org: u64,

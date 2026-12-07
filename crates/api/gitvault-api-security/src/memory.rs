@@ -21,7 +21,7 @@ use crate::model::{
 use crate::ports::{
     DependabotStore, OrgActor, SecretScanningStore, SecurityAuthz, SecurityDirectory,
 };
-use crate::SecurityBackend;
+use crate::{SecurityBackend, SecurityBase};
 
 /// Every port of this crate over maps.
 #[derive(Default)]
@@ -225,14 +225,11 @@ impl MemSecurityBackend {
     }
 }
 
-impl SecurityBackend for MemSecurityBackend {
+impl SecurityBase for MemSecurityBackend {
     type Authn = MemTokens;
     type Directory = MemSecurity;
     type Authz = MemSecurity;
     type CodeScanning = MemEnv;
-    type Detector = MemSecretDetector;
-    type Secrets = MemSecurity;
-    type Dependabot = MemSecurity;
     type Clock = ManualClock;
 
     fn config(&self) -> &ApiConfig {
@@ -250,6 +247,16 @@ impl SecurityBackend for MemSecurityBackend {
     fn code_scanning(&self) -> &MemEnv {
         &self.code_scanning
     }
+    fn clock(&self) -> &ManualClock {
+        &self.clock
+    }
+}
+
+impl SecurityBackend for MemSecurityBackend {
+    type Detector = MemSecretDetector;
+    type Secrets = MemSecurity;
+    type Dependabot = MemSecurity;
+
     fn detector(&self) -> &MemSecretDetector {
         &self.detector
     }
@@ -258,8 +265,5 @@ impl SecurityBackend for MemSecurityBackend {
     }
     fn dependabot(&self) -> &MemSecurity {
         &self.store
-    }
-    fn clock(&self) -> &ManualClock {
-        &self.clock
     }
 }

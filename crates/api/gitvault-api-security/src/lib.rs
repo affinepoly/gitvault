@@ -19,7 +19,9 @@
 //! Paths are the legacy internal ones (`/repositories/{id}/...`,
 //! `/organizations/{id}/...`). No endpoint writes git refs.
 //!
-//! Mount with `.merge(gitvault_api_security::routes::<B>().with_state(backend))`.
+//! Mount with `.merge(gitvault_api_security::routes::<B>().with_state(backend))`,
+//! or only the code scanning routes with [`code_scanning_routes`] over a
+//! [`SecurityBase`].
 
 pub mod access;
 mod code_scanning;
@@ -46,16 +48,15 @@ use gitvault_security::ports::SecretDetector;
 
 use ports::{DependabotStore, SecretScanningStore, SecurityAuthz, SecurityDirectory};
 
-/// Everything the security endpoints need.
-pub trait SecurityBackend: Send + Sync + 'static {
+/// What every security endpoint needs: callers, repositories and the code
+/// scanning engine. Code scanning routes ([`code_scanning_routes`]) need
+/// only this.
+pub trait SecurityBase: Send + Sync + 'static {
     type Authn: Authenticator;
     type Directory: SecurityDirectory;
     type Authz: SecurityAuthz;
     /// The code scanning engine's stores, blob store, git facts and checks.
     type CodeScanning: CodeScanningEnv;
-    type Detector: SecretDetector;
-    type Secrets: SecretScanningStore;
-    type Dependabot: DependabotStore;
     type Clock: Clock;
 
     fn config(&self) -> &ApiConfig;
@@ -64,15 +65,23 @@ pub trait SecurityBackend: Send + Sync + 'static {
     fn authz(&self) -> &Self::Authz;
     /// The code scanning engine's environment.
     fn code_scanning(&self) -> &Self::CodeScanning;
+    fn clock(&self) -> &Self::Clock;
+}
+
+/// Everything the security endpoints need.
+pub trait SecurityBackend: SecurityBase {
+    type Detector: SecretDetector;
+    type Secrets: SecretScanningStore;
+    type Dependabot: DependabotStore;
+
     /// Token scanning service (secret alert lifecycle, bypasses).
     fn detector(&self) -> &Self::Detector;
     fn secrets(&self) -> &Self::Secrets;
     fn dependabot(&self) -> &Self::Dependabot;
-    fn clock(&self) -> &Self::Clock;
 }
 
-/// All security routes. Legacy operation ids in comments.
-pub fn routes<B: SecurityBackend>() -> Router<Arc<B>> {
+/// The code scanning routes. Legacy operation ids in comments.
+pub fn code_scanning_routes<B: SecurityBase>() -> Router<Arc<B>> {
     Router::new()
         // code-scanning/list-alerts-for-repo
         .route("/repositories/{id}/code-scanning/alerts", get(code_scanning::list::<B>))
@@ -104,6 +113,11 @@ pub fn routes<B: SecurityBackend>() -> Router<Arc<B>> {
         )
         // code-scanning/list-alerts-for-org
         .route("/organizations/{id}/code-scanning/alerts", get(code_scanning::list_org::<B>))
+}
+
+/// All security routes. Legacy operation ids in comments.
+pub fn routes<B: SecurityBackend>() -> Router<Arc<B>> {
+    code_scanning_routes::<B>()
         // secret-scanning/list-alerts-for-repo
         .route("/repositories/{id}/secret-scanning/alerts", get(secret_scanning::list::<B>))
         // secret-scanning/get-alert, secret-scanning/update-alert
