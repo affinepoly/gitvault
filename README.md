@@ -13,6 +13,11 @@ GitVault is a code hosting platform: repositories, issues, pull requests with re
 - Node.js 22 or later and npm, for the web interface
 - Python 3, for the development web server
 - Optional: MySQL 8.4, for the storage integration tests
+- libxmlsec1 with its OpenSSL backend and libxml2, for SAML single sign-on
+  (on by default in `gitvault-server`; build it with `--no-default-features`
+  to leave SAML out, and every SAML response is then refused). Debian and
+  Ubuntu: `apt install libxmlsec1-dev libxml2-dev pkg-config` to build;
+  `libxmlsec1-openssl` (pulled in by `libxmlsec1-dev`) at run time
 
 ## Quick start
 

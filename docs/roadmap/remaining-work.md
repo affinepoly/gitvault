@@ -63,6 +63,9 @@ The frontend signs in with a token. There is no password login, session, 2FA, de
   - attempt limits on every factor, for every authentication backend;
   - an assertion replay cache for SAML;
   - sudo mode that grants only on a positive verification.
+- Status of SAML and OIDC (`gitvault-saml`, `gitvault-web-sso`, `gitvault_store_mysql::sso`):
+  - done: SAML sign-in for organizations and enterprises (libxmlsec1 signature checks on the assertion actually read, certificate pinned to the configured one, audience, recipient, destination and validity checks, `InResponseTo` bound to the browser, a replay cache, no DTDs); OIDC sign-in for enterprises (discovery, cached JWKS, ID token checks with an algorithm allow-list, PKCE, `state` and `nonce`); identity linking; SSO sessions; recovery codes; token authorization requests; the SSO requirement on organization resources for sessions and tokens; provider settings; the SSO pages in `web/`;
+  - left: SAML providers, identities and SSO sessions are still in memory (`MemSso`); organization plan facts (`business_plus`) have no source, so enforcement stays off until an organization is marked as on the enterprise plan; enterprise URLs use the enterprise id (no slug lookup in `OrgStore`); "Test SAML configuration" before saving; encrypted assertions; the enterprise OIDC settings page.
 
 ### 4. Delivery workers and secret storage
 
