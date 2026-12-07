@@ -34,12 +34,12 @@ pub struct OpenedRequest {
 }
 
 /// Seals and opens authorization requests.
-pub struct SealedAuthorizationRequests<C> {
+pub struct SealedAuthorizationRequests<'a, C: ?Sized> {
     /// The keyring codec.
-    pub codec: C,
+    pub codec: &'a C,
 }
 
-impl<C: SecretCodec> SealedAuthorizationRequests<C> {
+impl<C: SecretCodec + ?Sized> SealedAuthorizationRequests<'_, C> {
     fn now() -> i64 {
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
     }
@@ -92,7 +92,7 @@ impl<C: SecretCodec> SealedAuthorizationRequests<C> {
     }
 }
 
-impl<C: SecretCodec> AuthorizationRequests for SealedAuthorizationRequests<C> {
+impl<C: SecretCodec + ?Sized + Sync> AuthorizationRequests for SealedAuthorizationRequests<'_, C> {
     fn generate(&self, org: OrgId, _target: ProviderTarget, credential: &CredentialRef, actor: UserId) -> String {
         self.seal(org, credential, actor, Self::now()).unwrap_or_default()
     }
@@ -156,7 +156,7 @@ mod tests {
 
     #[test]
     fn requests_open_only_for_their_actor_and_in_time() {
-        let r = SealedAuthorizationRequests { codec: AeadCodec::ephemeral() };
+        let r = SealedAuthorizationRequests { codec: &AeadCodec::ephemeral() };
         let token = r.seal(OrgId(4), &CredentialRef::OauthAccess(9), UserId(1), 100).unwrap();
         assert_eq!(
             r.open(&token, UserId(1), 200),

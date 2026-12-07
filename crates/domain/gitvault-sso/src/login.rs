@@ -91,7 +91,7 @@ pub trait LoginStateStore: Send + Sync {
     /// Records an assertion id until `until`, unless already recorded.
     ///
     /// # Parameters:
-    /// - `key`: issuer and assertion id.
+    /// - `key`: hash of the issuer and assertion id (44 characters).
     /// - `until`: Unix seconds; the entry may be dropped afterwards.
     /// - `now`: Unix seconds.
     ///
@@ -318,7 +318,7 @@ impl<S: LoginStateStore> SsoLogin<S> {
         if now >= assertion.not_on_or_after {
             return Ok(Err(SsoLoginError::StaleAssertion));
         }
-        let key = format!("{}\u{0}{}", assertion.issuer, assertion.assertion_id);
+        let key = SecretToken::hash_of(&format!("{}\u{0}{}", assertion.issuer, assertion.assertion_id));
         if !self.store.claim_assertion(&key, assertion.not_on_or_after, now).await? {
             return Ok(Err(SsoLoginError::Replayed));
         }
