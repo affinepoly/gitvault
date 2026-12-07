@@ -2018,8 +2018,13 @@ dependencies = [
 name = "gitvault-pages"
 version = "0.1.0"
 dependencies = [
+ "gitvault-blobs",
  "gitvault-core",
  "gitvault-git",
+ "gitvault-jobs",
+ "hex",
+ "sha2",
+ "tempfile",
  "tokio",
 ]
 

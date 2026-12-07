@@ -66,6 +66,10 @@ impl PagesStore for MemPagesStore {
         Ok(self.page(repo))
     }
 
+    async fn page_by_cname(&self, cname: &str) -> Result<Option<Page>, StorageError> {
+        Ok(lock(&self.state).pages.values().find(|p| p.cname.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(cname))).cloned())
+    }
+
     async fn insert_page(&self, mut page: Page) -> Result<Page, StorageError> {
         let mut s = lock(&self.state);
         if s.pages.values().any(|p| p.repo_id == page.repo_id) {

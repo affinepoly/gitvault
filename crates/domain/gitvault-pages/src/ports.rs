@@ -70,6 +70,9 @@ pub trait PagesRepoFacts: Send + Sync {
 /// `pages`, `page_builds` and `pages_deployments`.
 pub trait PagesStore: Send + Sync {
     fn page_for_repo(&self, repo: RepoId) -> impl Future<Output = Result<Option<Page>, StorageError>> + Send + '_;
+    /// The site whose custom domain is `cname` (`pages.cname`, unique), for
+    /// the site reader.
+    fn page_by_cname<'a>(&'a self, cname: &'a str) -> impl Future<Output = Result<Option<Page>, StorageError>> + Send + 'a;
     /// Assigns the id.
     fn insert_page(&self, page: Page) -> impl Future<Output = Result<Page, StorageError>> + Send + '_;
     fn update_page<'a>(&'a self, page: &'a Page) -> impl Future<Output = Result<(), StorageError>> + Send + 'a;
@@ -111,6 +114,77 @@ pub trait PagesStore: Send + Sync {
     /// Assigns the id and a token unique for the page.
     fn insert_deployment(&self, d: PageDeployment) -> impl Future<Output = Result<PageDeployment, StorageError>> + Send + '_;
     fn update_deployment<'a>(&'a self, d: &'a PageDeployment) -> impl Future<Output = Result<(), StorageError>> + Send + 'a;
+}
+
+impl<T: PagesRepoFacts> PagesRepoFacts for std::sync::Arc<T> {
+    fn facts(&self, repo: RepoId) -> impl Future<Output = Result<Option<RepoPagesFacts>, StorageError>> + Send + '_ {
+        (**self).facts(repo)
+    }
+}
+
+impl<T: PagesStore> PagesStore for std::sync::Arc<T> {
+    fn page_for_repo(&self, repo: RepoId) -> impl Future<Output = Result<Option<Page>, StorageError>> + Send + '_ {
+        (**self).page_for_repo(repo)
+    }
+    fn page_by_cname<'a>(&'a self, cname: &'a str) -> impl Future<Output = Result<Option<Page>, StorageError>> + Send + 'a {
+        (**self).page_by_cname(cname)
+    }
+    fn insert_page(&self, page: Page) -> impl Future<Output = Result<Page, StorageError>> + Send + '_ {
+        (**self).insert_page(page)
+    }
+    fn update_page<'a>(&'a self, page: &'a Page) -> impl Future<Output = Result<(), StorageError>> + Send + 'a {
+        (**self).update_page(page)
+    }
+    fn delete_page(&self, page_id: u64) -> impl Future<Output = Result<bool, StorageError>> + Send + '_ {
+        (**self).delete_page(page_id)
+    }
+    fn cname_owner<'a>(
+        &'a self,
+        cnames: &'a [String],
+        exclude_page: u64,
+    ) -> impl Future<Output = Result<Option<u64>, StorageError>> + Send + 'a {
+        (**self).cname_owner(cnames, exclude_page)
+    }
+    fn list_builds(
+        &self,
+        page_id: u64,
+        offset: u64,
+        limit: u64,
+    ) -> impl Future<Output = Result<(Vec<PageBuild>, u64), StorageError>> + Send + '_ {
+        (**self).list_builds(page_id, offset, limit)
+    }
+    fn get_build(&self, page_id: u64, id: u64) -> impl Future<Output = Result<Option<PageBuild>, StorageError>> + Send + '_ {
+        (**self).get_build(page_id, id)
+    }
+    fn insert_build(&self, build: PageBuild) -> impl Future<Output = Result<PageBuild, StorageError>> + Send + '_ {
+        (**self).insert_build(build)
+    }
+    fn update_build<'a>(&'a self, build: &'a PageBuild) -> impl Future<Output = Result<(), StorageError>> + Send + 'a {
+        (**self).update_build(build)
+    }
+    fn deployment_for_ref<'a>(
+        &'a self,
+        page_id: u64,
+        ref_name: &'a str,
+    ) -> impl Future<Output = Result<Option<PageDeployment>, StorageError>> + Send + 'a {
+        (**self).deployment_for_ref(page_id, ref_name)
+    }
+    fn deployment_by_id(&self, page_id: u64, id: u64) -> impl Future<Output = Result<Option<PageDeployment>, StorageError>> + Send + '_ {
+        (**self).deployment_by_id(page_id, id)
+    }
+    fn deployment_by_revision<'a>(
+        &'a self,
+        page_id: u64,
+        revision: &'a str,
+    ) -> impl Future<Output = Result<Option<PageDeployment>, StorageError>> + Send + 'a {
+        (**self).deployment_by_revision(page_id, revision)
+    }
+    fn insert_deployment(&self, d: PageDeployment) -> impl Future<Output = Result<PageDeployment, StorageError>> + Send + '_ {
+        (**self).insert_deployment(d)
+    }
+    fn update_deployment<'a>(&'a self, d: &'a PageDeployment) -> impl Future<Output = Result<(), StorageError>> + Send + 'a {
+        (**self).update_deployment(d)
+    }
 }
 
 /// `pages_certificates`, looked up by domain.

@@ -18,17 +18,21 @@
 //! - [`policy`]: the endpoint rules and their errors.
 //! - [`ports`], [`memory`], [`files`]: ports, in-memory adapters, and git
 //!   reads through `gitvault-git`.
+//! - [`engine`]: builds and deployments: the build queue and worker, site
+//!   generation from git (no Jekyll), the content-addressed site store and
+//!   the site reader.
 //!
-//! Not here: the static site build and serving infrastructure (Jekyll
-//! builder, Actions workflow, `pages-deployer`, DFS file servers, CDN and
-//! ACME). Those are the [`ports::PagesBuilder`], [`ports::PagesDeployer`],
-//! [`ports::HealthChecker`] and [`ports::CertificateStore`] ports.
+//! Not here: serving on the Pages hosts (roadmap item 7), the Actions
+//! workflow, the CDN and ACME. Those are behind [`engine::reader`],
+//! [`ports::PagesDeployer`], [`ports::HealthChecker`] and
+//! [`ports::CertificateStore`].
 
 pub mod build;
 pub mod certificate;
 pub mod cname;
 pub mod deployment;
 pub mod domain_name;
+pub mod engine;
 pub mod files;
 pub mod health;
 pub mod memory;

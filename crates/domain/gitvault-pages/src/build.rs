@@ -18,6 +18,10 @@ pub struct PageBuild {
     /// Milliseconds.
     pub duration: i64,
     pub page_deployment_id: Option<u64>,
+    /// Build warnings, one per line (the Jekyll warning, files left out).
+    /// Not in the API (legacy mails warnings, `PagesMailer.build_warning`);
+    /// not a legacy column.
+    pub warning: Option<String>,
     /// Unix seconds.
     pub created_at: i64,
     pub updated_at: i64,
@@ -35,6 +39,7 @@ impl PageBuild {
             commit,
             duration: 0,
             page_deployment_id: deployment,
+            warning: None,
             created_at: now,
             updated_at: now,
         }

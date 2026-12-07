@@ -39,6 +39,8 @@ pub use memory::MemBlobStore;
 pub enum Namespace {
     ReleaseAssets,
     Lfs,
+    /// Pages site files and manifests (`gitvault_pages::engine`).
+    Pages,
 }
 
 impl Namespace {
@@ -46,6 +48,7 @@ impl Namespace {
         match self {
             Namespace::ReleaseAssets => "release-assets",
             Namespace::Lfs => "lfs",
+            Namespace::Pages => "pages",
         }
     }
 }
