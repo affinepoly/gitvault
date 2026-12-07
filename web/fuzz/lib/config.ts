@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Browser } from 'playwright';
 
-export const BASE = (process.env.FUZZ_BASE ?? 'http://127.0.0.1:8196').replace(/\/+$/, '');
+export const BASE = (process.env.FUZZ_BASE ?? `http://127.0.0.1:${process.env.FUZZ_WEB_PORT ?? '8196'}`).replace(/\/+$/, '');
 export const OUT_ROOT = process.env.FUZZ_OUT ?? '/work/.build-cache/uifuzz';
 export const OWNER = process.env.FUZZ_OWNER ?? 'dev';
 export const REPO = process.env.FUZZ_REPO ?? 'hello';
