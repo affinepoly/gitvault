@@ -5,12 +5,15 @@
 //! gitvault-admin setup [--reset] [--dev]
 //! gitvault-admin migrate
 //! gitvault-admin create-admin <login> <email>
+//! gitvault-admin secrets keygen <dir>
+//! gitvault-admin secrets reencrypt [--dry-run]
 //! ```
 //!
 //! Settings come from the environment ([`config`]). No command takes a
 //! secret on the command line.
 
 pub mod config;
+pub mod secrets;
 
 use std::io::Write;
 
@@ -34,6 +37,10 @@ pub const USAGE: &str = "usage:
   gitvault-admin migrate [--reset]         apply pending schema migrations (--reset drops every table first;
                                            development and test only)
   gitvault-admin create-admin <login> <email>
+  gitvault-admin secrets keygen <dir>      add a key for secrets at rest (newest key encrypts)
+  gitvault-admin secrets reencrypt [--dry-run]
+                                           rewrite secret columns under the newest key
+                                           (key ring from GITVAULT_SECRETS_KEYRING)
 Settings are read from the environment; see the config module docs.";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
