@@ -498,6 +498,18 @@ async fn actions_credentials_follow_the_legacy_rules() {
                 repo.visibility = gitvault_repos::model::Visibility::Private;
                 full.core.repos.put(repo);
             }
+            // The engine knows the repository's workflows (found in git);
+            // the API's store keeps their enabled state.
+            use gitvault_actions_engine::store::EngineStore;
+            let known = gitvault_actions_engine::model::WorkflowRecord {
+                id: 50,
+                repository_id: REPO,
+                path: ".gitvault/workflows/ci.yml".into(),
+                name: "CI".into(),
+                created_at: 1_600_000_000,
+                updated_at: 1_600_000_000,
+            };
+            now_ready(full.repo.actions.engine.store().upsert_workflow(known)).unwrap();
             full.repo.actions.store.add_workflow(WorkflowRow {
                 workflow: Workflow {
                     id: 50,
@@ -599,12 +611,9 @@ async fn actions_secrets_are_write_only() {
         assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
         assert!(!r.raw.contains("value") && !r.raw.contains("c2VhbGVk"), "{}", r.raw);
     }
-    // Held back: environment secrets, runner tokens, dispatch, reruns, log
-    // downloads.
+    // An unknown environment, workflow or run is a 404.
     for (method, uri) in [
         ("GET", "/repos/octo/hello/environments/prod/secrets"),
-        ("POST", "/repos/octo/hello/actions/runners/registration-token"),
-        ("POST", "/repos/octo/hello/actions/runners/remove-token"),
         ("POST", "/repos/octo/hello/actions/workflows/1/dispatches"),
         ("POST", "/repos/octo/hello/actions/runs/1/rerun"),
         ("GET", "/repos/octo/hello/actions/runs/1/logs"),

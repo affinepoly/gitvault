@@ -9,8 +9,9 @@
 //! [`packages`], [`pages`] (sites, builds, deployment statuses; the health
 //! check and deployment creation are held back; the build engine is
 //! [`pages_engine`]), [`migrations`] (exports only), [`actions`]
-//! (store routes: no dispatch, run mutations, runner tokens or log
-//! downloads), [`environments`] (deployment environments; their secrets
+//! (every route, over the run engine; the runner's own endpoints are
+//! dispatched in front of the API by [`actions::RunnerEndpoints`]),
+//! [`environments`] (deployment environments; their secrets
 //! and variables are Actions routes), [`webhooks`] (repository and
 //! organization hooks), [`code_scanning`] (the code scanning routes of
 //! `gitvault-api-security`: SARIF uploads, alerts, analyses).
@@ -81,7 +82,7 @@ impl Stores {
             packages: packages::Stores::new(core),
             pages: pages::Stores::new(core),
             migrations: migrations::Stores::new(core),
-            actions: actions::Stores::default(),
+            actions: actions::Stores::new(&core.config.web_base, actions::ActionsConfig::default()),
             environments: environments::Stores::default(),
             webhooks: webhooks::Stores::default(),
         }
@@ -100,8 +101,8 @@ pub fn routes() -> Router<Arc<Full>> {
         .merge(pages::routes())
         // Exports only: the source import routes are held back.
         .merge(gitvault_api_migrations::export_routes::<Full>())
-        // Store routes only: see `actions` for what is held back.
-        .merge(gitvault_api_actions::store_routes::<Full>())
+        // Every route, over the run engine (see `actions`).
+        .merge(gitvault_api_actions::routes::<Full>())
         .merge(gitvault_api_environments::EnvironmentsApi::routes::<Full>())
         .merge(gitvault_api_webhooks::routes::<Full>())
         // Code scanning only: see `code_scanning` for what is held back.

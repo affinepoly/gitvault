@@ -8,7 +8,11 @@ use axum::http::StatusCode;
 use serde_json::{json, Value};
 
 use common::*;
-use gitvault_actions::runners::{GroupVisibility, Runner, RunnerGroup, RunnerOwner, RunnerStatus};
+use gitvault_actions::runners::{GroupVisibility, RunnerGroup, RunnerOwner};
+use gitvault_actions_engine::crypto::Guid;
+use gitvault_actions_engine::model::RunnerRecord;
+use gitvault_actions_engine::store::EngineStore;
+use gitvault_app::state::Full;
 use gitvault_actions::storage::CacheEntry;
 use gitvault_auth::token::PermissionLevel::{Read, Write};
 use gitvault_auth::token::Target;
@@ -95,19 +99,38 @@ fn group(id: u64, name: &str, inherited: bool) -> RunnerGroup {
     }
 }
 
-fn runner(id: u64, name: &str, group: u64, inherited: bool) -> Runner {
-    Runner {
+/// A runner of acme in the engine's store. The engine has no enterprise
+/// level, so no runner is ever inherited.
+fn runner(id: u64, name: &str, group: u64) -> RunnerRecord {
+    RunnerRecord {
         id,
         name: name.into(),
+        owner: RunnerOwner::Organization(ACME),
+        group_id: group,
+        labels: Vec::new(),
         os: "linux".into(),
         arch: None,
-        raw_status: RunnerStatus::Online,
-        current_parallelism: 0,
-        labels: Vec::new(),
-        runner_group_id: Some(group),
-        inherited,
-        version: None,
-        owner: RunnerOwner::Organization(ACME),
+        version: "2.338.2".into(),
+        ephemeral: false,
+        disable_update: false,
+        public_key: String::new(),
+        client_id: Guid::random().unwrap(),
+        created_at: 1_600_000_000,
+        last_seen: None,
+        busy_job: None,
+        retired: false,
+        version_row: 0,
+    }
+}
+
+/// Seeds runner groups and runners into the engine's store.
+fn seed_runners(full: &Full, groups: Vec<RunnerGroup>, runners: Vec<RunnerRecord>) {
+    let store = full.repo.actions.engine.store();
+    for g in groups {
+        now_ready(store.save_group(g)).unwrap();
+    }
+    for r in runners {
+        now_ready(store.insert_runner(r)).unwrap();
     }
 }
 
@@ -375,18 +398,18 @@ async fn oidc_subject_templates_need_administration_and_are_audited() {
     assert_eq!(r.body, json!({"include_claim_keys": ["repo"]}), "{}", r.raw);
 }
 
-/// Groups and runners inherited from the enterprise are listed and
-/// readable, but the organization cannot change them.
+/// Groups inherited from the enterprise are listed and readable, but the
+/// organization cannot change them or their membership. (The engine has
+/// no enterprise level: no runner is inherited.)
 #[tokio::test]
 async fn inherited_runner_groups_and_runners_are_read_only() {
     let w = world_with(|full| {
         seed(full);
-        let runners = &full.repo.actions.runners;
-        runners.add_group(group(1, "Default", false));
-        runners.add_group(group(5, "Enterprise", true));
-        runners.add_group(group(6, "Mine", false));
-        runners.add_runner(runner(7, "ent-runner", 5, true));
-        runners.add_runner(runner(8, "my-runner", 6, false));
+        seed_runners(
+            full,
+            vec![group(1, "Default", false), group(5, "Enterprise", true), group(6, "Mine", false)],
+            vec![runner(7, "ent-runner", 5), runner(8, "my-runner", 6)],
+        );
     });
     let r = w.send("GET", "/orgs/acme/actions/runner-groups", None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
@@ -409,14 +432,7 @@ async fn inherited_runner_groups_and_runners_are_read_only() {
         ("PUT", "/orgs/acme/actions/runner-groups/5/repositories/2", None),
         ("PUT", "/orgs/acme/actions/runner-groups/5/runners", Some(json!({"runners": []}))),
         ("PUT", "/orgs/acme/actions/runner-groups/5/runners/8", None),
-        ("PUT", "/orgs/acme/actions/runner-groups/6/runners/7", None),
-        ("PUT", "/orgs/acme/actions/runner-groups/6/runners", Some(json!({"runners": [7, 8]}))),
         ("DELETE", "/orgs/acme/actions/runner-groups/5/runners/7", None),
-        ("DELETE", "/orgs/acme/actions/runners/7", None),
-        ("POST", "/orgs/acme/actions/runners/7/labels", Some(json!({"labels": ["gpu"]}))),
-        ("PUT", "/orgs/acme/actions/runners/7/labels", Some(json!({"labels": ["gpu"]}))),
-        ("DELETE", "/orgs/acme/actions/runners/7/labels", None),
-        ("DELETE", "/orgs/acme/actions/runners/7/labels/gpu", None),
     ];
     for (method, uri, body) in refused {
         let r = w.send(method, uri, body).await;
@@ -450,7 +466,7 @@ async fn inherited_runner_groups_and_runners_are_read_only() {
 async fn runner_group_crud() {
     let w = world_with(|full| {
         seed(full);
-        full.repo.actions.runners.add_group(group(1, "Default", false));
+        seed_runners(full, vec![group(1, "Default", false)], Vec::new());
     });
     let r = w
         .send(

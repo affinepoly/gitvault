@@ -79,9 +79,13 @@ fn build(full: Arc<Full>, write_exempt: fn(&Method, &str) -> bool) -> Router {
         .merge(sso)
         .merge(pages_dev);
     let by_host = axum::middleware::map_request_with_state(avatars_host, avatars::host_to_path).layer(inner);
+    let runner = mount::repo::actions::RunnerEndpoints::new(full.clone());
     let git = mount::git::GitHost::new(full);
     Router::new()
         .fallback_service(by_host)
+        // The self-hosted runner's endpoints authenticate runners
+        // themselves (`gitvault_actions_service`).
+        .layer(axum::middleware::from_fn_with_state(runner, mount::repo::actions::RunnerEndpoints::dispatch))
         // Git and LFS clients never reach the API middleware.
         .layer(axum::middleware::from_fn_with_state(git, mount::git::GitHost::dispatch))
         .layer(axum::middleware::map_response_with_state(tls, headers::add))

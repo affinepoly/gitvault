@@ -1,6 +1,20 @@
-//! `gitvault-api-actions`: workflows, runs, jobs, artifacts, repository
-//! secrets and variables, runners and Actions settings, served from
-//! in-memory stores ([`gitvault_api_actions::store_routes`]).
+//! `gitvault-api-actions` over the Actions run engine
+//! (`gitvault_actions_engine::Engine`): workflows, runs, jobs, logs,
+//! deployment reviews, repository secrets and variables, runners, runner
+//! tokens and Actions settings (every route of
+//! [`gitvault_api_actions::routes`]), and the endpoints the self-hosted
+//! runner calls (`gitvault_actions_service`, dispatched in front of the API
+//! by [`RunnerEndpoints`]).
+//!
+//! - [`host`]: the application side of the engine (`EngineHost`) and of the
+//!   runner endpoints (`ActionsService`): repository facts, settings,
+//!   secrets, variables, job tokens, environments, branch protection and
+//!   reviewers.
+//! - [`runs`]: the REST ports over the engine's rows (runs, jobs,
+//!   workflows, logs, deployment reviews, cancel / re-run / approve,
+//!   workflow dispatch).
+//! - [`triggers`]: pushes and pull requests start runs (an outbox
+//!   consumer of the in-process relay).
 //!
 //! Authorization is the core's: `ReadActions` / `WriteActions`,
 //! `ReadSecrets` / `WriteSecrets`, `ReadVariables` / `WriteVariables`,
@@ -8,151 +22,229 @@
 //! `AdminRepo` for runners and settings, through [`Full`]'s `AppAuthz`
 //! (credentials narrow; a granular denial answers with its 403 message).
 //!
-//! Secrets: the public key is a per-repository X25519 key from
-//! [`RepoSecretKeys`] (random, never shared between repositories). Values
+//! Secrets: the public key is the engine's per-owner X25519 key; values
 //! are stored as received (the sealed box, packed with the key id) and no
-//! response carries them. The private half is not kept: nothing in this
-//! build opens a secret (no runner is served), so a stored value can be
-//! read by no one.
+//! response carries them. The engine keeps the private keys sealed with
+//! the secrets keyring and opens values only for a job that may receive
+//! them (never for fork pull request runs unless the settings allow it).
 //!
-//! Held back (not routed, so 404):
-//! - workflow dispatch and approve / rerun / retry / rerun-failed-jobs /
-//!   cancel / force-cancel: they call Launch, which has no adapter
-//!   ([`NoServices`] refuses, should they be routed);
-//! - runner registration and removal tokens: the only signer is the
-//!   unsigned `user:scope:expiry` fake; [`NoServices`] signs nothing;
-//! - run log downloads: the results service has no adapter, and
-//!   `:read_actions_downloads` (never public) is not a core action.
+//! Job logs (`GET .../actions/jobs/{id}/logs`) are served as `200
+//! text/plain` and run logs (`GET .../actions/runs/{id}/logs`) as `200
+//! application/zip`; legacy answers both with a 302 to a signed URL of its
+//! results service.
 //!
-//! Environment secrets and variables are served: `ReadEnvironments` /
-//! `WriteEnvironments` (granular `environments`), with environments from
-//! `super::environments`.
-//!
-//! Nothing registers runners or starts runs yet, so the run, job, artifact
-//! and runner stores start empty.
+//! The engine's rows live in memory ([`MemEngineStore`]); logs go to files
+//! under [`ActionsConfig::root`] when it is set. Artifacts are not stored
+//! (the list is empty).
+
+pub mod host;
+pub mod runs;
+pub mod triggers;
 
 use std::collections::HashMap;
-use std::future::{ready, Future};
-use std::sync::Mutex;
+use std::future::Future;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
+use axum::extract::{Request, State};
+use axum::middleware::Next;
+use axum::response::Response;
+use axum::Router;
 use serde_json::Value;
+use tower::ServiceExt;
 
-use gitvault_actions::memory::{MemActionsConfig, MemCaches, MemCredentials, MemRunners, MemRuns};
-use gitvault_actions::ports::{RunService, SecretKeys, TokenSigner, Upstream};
-use gitvault_actions::run::{RerunPlan, WorkflowRun};
-use gitvault_actions::secrets::{base64_strict_encode, PublicKey, SecretOwner};
-use gitvault_actions::Timestamp;
+use gitvault_actions::memory::{MemActionsConfig, MemCaches, MemCredentials};
+use gitvault_actions::run::RunFlags;
+use gitvault_actions_engine::logs::AnyLogStore;
+use gitvault_actions_engine::planner::WorkflowConditions;
+use gitvault_actions_engine::store::MemEngineStore;
+use gitvault_actions_engine::{Engine, EngineConfig};
+use gitvault_actions_service::{Service, ServicePath};
 use gitvault_api::app::{AppAuthz, StoreDirectory};
+use gitvault_api::stores::{AnyOrgs, AnyRepos, AnyTokens};
 use gitvault_api::ApiConfig;
-use gitvault_api_actions::{ActionsBackend, MemActionsStore, OrgRepo, WorkflowDispatcher};
+use gitvault_api_actions::{ActionsBackend, MemActionsStore, OrgRepo};
 use gitvault_audit::MemAuditLog;
 use gitvault_auth::TokenAuthenticator;
-use gitvault_api::stores::{AnyOrgs, AnyRepos, AnyTokens};
 use gitvault_core::ids::RepoId;
 use gitvault_core::StorageError;
+use gitvault_secrets::{AeadCodec, SecretCodec};
 
 use crate::state::Full;
 
+/// The engine as the application holds it.
+pub type ActionsEngine = Engine<MemEngineStore, AnyLogStore>;
+
+/// Deployment settings of the Actions engine.
+#[derive(Clone, Debug, Default)]
+pub struct ActionsConfig {
+    /// The base URL runners reach the server at; `None` uses the web base.
+    pub service_url: Option<String>,
+    /// An existing directory for job logs; `None` keeps them in memory.
+    pub root: Option<PathBuf>,
+    /// The secrets keyring codec that seals the engine's keys; `None` uses
+    /// a random key per process (sealed secrets then do not survive a
+    /// restart).
+    pub codec: Option<Arc<AeadCodec>>,
+}
+
+/// Job tokens issued for running jobs: handle → token hash, so a job's
+/// token is revoked at its end.
+#[derive(Default)]
+pub struct JobTokens {
+    next: AtomicU64,
+    by_handle: Mutex<HashMap<u64, String>>,
+}
+
+impl JobTokens {
+    /// Token ids of job tokens start here, away from other tokens' ids.
+    pub const ID_BASE: u64 = 1 << 52;
+
+    /// A new handle.
+    ///
+    /// # Returns
+    /// The handle (from 1).
+    pub fn allocate(&self) -> u64 {
+        self.next.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    /// Remembers the token hash of a handle.
+    ///
+    /// # Parameters:
+    /// - `handle`: from [`JobTokens::allocate`].
+    /// - `hash`: the stored token's hash.
+    pub fn remember(&self, handle: u64, hash: String) {
+        self.by_handle.lock().unwrap_or_else(|e| e.into_inner()).insert(handle, hash);
+    }
+
+    /// Forgets a handle.
+    ///
+    /// # Parameters:
+    /// - `handle`: the handle.
+    ///
+    /// # Returns
+    /// The token hash, when the handle was known.
+    pub fn take(&self, handle: u64) -> Option<String> {
+        self.by_handle.lock().unwrap_or_else(|e| e.into_inner()).remove(&handle)
+    }
+}
+
 pub struct Stores {
+    /// Workflow enable / disable states (the engine keeps workflow rows,
+    /// not their states); no artifacts.
     pub store: MemActionsStore,
-    pub runs: MemRuns,
-    pub runners: MemRunners,
-    pub keys: RepoSecretKeys,
+    /// The run engine.
+    pub engine: ActionsEngine,
+    /// Secrets and variables of repositories, organizations and
+    /// environments.
     pub credentials: MemCredentials,
-    pub services: NoServices,
     /// Organization and repository Actions settings.
     pub settings: MemActionsConfig,
     /// The cache service: nothing writes caches yet, so it stays empty.
     pub caches: MemCaches,
+    /// Job tokens to revoke.
+    pub job_tokens: JobTokens,
 }
 
-impl Default for Stores {
-    fn default() -> Self {
+impl Stores {
+    /// Empty stores and an engine configured by `cfg`.
+    ///
+    /// # Parameters:
+    /// - `web_base`: the web base (the default service URL).
+    /// - `cfg`: the engine's settings.
+    ///
+    /// # Returns
+    /// The stores.
+    pub fn new(web_base: &str, cfg: ActionsConfig) -> Self {
         Stores {
             store: MemActionsStore::default(),
-            runs: MemRuns::default(),
-            runners: MemRunners::default(),
-            keys: RepoSecretKeys::default(),
+            engine: Self::engine(web_base, cfg),
             credentials: MemCredentials::per_owner(),
-            services: NoServices,
             settings: MemActionsConfig::default(),
             caches: MemCaches::default(),
+            job_tokens: JobTokens::default(),
         }
     }
-}
 
-/// One X25519 public key per secret owner, generated on first use from
-/// the system's secure random source, with a random key id.
-#[derive(Default)]
-pub struct RepoSecretKeys {
-    keys: Mutex<HashMap<SecretOwner, (u64, PublicKey)>>,
-}
-
-impl RepoSecretKeys {
-    fn generate() -> Result<(u64, PublicKey), ring::error::Unspecified> {
-        use ring::agreement::{EphemeralPrivateKey, X25519};
-        use ring::rand::{SecureRandom, SystemRandom};
-        let rng = SystemRandom::new();
-        // The private key is dropped here: see the module docs.
-        let public = EphemeralPrivateKey::generate(&X25519, &rng)?.compute_public_key()?;
-        let mut id = [0u8; 8];
-        rng.fill(&mut id)?;
-        let id = (u64::from_be_bytes(id) & (i64::MAX as u64)).max(1);
-        Ok((id, PublicKey { key_id: id.to_string(), key: base64_strict_encode(public.as_ref()) }))
-    }
-}
-
-impl SecretKeys for RepoSecretKeys {
-    fn current_key(&self, owner: SecretOwner) -> impl Future<Output = Result<(u64, PublicKey), Upstream>> + Send + '_ {
-        let mut keys = self.keys.lock().unwrap();
-        let key = match keys.get(&owner) {
-            Some(k) => Ok(k.clone()),
-            None => Self::generate().map(|k| keys.entry(owner).or_insert(k).clone()).map_err(|_| unavailable()),
+    /// A new engine.
+    ///
+    /// # Parameters:
+    /// - `web_base`: the web base (the default service URL).
+    /// - `cfg`: the engine's settings.
+    ///
+    /// # Returns
+    /// The engine, with the workflow expression evaluator for job
+    /// conditions.
+    ///
+    /// # Note
+    /// Panics when the system has no randomness (the server cannot run
+    /// safely without it).
+    pub fn engine(web_base: &str, cfg: ActionsConfig) -> ActionsEngine {
+        let url = cfg.service_url.unwrap_or_else(|| web_base.to_owned());
+        let codec: Arc<dyn SecretCodec> = match cfg.codec {
+            Some(c) => c,
+            None => Arc::new(AeadCodec::ephemeral()),
         };
-        ready(key)
+        Engine::new(
+            MemEngineStore::default(),
+            AnyLogStore::for_root(cfg.root),
+            EngineConfig::new(&url),
+            codec,
+            Box::new(WorkflowConditions::default()),
+        )
+        .expect("system randomness")
     }
 }
 
-fn unavailable() -> Upstream {
-    Upstream { status: 503, message: None }
-}
-
-/// The external services with no adapter yet (Launch, the runner token
-/// signer, workflow dispatch): every call fails, so nothing is ever
-/// issued or started even if a route reaching them were mounted.
-pub struct NoServices;
-
-impl RunService for NoServices {
-    fn cancel(&self, _run: &WorkflowRun, _force: bool) -> impl Future<Output = Result<(), Upstream>> + Send + '_ {
-        ready(Err(unavailable()))
-    }
-    fn request_rerun(&self, _run: &WorkflowRun, _plan: &RerunPlan) -> impl Future<Output = Result<(), Upstream>> + Send + '_ {
-        ready(Err(unavailable()))
+impl Full {
+    /// `self` with the Actions engine configured by `cfg` (runs, runners
+    /// and logs recorded before are dropped).
+    ///
+    /// # Parameters:
+    /// - `cfg`: service URL, log root and secrets codec.
+    ///
+    /// # Returns
+    /// The application.
+    pub fn with_actions(mut self, cfg: ActionsConfig) -> Self {
+        self.repo.actions.engine = Stores::engine(&self.core.config.web_base, cfg);
+        self
     }
 }
 
-impl TokenSigner for NoServices {
-    fn sign(&self, _user_id: u64, _scope: &str, _expires_at: Timestamp) -> impl Future<Output = Result<String, Upstream>> + Send + '_ {
-        ready(Err(unavailable()))
-    }
+/// The runner endpoints and the dispatch in front of the API.
+#[derive(Clone)]
+pub struct RunnerEndpoints {
+    service: Router,
 }
 
-impl WorkflowDispatcher for NoServices {
-    fn resolve_ref(&self, _repo: u64, _ref: String) -> impl Future<Output = Option<String>> + Send + '_ {
-        ready(None)
+impl RunnerEndpoints {
+    /// The runner endpoints over `full`.
+    ///
+    /// # Parameters:
+    /// - `full`: the application state.
+    ///
+    /// # Returns
+    /// The dispatcher.
+    pub fn new(full: Arc<Full>) -> Self {
+        Self { service: Service::<Full>::routes().with_state(full) }
     }
-    fn has_dispatch_trigger(&self, _repo: u64, _path: String, _qualified_ref: String) -> impl Future<Output = bool> + Send + '_ {
-        ready(false)
-    }
-    fn dispatch(
-        &self,
-        _repo: u64,
-        _actor_id: u64,
-        _path: String,
-        _qualified_ref: String,
-        _inputs: Value,
-    ) -> impl Future<Output = Result<u64, Upstream>> + Send + '_ {
-        ready(Err(unavailable()))
+
+    /// Middleware: requests [`ServicePath::matches`] classifies as the
+    /// runner's go to the runner endpoints, everything else to the API.
+    ///
+    /// # Parameters:
+    /// - `host`: the runner endpoints.
+    /// - `req`: the request.
+    /// - `next`: the API.
+    ///
+    /// # Returns
+    /// The response.
+    pub async fn dispatch(State(host): State<RunnerEndpoints>, req: Request, next: Next) -> Response {
+        if ServicePath::matches(req.method(), req.uri().path(), req.headers()) {
+            return host.service.oneshot(req).await.unwrap_or_else(|e| match e {});
+        }
+        next.run(req).await
     }
 }
 
@@ -160,14 +252,14 @@ impl ActionsBackend for Full {
     type Authn = TokenAuthenticator<AnyTokens>;
     type Authz = AppAuthz;
     type Dir = StoreDirectory<AnyRepos>;
-    type Store = MemActionsStore;
-    type Runs = MemRuns;
-    type RunSvc = NoServices;
-    type Runners = MemRunners;
-    type Signer = NoServices;
-    type Keys = RepoSecretKeys;
+    type Store = Full;
+    type Runs = Full;
+    type RunSvc = Full;
+    type Runners = ActionsEngine;
+    type Signer = ActionsEngine;
+    type Keys = ActionsEngine;
     type Creds = MemCredentials;
-    type Dispatch = NoServices;
+    type Dispatch = Full;
     type Settings = MemActionsConfig;
     type Caches = MemCaches;
     type Orgs = AnyOrgs;
@@ -182,29 +274,29 @@ impl ActionsBackend for Full {
     fn directory(&self) -> &Self::Dir {
         &self.core.directory
     }
-    fn store(&self) -> &MemActionsStore {
-        &self.repo.actions.store
+    fn store(&self) -> &Full {
+        self
     }
-    fn runs(&self) -> &MemRuns {
-        &self.repo.actions.runs
+    fn runs(&self) -> &Full {
+        self
     }
-    fn run_service(&self) -> &NoServices {
-        &self.repo.actions.services
+    fn run_service(&self) -> &Full {
+        self
     }
-    fn runners(&self) -> &MemRunners {
-        &self.repo.actions.runners
+    fn runners(&self) -> &ActionsEngine {
+        &self.repo.actions.engine
     }
-    fn signer(&self) -> &NoServices {
-        &self.repo.actions.services
+    fn signer(&self) -> &ActionsEngine {
+        &self.repo.actions.engine
     }
-    fn keys(&self) -> &RepoSecretKeys {
-        &self.repo.actions.keys
+    fn keys(&self) -> &ActionsEngine {
+        &self.repo.actions.engine
     }
     fn credentials(&self) -> &MemCredentials {
         &self.repo.actions.credentials
     }
-    fn dispatcher(&self) -> &NoServices {
-        &self.repo.actions.services
+    fn dispatcher(&self) -> &Full {
+        self
     }
     fn config(&self) -> &ApiConfig {
         self.api_config()
@@ -247,53 +339,26 @@ impl ActionsBackend for Full {
     fn repo_public(&self, repo: RepoId) -> bool {
         super::repo_is_public(self, repo)
     }
+    /// Runs held for a fork pull request approval are released only by
+    /// `POST .../approve`, never by a re-run.
+    fn run_flags(&self, _repo: RepoId) -> RunFlags {
+        RunFlags { hold_untrusted_workflows: true, ..RunFlags::default() }
+    }
     fn user_json(&self, user_id: u64) -> Value {
         crate::mount::people::simple_user_json(self, user_id)
     }
     fn repository_json(&self, repo: RepoId) -> Value {
         super::simple_repository_json(self, repo).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null)
     }
+    fn team_json(&self, team: u64) -> Value {
+        super::environments::EnvironmentLookups::team_json(self, team)
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or(Value::Null)
+    }
     /// The environments of `gitvault-api-environments`.
     fn environment_id(&self, repo: u64, name: String) -> impl Future<Output = Result<Option<u64>, StorageError>> + Send + '_ {
         use gitvault_environments::EnvironmentStore;
         let found = self.repo.environments.environments.find(repo, name);
         async move { Ok(found.await?.map(|e| e.id)) }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn key(keys: &RepoSecretKeys, owner: SecretOwner) -> (u64, PublicKey) {
-        let f = keys.current_key(owner);
-        let mut f = std::pin::pin!(f);
-        match f.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
-            std::task::Poll::Ready(k) => k.unwrap(),
-            std::task::Poll::Pending => unreachable!(),
-        }
-    }
-
-    #[test]
-    fn keys_are_random_per_owner_and_stable() {
-        let keys = RepoSecretKeys::default();
-        let (id1, k1) = key(&keys, SecretOwner::Repository(1));
-        let (id2, k2) = key(&keys, SecretOwner::Repository(2));
-        assert_ne!(k1.key, k2.key);
-        assert_ne!(id1, id2);
-        assert_eq!(k1.key_id, id1.to_string());
-        assert_eq!(key(&keys, SecretOwner::Repository(1)), (id1, k1.clone()));
-        let raw = gitvault_actions::secrets::base64_strict_decode(&k1.key).unwrap();
-        assert_eq!(raw.len(), 32);
-        // A second process (another store) gets other keys.
-        assert_ne!(key(&RepoSecretKeys::default(), SecretOwner::Repository(1)).1.key, k1.key);
-    }
-
-    #[tokio::test]
-    async fn no_services_issue_nothing() {
-        let s = NoServices;
-        assert!(s.sign(1, "repo:1", 0).await.is_err());
-        assert!(s.dispatch(1, 1, "p".into(), "refs/heads/main".into(), Value::Null).await.is_err());
-        assert!(s.resolve_ref(1, "main".into()).await.is_none());
     }
 }

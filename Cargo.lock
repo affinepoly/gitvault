@@ -1721,6 +1721,8 @@ dependencies = [
  "crc32fast",
  "flate2",
  "gitvault-actions",
+ "gitvault-actions-engine",
+ "gitvault-actions-service",
  "gitvault-activity",
  "gitvault-api",
  "gitvault-api-accounts",
@@ -1809,6 +1811,7 @@ dependencies = [
  "gitvault-web-signin",
  "gitvault-web-sso",
  "gitvault-webhooks",
+ "gitvault-workflows",
  "hex",
  "http-body-util",
  "rcgen",
@@ -2327,6 +2330,7 @@ name = "gitvault-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "gitvault-actions-service",
  "gitvault-api",
  "gitvault-app",
  "gitvault-auth",

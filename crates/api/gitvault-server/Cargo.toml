@@ -16,6 +16,7 @@ saml = ["gitvault-app/saml"]
 [dependencies]
 gitvault-api = { path = "../gitvault-api" }
 gitvault-app = { path = "../gitvault-app" }
+gitvault-actions-service = { path = "../gitvault-actions-service" }
 gitvault-git = { path = "../../adapters/gitvault-git" }
 gitvault-core = { path = "../../core/gitvault-core" }
 gitvault-auth = { path = "../../domain/gitvault-auth" }
