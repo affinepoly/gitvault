@@ -8,7 +8,9 @@ Serves `web/dist` when it exists (the Vite build output), otherwise `web/`
 `--root DIR` overrides the directory.
 
 `/api/repositories/1` is forwarded as `/repositories/1` (GET, HEAD, POST, PUT,
-PATCH and DELETE, with the request body). `/avatars/*` (GET, HEAD) is forwarded
+PATCH and DELETE, with the request body), with the session cookie and CSRF
+header of web sign-in (`/api/session`, `/api/login/oauth/authorize`, ...); the
+client address goes along as `X-Client-IP`. `/avatars/*` (GET, HEAD) is forwarded
 unchanged: on an IP or localhost base the API renders avatar URLs as
 `{web base}/avatars/u/{id}`. Standard library only.
 
@@ -52,7 +54,10 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 DIST = os.path.join(HERE, "dist")
 ROOT = DIST if os.path.isfile(os.path.join(DIST, "index.html")) else HERE
-FORWARD_REQ = ("Authorization", "Accept", "If-None-Match", "Content-Type", "X-GitVault-Api-Version")
+# Cookie, Scoped-CSRF-Token and Sec-Fetch-Site carry the browser session and its CSRF checks
+# (web sign-in); Set-Cookie answers pass back unchanged.
+FORWARD_REQ = ("Authorization", "Accept", "If-None-Match", "Content-Type", "X-GitVault-Api-Version",
+               "Cookie", "Scoped-CSRF-Token", "Sec-Fetch-Site", "User-Agent")
 PROXIED = ("/api/", "/avatars/")
 DROP_RESP = {"transfer-encoding", "connection", "content-encoding", "content-length", "server", "date"}
 MAX_BODY = 64 * 1024 * 1024  # request bodies forwarded to the API
@@ -319,6 +324,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         for h in FORWARD_REQ:
             if self.headers.get(h):
                 req.add_header(h, self.headers[h])
+        # The browser's address, for sign-in limits (gitvault-server reads it only with
+        # GITVAULT_TRUST_CLIENT_IP_HEADER=true); a client-sent value is never forwarded.
+        req.add_header("X-Client-IP", self.client_address[0])
         try:
             resp = _opener.open(req, timeout=30)
         except urllib.error.HTTPError as e:
