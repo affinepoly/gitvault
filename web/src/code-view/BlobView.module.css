@@ -28,10 +28,24 @@
   min-width: 0;
 }
 
+/* The actions keep their size; the file info gives way (legacy hid it on narrow screens). */
+.HeaderRight {
+  flex-shrink: 0;
+}
+
 .Meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: var(--text-body-size-small);
   color: var(--fgColor-muted);
   white-space: nowrap;
+}
+
+@media (max-width: 543.98px) {
+  .Meta {
+    display: none;
+  }
 }
 
 .Code {

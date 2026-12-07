@@ -69,6 +69,8 @@
   margin-bottom: var(--base-size-8);
   font-size: var(--text-title-size-medium, 20px);
   color: var(--fgColor-default);
+  /* Long names (up to 255 characters, no spaces) wrap instead of widening the page. */
+  overflow-wrap: anywhere;
 }
 
 .form {
