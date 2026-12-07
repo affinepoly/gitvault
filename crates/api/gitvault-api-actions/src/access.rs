@@ -130,6 +130,13 @@ pub const WRITE_VARIABLES: Need = Need {
     action: Action::WriteVariables,
     forbid_message: "You must have repository write permissions or have the repository variables fine-grained permission.",
 };
+/// `:read/write_environment_secrets` and `_variables`
+/// (`environment_secrets_reader` / `_writer`, `environment_variables_reader`
+/// / `_writer`, roles.rb:3958-3984, 4246-4272): never public; users need
+/// write; classic tokens `repo`; granular `environments`. No
+/// `forbid_message`, so the default.
+pub const READ_ENVIRONMENT_CREDENTIALS: Need = Need { action: Action::ReadEnvironments, forbid_message: DEFAULT_FORBID };
+pub const WRITE_ENVIRONMENT_CREDENTIALS: Need = Need { action: Action::WriteEnvironments, forbid_message: DEFAULT_FORBID };
 /// `:read/write_actions_runners_repo` (actions_ci_cd_errors.rb:14-15).
 pub const READ_RUNNERS: Need = Need {
     action: Action::AdminRepo,

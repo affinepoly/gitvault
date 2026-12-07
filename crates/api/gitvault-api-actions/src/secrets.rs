@@ -16,12 +16,13 @@ use gitvault_actions::variables::{validate_update, DEFAULT_VARIABLES_PER_PAGE, M
 use gitvault_api::response::ApiError;
 use gitvault_core::ports::RepoInfo;
 
+use gitvault_core::auth::Action;
+
 use crate::access::{
-    domain, empty, enter, json, paginate, respond, storage, time, with_link, Need, Req, READ_SECRETS, READ_VARIABLES, WRITE_SECRETS,
-    WRITE_VARIABLES,
+    domain, empty, enter, json, paginate, respond, storage, time, with_link, Need, Req, READ_ENVIRONMENT_CREDENTIALS, READ_SECRETS,
+    READ_VARIABLES, WRITE_ENVIRONMENT_CREDENTIALS, WRITE_SECRETS, WRITE_VARIABLES,
 };
 use crate::body;
-use crate::ports::ActionsStore;
 use crate::ActionsBackend;
 
 /// `rescue_from_secrets_errors` / `rescue_from_variables_errors`: Kredz
@@ -41,13 +42,21 @@ async fn owner<B: ActionsBackend>(b: &B, r: &Req, repo: &RepoInfo) -> Result<Sec
     match r.path.get("environment") {
         None => Ok(SecretOwner::Repository(repo.id.get())),
         Some(name) => {
-            let env = b.store().environment_id(repo.id.get(), name.clone()).await.map_err(storage)?.ok_or_else(ApiError::not_found)?;
+            let env = b.environment_id(repo.id.get(), name.clone()).await.map_err(storage)?.ok_or_else(ApiError::not_found)?;
             Ok(SecretOwner::Environment { repository_id: repo.id.get(), environment_id: env })
         }
     }
 }
 
+/// The caller and the repository for a credential endpoint. Environment
+/// credentials need the `environments` permission instead of `secrets` or
+/// `actions_variables`.
 async fn enter_owner<B: ActionsBackend>(b: &B, r: &Req, need: Need) -> Result<(u64, RepoInfo, SecretOwner), ApiError> {
+    let need = match (r.path.contains_key("environment"), need.action) {
+        (false, _) => need,
+        (true, Action::ReadSecrets | Action::ReadVariables) => READ_ENVIRONMENT_CREDENTIALS,
+        (true, _) => WRITE_ENVIRONMENT_CREDENTIALS,
+    };
     let (p, repo) = enter(b, r, need).await?;
     let o = owner(b, r, &repo).await?;
     Ok((p.actor_id().unwrap_or(0), repo, o))
