@@ -28,6 +28,7 @@ mod org_secrets;
 pub mod ports;
 mod reply;
 mod required_workflows;
+mod run_reviews;
 mod runners;
 mod runs;
 mod scope;
@@ -55,7 +56,9 @@ use gitvault_core::ports::RepoDirectory;
 use gitvault_core::StorageError;
 
 pub use memory::{MemActionsBackend, MemActionsStore, MemDispatcher};
-pub use ports::{ActionsStore, OrgRepo, WorkflowDispatcher};
+pub use ports::{
+    ActionsStore, DeploymentReview, EnvironmentRef, OrgRepo, PendingDeployment, ReviewRequest, ReviewerRef, WorkflowDispatcher,
+};
 
 use caches::CachesApi;
 use oidc::OidcApi;
@@ -63,6 +66,7 @@ use org_permissions::OrgPermissionsApi as P;
 use org_runners::OrgRunnersApi as N;
 use org_secrets::OrgSecretsApi;
 use required_workflows::RequiredWorkflowsApi as W;
+use run_reviews::RunReviewsApi as V;
 use settings::RepoSettingsApi as S;
 
 /// Everything the Actions endpoints need.
@@ -170,6 +174,17 @@ pub trait ActionsBackend: Send + Sync + 'static {
     fn repository_json(&self, _repo: RepoId) -> Value {
         Value::Null
     }
+    /// `team_hash(team)`, for deployment reviewers.
+    ///
+    /// # Parameters:
+    /// - `team`: the team id.
+    ///
+    /// # Returns
+    /// The JSON; `null` by default.
+    fn team_json(&self, team: u64) -> Value {
+        let _ = team;
+        Value::Null
+    }
 
     /// The environment id for a name (`Environment.find_by(repository:,
     /// name:)`), for environment secrets and variables.
@@ -199,11 +214,12 @@ pub fn routes<B: ActionsBackend>() -> Router<Arc<B>> {
 ///
 /// - workflow dispatch, and approve / rerun / retry / rerun-failed-jobs /
 ///   cancel / force-cancel: Launch ([`WorkflowDispatcher`], `RunService`);
-/// - runner registration and removal tokens: the token signer
-///   (`TokenSigner`);
-/// - run log downloads: the results service, and `:read_actions_downloads`
-///   (never public, `actions_access.rb:17-22`), which the core does not
-///   model.
+/// - runner registration and removal tokens (repository and
+///   organization): the token signer (`TokenSigner`);
+/// - run and job log downloads: the results service, and
+///   `:read_actions_downloads` (never public, `actions_access.rb:17-22`),
+///   which the core does not model;
+/// - pending deployment reviews and the run's reviews: the run engine.
 ///
 /// Environment secrets and variables are store routes: they need the
 /// granular `environments` permission (`ReadEnvironments` /
@@ -326,7 +342,14 @@ fn build<B: ActionsBackend>(all: bool) -> Router<Arc<B>> {
         .route(&format!("{r}/actions/runs/{{run_id}}/cancel"), post(runs::cancel::<B>))
         .route(&format!("{r}/actions/runs/{{run_id}}/force-cancel"), post(runs::force_cancel::<B>))
         .route(&format!("{r}/actions/runners/registration-token"), post(runners::registration_token::<B>))
-        .route(&format!("{r}/actions/runners/remove-token"), post(runners::remove_token::<B>));
+        .route(&format!("{r}/actions/runners/remove-token"), post(runners::remove_token::<B>))
+        // jobs.rb, deployment_requests.rb, workflow_runs.rb (reviews)
+        .route(&format!("{r}/actions/jobs/{{job_id}}/logs"), get(V::job_logs::<B>))
+        .route(&format!("{r}/actions/runs/{{run_id}}/pending_deployments"), get(V::pending::<B>).post(V::review::<B>))
+        .route(&format!("{r}/actions/runs/{{run_id}}/approvals"), get(V::approvals::<B>))
+        // organization_runners.rb
+        .route("/organizations/{org}/actions/runners/registration-token", post(N::registration_token::<B>))
+        .route("/organizations/{org}/actions/runners/remove-token", post(N::remove_token::<B>));
     router
 }
 

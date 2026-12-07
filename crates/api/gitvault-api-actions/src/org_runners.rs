@@ -14,13 +14,14 @@ use serde::Serialize;
 use serde_json::Value;
 
 use gitvault_actions::ports::RunnerService;
-use gitvault_actions::runners::{sanitize_labels, GroupVisibility, Runner, RunnerGroup, RunnerOwner, DEFAULT_GROUP_ID};
+use gitvault_actions::runners::{sanitize_labels, GroupVisibility, Runner, RunnerGroup, RunnerOwner, RunnerTokenKind, DEFAULT_GROUP_ID};
+use gitvault_actions::service;
 use gitvault_api::response::ApiError;
 use gitvault_api::shared::request::parse_repo_id;
 use gitvault_core::auth::account;
 use gitvault_core::ports::RepoDirectory;
 
-use crate::access::{domain, empty, json, paginate, with_link, Req};
+use crate::access::{domain, empty, json, paginate, time_ms, with_link, Req};
 use crate::body::{self, Json};
 use crate::reply::{Fail, Reply};
 use crate::runners::{custom_ids, labels_response, runner_body, upstream, RunnerBody};
@@ -515,6 +516,47 @@ impl OrgRunnersApi {
     /// The response.
     pub async fn remove_group_repository<B: ActionsBackend>(State(b): State<Arc<B>>, r: Req) -> Response {
         Self::change_repository(b, r, false).await
+    }
+
+    async fn token<B: ActionsBackend>(b: Arc<B>, r: Req, kind: RunnerTokenKind) -> Response {
+        Reply::run(b.config(), async {
+            let s = OrgScope::enter(&*b, &r, WRITE).await?;
+            let user = s.principal.actor_id().ok_or_else(|| ApiError::new(401, "Requires authentication"))?;
+            let t = service::issue_runner_token(b.signer(), Self::owner(&s), user, kind, b.now()).await.map_err(domain)?;
+            #[derive(Serialize)]
+            struct Body {
+                token: String,
+                expires_at: String,
+            }
+            Ok(json(201, &Body { token: t.token, expires_at: time_ms(t.expires_at) }))
+        })
+        .await
+    }
+
+    /// actions/create-registration-token-for-org (N:17-40): a one-hour
+    /// token that registers a runner for the organization.
+    ///
+    /// # Parameters:
+    /// - `b`: the backend.
+    /// - `r`: the request.
+    ///
+    /// # Returns
+    /// The response.
+    pub async fn registration_token<B: ActionsBackend>(State(b): State<Arc<B>>, r: Req) -> Response {
+        Self::token(b, r, RunnerTokenKind::Registration).await
+    }
+
+    /// actions/create-remove-token-for-org (N:106-128): a one-hour token
+    /// that only removes runners of the organization.
+    ///
+    /// # Parameters:
+    /// - `b`: the backend.
+    /// - `r`: the request.
+    ///
+    /// # Returns
+    /// The response.
+    pub async fn remove_token<B: ActionsBackend>(State(b): State<Arc<B>>, r: Req) -> Response {
+        Self::token(b, r, RunnerTokenKind::Removal).await
     }
 
     /// actions/list-self-hosted-runners-for-org (N:185-217): `name`

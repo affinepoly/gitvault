@@ -202,16 +202,29 @@ pub async fn delete<B: ActionsBackend>(State(b): State<Arc<B>>, r: Req) -> Respo
 }
 
 async fn logs_redirect<B: ActionsBackend>(b: &B, r: &Req, attempt: Option<u32>) -> Result<Response, ApiError> {
-    let (_, repo) = enter(b, r, READ_ACTIONS).await?;
+    let (p, repo) = enter(b, r, READ_ACTIONS).await?;
+    // Log downloads are never anonymous, even on public repositories.
+    if p.actor_id().is_none() {
+        return Err(ApiError::not_found());
+    }
     let run = load_run(b, &repo, r.p("run_id")).await?;
+    if let Some(zip) = b.store().logs_archive(repo.id.get(), run.id, attempt).await.map_err(storage)? {
+        let mut res = (StatusCode::OK, zip).into_response();
+        res.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/zip"));
+        let name = format!("attachment; filename=logs_{}.zip", run.id);
+        res.headers_mut().insert(header::CONTENT_DISPOSITION, HeaderValue::from_str(&name).map_err(|_| ApiError::status(500))?);
+        return Ok(res);
+    }
     let url = b.store().logs_url(repo.id.get(), run.id, attempt).await.map_err(storage)?.ok_or_else(ApiError::not_found)?;
     let mut res = StatusCode::FOUND.into_response();
     res.headers_mut().insert(header::LOCATION, HeaderValue::from_str(&url).map_err(|_| ApiError::status(500))?);
     Ok(res)
 }
 
-/// actions/download-workflow-run-logs (workflow_runs.rb:284): a 302 to the
-/// results service URL from [`ActionsStore::logs_url`].
+/// actions/download-workflow-run-logs (workflow_runs.rb:284): the archive
+/// itself (200, `application/zip`) when the store serves it
+/// ([`ActionsStore::logs_archive`]), else a 302 to the results service URL
+/// from [`ActionsStore::logs_url`].
 pub async fn logs<B: ActionsBackend>(State(b): State<Arc<B>>, r: Req) -> Response {
     respond(b.config(), logs_redirect(&*b, &r, None)).await
 }

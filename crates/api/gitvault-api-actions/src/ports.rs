@@ -8,6 +8,7 @@ use std::future::Future;
 use serde_json::Value;
 
 use gitvault_actions::ports::Upstream;
+use gitvault_actions::ActionsError;
 use gitvault_actions::run::{Conclusion, Status};
 use gitvault_actions::storage::Artifact;
 use gitvault_actions::workflow::Workflow;
@@ -73,6 +74,59 @@ pub struct OrgRepo {
     pub json: Value,
 }
 
+/// An environment as `simple_environment_hash` renders it
+/// (environments_dependency.rb:54-68).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EnvironmentRef {
+    pub id: u64,
+    pub name: String,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    pub can_admins_bypass: bool,
+}
+
+/// A required reviewer of a pending deployment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReviewerRef {
+    /// A user, by id.
+    User(u64),
+    /// A team, by id.
+    Team(u64),
+}
+
+/// A deployment of a run waiting on an environment's protection rules
+/// (`graphql_deployment_request_hash`, deployment_requests_dependency.rb:26-37).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingDeployment {
+    pub environment: EnvironmentRef,
+    /// The wait timer, in minutes (0 without one).
+    pub wait_timer: u32,
+    pub wait_timer_started_at: Option<Timestamp>,
+    /// The caller may approve or reject it.
+    pub current_user_can_approve: bool,
+    pub reviewers: Vec<ReviewerRef>,
+}
+
+/// A review of a run's pending deployments (`gate_approval_log_hash`,
+/// workflows_dependency.rb:74-83).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeploymentReview {
+    pub user_id: u64,
+    /// `approved` or `rejected`.
+    pub state: String,
+    pub comment: String,
+    pub environments: Vec<EnvironmentRef>,
+}
+
+/// What `POST .../pending_deployments` asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReviewRequest {
+    pub environment_ids: Vec<u64>,
+    /// `state: approved` (else `rejected`).
+    pub approve: bool,
+    pub comment: String,
+}
+
 /// Rails-owned rows and settings read by the endpoints.
 pub trait ActionsStore: Send + Sync {
     /// Non-deleted workflows of a repository, by id.
@@ -96,6 +150,98 @@ pub trait ActionsStore: Send + Sync {
         -> impl Future<Output = Result<Option<String>, StorageError>> + Send + '_;
     /// Deletes a run's logs. `true` when something was deleted.
     fn delete_logs(&self, repo: u64, run_id: u64) -> impl Future<Output = Result<bool, StorageError>> + Send + '_;
+
+    /// The ZIP archive of a run attempt's logs, when the store serves it
+    /// itself rather than through [`ActionsStore::logs_url`].
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository id.
+    /// - `run_id`: the run.
+    /// - `attempt`: the attempt; `None` for the latest.
+    ///
+    /// # Returns
+    /// The archive bytes, or `None` (the default) to fall back to
+    /// [`ActionsStore::logs_url`].
+    ///
+    /// # Errors
+    /// The store failed.
+    fn logs_archive(&self, repo: u64, run_id: u64, attempt: Option<u32>)
+        -> impl Future<Output = Result<Option<Vec<u8>>, StorageError>> + Send + '_ {
+        let _ = (repo, run_id, attempt);
+        std::future::ready(Ok(None))
+    }
+
+    /// A job's log as plain text.
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository id.
+    /// - `job_id`: the job.
+    ///
+    /// # Returns
+    /// The log, or `None` when the job or its log does not exist (the
+    /// default).
+    ///
+    /// # Errors
+    /// The store failed.
+    fn job_log(&self, repo: u64, job_id: u64) -> impl Future<Output = Result<Option<Vec<u8>>, StorageError>> + Send + '_ {
+        let _ = (repo, job_id);
+        std::future::ready(Ok(None))
+    }
+
+    /// The deployments of a run waiting for a review.
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository id.
+    /// - `run_id`: the run.
+    /// - `user`: the caller, for `current_user_can_approve`.
+    ///
+    /// # Returns
+    /// The pending deployments (none by default).
+    ///
+    /// # Errors
+    /// The store failed.
+    fn pending_deployments(&self, repo: u64, run_id: u64, user: Option<u64>)
+        -> impl Future<Output = Result<Vec<PendingDeployment>, StorageError>> + Send + '_ {
+        let _ = (repo, run_id, user);
+        std::future::ready(Ok(Vec::new()))
+    }
+
+    /// Approves or rejects pending deployments of a run.
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository id.
+    /// - `run_id`: the run.
+    /// - `user`: the reviewer.
+    /// - `review`: the decision.
+    ///
+    /// # Returns
+    /// The environments reviewed.
+    ///
+    /// # Errors
+    /// [`ActionsError::Invalid`] when an environment does not wait for the
+    /// user's review; [`ActionsError::NotFound`] by default.
+    fn review_deployments(&self, repo: u64, run_id: u64, user: u64, review: ReviewRequest)
+        -> impl Future<Output = Result<Vec<EnvironmentRef>, ActionsError>> + Send + '_ {
+        let _ = (repo, run_id, user, review);
+        std::future::ready(Err(ActionsError::NotFound))
+    }
+
+    /// The reviews of a run's deployments, newest first.
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository id.
+    /// - `run_id`: the run.
+    ///
+    /// # Returns
+    /// The reviews (none by default).
+    ///
+    /// # Errors
+    /// The store failed.
+    fn deployment_reviews(&self, repo: u64, run_id: u64)
+        -> impl Future<Output = Result<Vec<DeploymentReview>, StorageError>> + Send + '_ {
+        let _ = (repo, run_id);
+        std::future::ready(Ok(Vec::new()))
+    }
 }
 
 /// Git ref resolution, workflow file parsing and Launch's `run_workflow`
