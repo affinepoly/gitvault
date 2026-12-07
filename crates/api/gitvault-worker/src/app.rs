@@ -8,6 +8,8 @@ use gitvault_core::ports::{RefStore, Transactional};
 use gitvault_core::StorageError;
 use gitvault_jobs::reconcile::{HistoryLookup, ReconcileReport, ReconcileStore, Reconciler, RefLog};
 use gitvault_jobs::{AttemptStore, Clock, LeaseStore, OutboxWorker, Shutdown, TickReport};
+use gitvault_code_scanning::ports::CodeScanningEnv;
+use gitvault_code_scanning::worker::{SarifTick, SarifWorker};
 use gitvault_pages::engine::queue::BuildQueue;
 use gitvault_pages::engine::worker::{BuildTick, BuildWorker, RunJob};
 use gitvault_webhooks::consumer::DeliveryLog;
@@ -94,6 +96,24 @@ where
 {
     type Report = BuildTick;
     fn once<'a>(&'a self, shutdown: &'a Shutdown) -> impl Future<Output = Result<BuildTick, StorageError>> + 'a {
+        self.drain(shutdown)
+    }
+    fn forever(&self, shutdown: Shutdown) -> impl Future<Output = ()> + '_ {
+        self.clone().run(shutdown)
+    }
+}
+
+/// The SARIF processing worker (`gitvault_code_scanning::worker`). Not
+/// wired in `main.rs` until the code scanning stores have MySQL adapters
+/// (`config` refuses the `code-scanning` consumer); the server processes
+/// uploads in process meanwhile.
+impl<E, C> Service for Arc<SarifWorker<E, C>>
+where
+    E: CodeScanningEnv + 'static,
+    C: Clock + 'static,
+{
+    type Report = SarifTick;
+    fn once<'a>(&'a self, shutdown: &'a Shutdown) -> impl Future<Output = Result<SarifTick, StorageError>> + 'a {
         self.drain(shutdown)
     }
     fn forever(&self, shutdown: Shutdown) -> impl Future<Output = ()> + '_ {

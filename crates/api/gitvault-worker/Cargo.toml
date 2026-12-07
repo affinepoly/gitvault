@@ -13,6 +13,7 @@ gitvault-secrets = { path = "../../core/gitvault-secrets" }
 gitvault-git = { path = "../../adapters/gitvault-git" }
 gitvault-notify = { path = "../../domain/gitvault-notify" }
 gitvault-pages = { path = "../../domain/gitvault-pages" }
+gitvault-code-scanning = { path = "../../domain/gitvault-code-scanning" }
 gitvault-repos = { path = "../../domain/gitvault-repos" }
 gitvault-users = { path = "../../domain/gitvault-users" }
 gitvault-webhooks = { path = "../../domain/gitvault-webhooks" }
