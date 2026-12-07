@@ -17,6 +17,15 @@ pub struct VerifiedAssertion {
     pub attributes: UserData,
     /// `SessionNotOnOrAfter`, Unix seconds, when the IdP sent one.
     pub session_expires_at: Option<i64>,
+    /// The assertion's `ID` (the replay cache key, with the issuer).
+    pub assertion_id: String,
+    /// The assertion's `Issuer`.
+    pub issuer: String,
+    /// `SubjectConfirmationData/@InResponseTo`, the AuthnRequest it
+    /// answers; `None` for an IdP-initiated assertion.
+    pub in_response_to: Option<String>,
+    /// The end of the assertion's validity (`NotOnOrAfter`), Unix seconds.
+    pub not_on_or_after: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

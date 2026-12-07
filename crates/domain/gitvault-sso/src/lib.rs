@@ -15,6 +15,9 @@
 //!   `X-GitVault-SSO` header, and partial results on lists.
 //! - [`session`]: SSO sessions.
 //! - [`assertion`]: the SAML assertion verification port (fails closed).
+//! - [`login`]: SAML and OIDC sign-in request state: `RelayState` and
+//!   `state` bound to the browser, `InResponseTo`, the assertion replay
+//!   cache and the OIDC `nonce`.
 //! - [`store`]: ports; [`memory`]: in-memory adapters.
 //! - [`json`]: an insertion-ordered JSON value (SCIM bodies keep key order).
 //!
@@ -41,6 +44,7 @@ pub mod group;
 pub mod identity;
 pub mod ids;
 pub mod json;
+pub mod login;
 pub mod memory;
 pub mod provider;
 pub mod provisioning;

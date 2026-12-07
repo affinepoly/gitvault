@@ -85,6 +85,18 @@ impl SecretToken {
         buf
     }
 
+    /// The PKCE S256 challenge of a verifier (RFC 7636): URL-safe Base64
+    /// of its SHA-256, unpadded.
+    ///
+    /// # Parameters:
+    /// - `verifier`: the code verifier.
+    ///
+    /// # Returns
+    /// The challenge (43 characters).
+    pub fn s256(verifier: &str) -> String {
+        URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
+    }
+
     /// Constant-time equality of two byte strings.
     ///
     /// # Parameters:
