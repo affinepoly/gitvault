@@ -131,7 +131,6 @@ DELETE	/repositories/:repository_id/announcement
 DELETE	/repositories/:repository_id/automated-security-fixes
 DELETE	/repositories/:repository_id/bypass-responses/secret-scanning/:bypass_response_id
 DELETE	/repositories/:repository_id/cli_internal/pulls/stacks/:stack_id
-DELETE	/repositories/:repository_id/code-scanning/analyses/:analysis_id
 DELETE	/repositories/:repository_id/code-scanning/codeql/databases/:language
 DELETE	/repositories/:repository_id/codespaces/secrets/:name
 DELETE	/repositories/:repository_id/collaborators/:username
@@ -550,7 +549,6 @@ GET	/organizations/:organization_id/bypass-requests/secret-scanning
 GET	/organizations/:organization_id/campaigns
 GET	/organizations/:organization_id/campaigns/:campaign_number
 GET	/organizations/:organization_id/code-scanning/ai-scan
-GET	/organizations/:organization_id/code-scanning/alerts
 GET	/organizations/:organization_id/code-security/configurations
 GET	/organizations/:organization_id/code-security/configurations/:configuration_id
 GET	/organizations/:organization_id/code-security/configurations/:configuration_id/repositories
@@ -717,19 +715,12 @@ GET	/repositories/:repository_id/code-quality/findings
 GET	/repositories/:repository_id/code-quality/findings/:finding_number
 GET	/repositories/:repository_id/code-quality/setup
 GET	/repositories/:repository_id/code-scanning/ai-scan
-GET	/repositories/:repository_id/code-scanning/alerts
-GET	/repositories/:repository_id/code-scanning/alerts/:alert_number
 GET	/repositories/:repository_id/code-scanning/alerts/:alert_number/autofix
-GET	/repositories/:repository_id/code-scanning/alerts/:alert_number/instances
-GET	/repositories/:repository_id/code-scanning/analyses
-GET	/repositories/:repository_id/code-scanning/analyses/:analysis_id
 GET	/repositories/:repository_id/code-scanning/codeql-action/features
 GET	/repositories/:repository_id/code-scanning/codeql/databases
 GET	/repositories/:repository_id/code-scanning/codeql/databases/:language
 GET	/repositories/:repository_id/code-scanning/codeql/variant-analyses/:codeql_variant_analysis_id
 GET	/repositories/:repository_id/code-scanning/codeql/variant-analyses/:codeql_variant_analysis_id/repositories/:variant_analysis_repo_id
-GET	/repositories/:repository_id/code-scanning/default-setup
-GET	/repositories/:repository_id/code-scanning/sarifs/:sarif_id
 GET	/repositories/:repository_id/code-security-configuration
 GET	/repositories/:repository_id/codeowners/errors
 GET	/repositories/:repository_id/codespaces
@@ -988,11 +979,9 @@ PATCH	/repositories/:repository_id/check-suites/preferences
 PATCH	/repositories/:repository_id/code-quality/adjust
 PATCH	/repositories/:repository_id/code-quality/setup
 PATCH	/repositories/:repository_id/code-scanning/ai-scan
-PATCH	/repositories/:repository_id/code-scanning/alerts/:alert_number
 PATCH	/repositories/:repository_id/code-scanning/codeql/databases/:language/:upload_id
 PATCH	/repositories/:repository_id/code-scanning/codeql/variant-analyses/:codeql_variant_analysis_id/repositories
 PATCH	/repositories/:repository_id/code-scanning/codeql/variant-analyses/:codeql_variant_analysis_id/repositories/:variant_analysis_repo_id/status
-PATCH	/repositories/:repository_id/code-scanning/default-setup
 PATCH	/repositories/:repository_id/code-scanning/default-setup/adjust
 PATCH	/repositories/:repository_id/dependabot/alerts/:alert_number
 PATCH	/repositories/:repository_id/dismissal-requests/code-scanning/:alert_number
@@ -1314,7 +1303,6 @@ POST	/repositories/:repository_id/code-scanning/alerts/:alert_number/autofix
 POST	/repositories/:repository_id/code-scanning/alerts/:alert_number/autofix/commits
 POST	/repositories/:repository_id/code-scanning/codeql/databases/:language/policies
 POST	/repositories/:repository_id/code-scanning/codeql/variant-analyses
-POST	/repositories/:repository_id/code-scanning/sarifs
 POST	/repositories/:repository_id/codespaces
 POST	/repositories/:repository_id/copilot_internal/embeddings_index
 POST	/repositories/:repository_id/dismissal-requests/dependabot/:alert_number

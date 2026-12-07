@@ -12,7 +12,8 @@
 //! (store routes: no dispatch, run mutations, runner tokens or log
 //! downloads), [`environments`] (deployment environments; their secrets
 //! and variables are Actions routes), [`webhooks`] (repository and
-//! organization hooks).
+//! organization hooks), [`code_scanning`] (the code scanning routes of
+//! `gitvault-api-security`: SARIF uploads, alerts, analyses).
 //!
 //! Not mounted:
 //! - `gitvault-api-wikis`: its one route, `POST /internal/wikis/audits`,
@@ -36,6 +37,7 @@ use crate::state::{Core, Full};
 pub mod actions;
 pub mod archives;
 pub mod checks;
+pub mod code_scanning;
 pub mod contents;
 pub mod dependency_graph;
 pub mod environments;
@@ -52,6 +54,7 @@ use gitvault_api_wikis as _;
 
 pub struct Stores {
     pub checks: checks::Stores,
+    pub code_scanning: code_scanning::Stores,
     pub contents: contents::Stores,
     pub archives: archives::Stores,
     pub release_assets: release_assets::Stores,
@@ -69,6 +72,7 @@ impl Stores {
     pub fn new(core: &Arc<Core>) -> Self {
         Stores {
             checks: checks::Stores::default(),
+            code_scanning: code_scanning::Stores::default(),
             contents: contents::Stores::new(core),
             archives: archives::Stores::new(core),
             release_assets: release_assets::Stores::default(),
@@ -100,6 +104,8 @@ pub fn routes() -> Router<Arc<Full>> {
         .merge(gitvault_api_actions::store_routes::<Full>())
         .merge(gitvault_api_environments::EnvironmentsApi::routes::<Full>())
         .merge(gitvault_api_webhooks::routes::<Full>())
+        // Code scanning only: see `code_scanning` for what is held back.
+        .merge(gitvault_api_security::code_scanning_routes::<Full>())
 }
 
 /// A store call from synchronous code (`gitvault_api::stores::wait_now`):

@@ -27,9 +27,10 @@
 //! release hooks (`repo::release_assets_json`, `repo::release_deleting`)
 //! and `people::simple_user_json`.
 //!
-//! Not mounted:
-//! - `gitvault-api-security`: its credential mapping is looser than legacy
-//!   (review-findings 1.2); `Full` can implement its backend later.
+//! Partly mounted:
+//! - `gitvault-api-security`: only the code scanning routes
+//!   (`repo::code_scanning`); its secret scanning, Dependabot and settings
+//!   routes keep the interim credential mapping and are held back.
 //!
 //! Each group module documents the routes it holds back and why.
 

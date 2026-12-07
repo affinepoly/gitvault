@@ -49,6 +49,9 @@ gitvault-checks = { path = "../../domain/gitvault-checks" }
 gitvault-migrations = { path = "../../domain/gitvault-migrations" }
 gitvault-repo-admin = { path = "../../domain/gitvault-repo-admin" }
 gitvault-blobs = { path = "../../domain/gitvault-blobs" }
+gitvault-code-scanning = { path = "../../domain/gitvault-code-scanning" }
+gitvault-security = { path = "../../domain/gitvault-security" }
+gitvault-api-security = { path = "../gitvault-api-security" }
 gitvault-release-assets = { path = "../../domain/gitvault-release-assets" }
 gitvault-dependency-graph = { path = "../../domain/gitvault-dependency-graph" }
 gitvault-packages = { path = "../../domain/gitvault-packages" }
