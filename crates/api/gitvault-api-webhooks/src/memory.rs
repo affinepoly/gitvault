@@ -129,7 +129,7 @@ pub struct RecordingDispatcher {
 }
 
 impl HookDispatcher for RecordingDispatcher {
-    fn ping<'a>(&'a self, hook: &'a StoredHook) -> impl Future<Output = ()> + Send + 'a {
+    fn ping<'a>(&'a self, hook: &'a StoredHook, _payload: serde_json::Value) -> impl Future<Output = ()> + Send + 'a {
         self.sent.lock().unwrap().push(Dispatched::Ping(hook.id()));
         std::future::ready(())
     }

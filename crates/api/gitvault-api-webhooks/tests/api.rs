@@ -308,7 +308,11 @@ async fn ping_and_test() {
     assert_eq!(j(&body)["message"], "Invalid request.\n\n\"x\" is not a permitted key.");
     let (s, _, _) = call(&app, "POST", "/repositories/1/hooks/2/pings", Some("admin"), None).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
-    assert_eq!(*b.dispatcher.sent.lock().unwrap(), [Dispatched::Ping(1), Dispatched::TestPush(1), Dispatched::TestPush(1)]);
+    // The first ping is the one sent on create.
+    assert_eq!(
+        *b.dispatcher.sent.lock().unwrap(),
+        [Dispatched::Ping(1), Dispatched::Ping(1), Dispatched::TestPush(1), Dispatched::TestPush(1)]
+    );
 }
 
 fn delivery(id: u64, code: u16) -> Delivery {
@@ -376,7 +380,7 @@ async fn deliveries_list_get_redeliver() {
 
     let (s, _, _) = call(&app, "POST", "/repositories/1/hooks/1/deliveries/2/attempts", Some("admin"), None).await;
     assert_eq!(s, StatusCode::ACCEPTED);
-    assert_eq!(*b.dispatcher.sent.lock().unwrap(), [Dispatched::Redeliver { hook: 1, delivery: 2 }]);
+    assert_eq!(*b.dispatcher.sent.lock().unwrap(), [Dispatched::Ping(1), Dispatched::Redeliver { hook: 1, delivery: 2 }]);
 
     *b.deliveries.fail.lock().unwrap() = Some(DeliveryError::Unavailable);
     let (s, _, body) = call(&app, "GET", "/repositories/1/hooks/1/deliveries", Some("admin"), None).await;

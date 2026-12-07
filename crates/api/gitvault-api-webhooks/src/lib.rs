@@ -18,6 +18,7 @@
 mod body;
 mod handlers;
 pub mod memory;
+pub mod queued;
 mod serial;
 
 use std::future::Future;
@@ -123,11 +124,18 @@ pub trait DeliveryStore: Send + Sync {
 /// Sends hook events. Legacy enqueues these and answers before they are
 /// sent, so the API ignores the outcome.
 pub trait HookDispatcher: Send + Sync {
-    /// `Hook#ping` (`hook.rb:409`).
-    fn ping<'a>(&'a self, hook: &'a StoredHook) -> impl Future<Output = ()> + Send + 'a;
+    /// `Hook#ping` (`hook.rb:409`), also sent when a hook is created
+    /// (`Hook#instrument_create`, `hook/instrumented.rb:41`).
+    ///
+    /// # Parameters:
+    /// - `hook`: the hook; the ping goes to it only.
+    /// - `payload`: the `ping` payload (`Hook::Payload::PingPayload`).
+    fn ping<'a>(&'a self, hook: &'a StoredHook, payload: serde_json::Value) -> impl Future<Output = ()> + Send + 'a;
     /// `Webhooks.domain.send_test_webhook`: the latest push, to this hook only.
     fn test_push<'a>(&'a self, hook: &'a StoredHook) -> impl Future<Output = ()> + Send + 'a;
-    /// `HookDeliveriesClient#redeliver`.
+    /// `HookDeliveriesClient#redeliver`. `delivery` was loaded by `(hook
+    /// id, delivery id)`, so it belongs to `hook`; its guid, event and
+    /// payload are reused, the hook's current URL and secret apply.
     fn redeliver<'a>(&'a self, hook: &'a StoredHook, delivery: &'a Delivery) -> impl Future<Output = ()> + Send + 'a;
 }
 

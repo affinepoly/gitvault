@@ -366,6 +366,8 @@ async fn create<B: WebhooksBackend>(b: &B, scope: Scope, raw: &[u8]) -> R {
     };
     let stored = StoredHook { hook, created_at: 0, updated_at: 0, last_status: None, last_status_message: None };
     let saved = save(b, &scope, stored, None).await?;
+    // `Hook#instrument_create` pings the new hook (`hook/instrumented.rb:41`).
+    b.dispatcher().ping(&saved, ping_payload(b, &scope, &saved)).await;
     Ok(json_response(StatusCode::CREATED, &scope.hash(b, &saved)))
 }
 
@@ -448,6 +450,30 @@ async fn delete<B: WebhooksBackend>(b: &B, scope: Scope, hook_id: &str, raw: &[u
     }
 }
 
+/// `Hook::Payload::PingPayload#to_payload_hash` (`ping_payload.rb`): a zen
+/// line, the hook id and the hook as the API shows it, with the
+/// repository or organization the event concerns.
+fn ping_payload<B: WebhooksBackend>(b: &B, scope: &Scope, h: &StoredHook) -> Value {
+    let phrases = gitvault_api_meta::catalog::ZEN_PHRASES;
+    let zen = phrases[(b.now().unsigned_abs() as usize + h.id() as usize) % phrases.len()];
+    let hook = serde_json::to_value(scope.hash(b, h)).unwrap_or(Value::Null);
+    let mut p = serde_json::json!({ "zen": zen, "hook_id": h.id(), "hook": hook });
+    match scope {
+        Scope::Repo(r) => {
+            p["repository"] = serde_json::json!({
+                "id": r.id.get(),
+                "name": r.name,
+                "full_name": format!("{}/{}", r.owner_login, r.name),
+                "owner": { "login": r.owner_login },
+            });
+        }
+        Scope::Org { org, .. } => {
+            p["organization"] = serde_json::json!({ "login": org.login, "id": org.id.0 });
+        }
+    }
+    p
+}
+
 /// `ping` / `test` schemas: `null` or an object with no keys.
 fn empty_schema(raw: &[u8]) -> R<()> {
     let data = body::parse_object(raw, true)?;
@@ -457,7 +483,7 @@ fn empty_schema(raw: &[u8]) -> R<()> {
 /// R:81-99, O:29-42.
 async fn ping<B: WebhooksBackend>(b: &B, scope: Scope, hook_id: &str) -> R {
     let h = find_hook(b, &scope, hook_id).await?;
-    b.dispatcher().ping(&h).await;
+    b.dispatcher().ping(&h, ping_payload(b, &scope, &h)).await;
     Ok(empty(StatusCode::NO_CONTENT))
 }
 
