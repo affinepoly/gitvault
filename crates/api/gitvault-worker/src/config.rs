@@ -8,7 +8,7 @@
 //! | `GITVAULT_MYSQL_URL` | yes | (secret) outbox, `ref_history`, `schemas/jobs` tables |
 //! | `GITVAULT_HOOKS_MYSQL_URL` | no | `GITVAULT_MYSQL_URL` (secret) `schemas/webhooks` tables, dead letters |
 //! | `GITVAULT_REPOSITORIES_MYSQL_URL` | no | `GITVAULT_MYSQL_URL` (secret) repositories and users, for webhook payloads |
-//! | `GITVAULT_WORKER_CONSUMERS` | no | `webhooks,reconcile` (any of `webhooks`, `notify`, `reconcile`) |
+//! | `GITVAULT_WORKER_CONSUMERS` | no | `webhooks,reconcile` (any of `webhooks`, `notify`, `pages`, `reconcile`) |
 //! | `GITVAULT_WORKER_ID` | no | `<HOSTNAME>:<pid>` |
 //! | `GITVAULT_GIT_ROOT` | with `reconcile` | (an existing directory of `<repo_id>.git` bare repositories) |
 //! | `GITVAULT_WEB_BASE` | with `webhooks` | (`http(s)://host`, for payload URLs) |
@@ -32,7 +32,9 @@
 //! The MySQL URLs are secrets (they carry a password). They are held in
 //! [`Secret`], whose `Debug` prints `<redacted>`, and no error message
 //! includes their value. `notify` is refused until production adapters for
-//! the notifications `Directory` and `Outgoing` ports exist.
+//! the notifications `Directory` and `Outgoing` ports exist, and `pages`
+//! (the Pages push consumer and build worker) until the Pages stores, build
+//! queue and deployment statuses have MySQL adapters.
 
 use std::fmt;
 use std::path::PathBuf;
@@ -58,6 +60,8 @@ impl fmt::Debug for Secret {
 pub struct Consumers {
     pub webhooks: bool,
     pub notify: bool,
+    /// The Pages push consumer and build worker.
+    pub pages: bool,
     pub reconcile: bool,
 }
 
@@ -179,23 +183,30 @@ impl Config {
             None => mysql_url.clone(),
         };
 
-        let mut consumers = Consumers { webhooks: false, notify: false, reconcile: false };
+        let mut consumers = Consumers { webhooks: false, notify: false, pages: false, reconcile: false };
         let list = get("GITVAULT_WORKER_CONSUMERS").unwrap_or_else(|| "webhooks,reconcile".into());
         for name in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
             match name {
                 "webhooks" => consumers.webhooks = true,
                 "notify" => consumers.notify = true,
+                "pages" => consumers.pages = true,
                 "reconcile" => consumers.reconcile = true,
-                _ => return Err(err("GITVAULT_WORKER_CONSUMERS", "must list webhooks, notify or reconcile")),
+                _ => return Err(err("GITVAULT_WORKER_CONSUMERS", "must list webhooks, notify, pages or reconcile")),
             }
         }
-        if !(consumers.webhooks || consumers.notify || consumers.reconcile) {
+        if !(consumers.webhooks || consumers.notify || consumers.pages || consumers.reconcile) {
             return Err(err("GITVAULT_WORKER_CONSUMERS", "lists no consumer"));
         }
         if consumers.notify {
             return Err(err(
                 "GITVAULT_WORKER_CONSUMERS",
                 "notify needs production Directory and Outgoing adapters, which are not built yet",
+            ));
+        }
+        if consumers.pages {
+            return Err(err(
+                "GITVAULT_WORKER_CONSUMERS",
+                "pages needs MySQL adapters for the Pages stores, build queue and deployment statuses, which are not built yet",
             ));
         }
 
@@ -304,7 +315,7 @@ mod tests {
     #[test]
     fn defaults() {
         let c = with(&[]).unwrap();
-        assert_eq!(c.consumers, Consumers { webhooks: true, notify: false, reconcile: true });
+        assert_eq!(c.consumers, Consumers { webhooks: true, notify: false, pages: false, reconcile: true });
         assert_eq!(c.worker_id, "worker:42");
         assert_eq!(c.hooks_mysql_url, c.mysql_url);
         assert_eq!(c.batch, 100);
@@ -343,6 +354,7 @@ mod tests {
             ("GITVAULT_WORKER_CONSUMERS", "webhooks,cron"),
             ("GITVAULT_WORKER_CONSUMERS", " , "),
             ("GITVAULT_WORKER_CONSUMERS", "notify"),
+            ("GITVAULT_WORKER_CONSUMERS", "pages"),
             ("GITVAULT_WORKER_BATCH", "0"),
             ("GITVAULT_WORKER_LEASE_SECS", "soon"),
             ("GITVAULT_WORKER_BACKOFF_CAP_MS", "10"),

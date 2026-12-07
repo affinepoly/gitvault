@@ -2327,6 +2327,7 @@ dependencies = [
  "gitvault-jobs",
  "gitvault-notify",
  "gitvault-outbound",
+ "gitvault-pages",
  "gitvault-repos",
  "gitvault-secrets",
  "gitvault-store-mysql",
