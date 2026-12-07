@@ -241,6 +241,25 @@ async fn api_writes_survive_a_rebuild() {
             .send("POST", "/repos/octo/hello/issues/1/comments", t, Some(json!({"body": "first comment"})))
             .await;
         assert_eq!(s, StatusCode::CREATED, "{b}");
+        // A merge into the default branch closes the issue its body
+        // references (owner/repo#N goes through the repository lookup).
+        // Done before `main` is protected.
+        let (s, b) = a.send("POST", "/repos/octo/hello/issues", t, Some(json!({"title": "Close me"}))).await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+        assert_eq!(b["number"], 2);
+        let (s, b) = a
+            .send(
+                "POST",
+                "/repos/octo/hello/pulls",
+                t,
+                Some(json!({"title": "Ship it", "head": "feature", "base": "main", "body": "Closes octo/hello#2"})),
+            )
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+        assert_eq!(b["number"], 3);
+        let (s, b) = a.send("PUT", "/repos/octo/hello/pulls/3/merge", t, Some(json!({}))).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        assert_eq!(b["merged"], true, "{b}");
         let (s, b) = a
             .send(
                 "PUT",
@@ -291,33 +310,14 @@ async fn api_writes_survive_a_rebuild() {
             .await;
         assert_eq!(s, StatusCode::CREATED, "{b}");
         let (s, b) = a
-            .send("POST", "/repos/octo/hello/pulls", t, Some(json!({"title": "Feature", "head": "feature", "base": "main", "body": "pr body"})))
-            .await;
-        assert_eq!(s, StatusCode::CREATED, "{b}");
-        assert_eq!(b["number"], 2);
-        let (s, b) = a
-            .send("POST", "/repos/octo/hello/pulls/2/reviews", t, Some(json!({"event": "COMMENT", "body": "looks fine"})))
-            .await;
-        assert!(s.is_success(), "{s} {b}");
-        // A merge closes the issue its body references (owner/repo#N goes
-        // through the repository lookup). `main` is protected, so the merge
-        // goes to `release`.
-        let (s, b) = a.send("POST", "/repos/octo/hello/issues", t, Some(json!({"title": "Close me"}))).await;
-        assert_eq!(s, StatusCode::CREATED, "{b}");
-        assert_eq!(b["number"], 3);
-        let (s, b) = a
-            .send(
-                "POST",
-                "/repos/octo/hello/pulls",
-                t,
-                Some(json!({"title": "Release", "head": "feature", "base": "release", "body": "Closes octo/hello#3"})),
-            )
+            .send("POST", "/repos/octo/hello/pulls", t, Some(json!({"title": "Feature", "head": "feature", "base": "release", "body": "pr body"})))
             .await;
         assert_eq!(s, StatusCode::CREATED, "{b}");
         assert_eq!(b["number"], 4);
-        let (s, b) = a.send("PUT", "/repos/octo/hello/pulls/4/merge", t, Some(json!({}))).await;
-        assert_eq!(s, StatusCode::OK, "{b}");
-        assert_eq!(b["merged"], true, "{b}");
+        let (s, b) = a
+            .send("POST", "/repos/octo/hello/pulls/4/reviews", t, Some(json!({"event": "COMMENT", "body": "looks fine"})))
+            .await;
+        assert!(s.is_success(), "{s} {b}");
         let (s, b) = a.send("POST", "/credentials/revoke", None, Some(json!({"credentials": [revoked.clone()]}))).await;
         assert!(s.is_success(), "{s} {b}");
         (token, revoked)
@@ -370,7 +370,7 @@ async fn api_writes_survive_a_rebuild() {
     let (s, main) = b.send("GET", &format!("/repositories/{rid}/git/ref/heads/main"), t, None).await;
     assert_eq!(s, StatusCode::OK, "main still exists: {main}");
 
-    let (s, pull) = b.send("GET", "/repos/octo/hello/pulls/2", t, None).await;
+    let (s, pull) = b.send("GET", "/repos/octo/hello/pulls/4", t, None).await;
     assert_eq!(s, StatusCode::OK, "{pull}");
     assert_eq!(pull["title"], "Feature");
     assert_eq!(pull["head"]["ref"], "feature");
@@ -378,20 +378,20 @@ async fn api_writes_survive_a_rebuild() {
     let (s, pulls) = b.send("GET", "/repos/octo/hello/pulls", t, None).await;
     assert_eq!(s, StatusCode::OK, "{pulls}");
     assert_eq!(pulls.as_array().unwrap().len(), 1, "{pulls}");
-    let (s, reviews) = b.send("GET", "/repos/octo/hello/pulls/2/reviews", t, None).await;
+    let (s, reviews) = b.send("GET", "/repos/octo/hello/pulls/4/reviews", t, None).await;
     assert_eq!(s, StatusCode::OK, "{reviews}");
     assert_eq!(reviews[0]["body"], "looks fine", "{reviews}");
     assert_eq!(reviews[0]["state"], "COMMENTED", "{reviews}");
 
-    let (s, merged) = b.send("GET", "/repos/octo/hello/pulls/4", t, None).await;
+    let (s, merged) = b.send("GET", "/repos/octo/hello/pulls/3", t, None).await;
     assert_eq!(s, StatusCode::OK, "{merged}");
     assert_eq!(merged["merged"], true, "{merged}");
     assert!(merged["merged_at"].is_string(), "{merged}");
     assert_eq!(merged["merged_by"]["login"], "octo", "{merged}");
-    let (s, closed) = b.send("GET", "/repos/octo/hello/issues/3", t, None).await;
+    let (s, closed) = b.send("GET", "/repos/octo/hello/issues/2", t, None).await;
     assert_eq!(s, StatusCode::OK, "{closed}");
     assert_eq!(closed["state"], "closed", "the merge closed the referenced issue: {closed}");
-    let (s, events) = b.send("GET", "/repos/octo/hello/issues/4/events", t, None).await;
+    let (s, events) = b.send("GET", "/repos/octo/hello/issues/3/events", t, None).await;
     assert_eq!(s, StatusCode::OK, "{events}");
     let merged_events = events.as_array().unwrap().iter().filter(|e| e["event"] == "merged").count();
     assert_eq!(merged_events, 1, "exactly one merged event: {events}");
