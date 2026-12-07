@@ -125,6 +125,73 @@ impl LogStore for FsLogStore {
     }
 }
 
+/// The log store a deployment configures: files under a root directory
+/// when one is set, else memory.
+pub enum AnyLogStore {
+    /// Logs in memory (lost on restart).
+    Memory(MemLogStore),
+    /// Logs as files ([`FsLogStore`]).
+    Fs(FsLogStore),
+}
+
+impl AnyLogStore {
+    /// The store for an optional root directory.
+    ///
+    /// # Parameters:
+    /// - `root`: the directory (`GITVAULT_ACTIONS_ROOT`), which must exist;
+    ///   `None` keeps logs in memory.
+    ///
+    /// # Returns
+    /// The store.
+    pub fn for_root(root: Option<PathBuf>) -> Self {
+        match root {
+            Some(r) => Self::Fs(FsLogStore::new(r)),
+            None => Self::Memory(MemLogStore::default()),
+        }
+    }
+}
+
+impl LogStore for AnyLogStore {
+    fn write(&self, key: &LogKey, data: Vec<u8>, append: bool) -> impl Future<Output = Result<u64, EngineError>> + Send + '_ {
+        let key = key.clone();
+        async move {
+            match self {
+                Self::Memory(s) => s.write(&key, data, append).await,
+                Self::Fs(s) => s.write(&key, data, append).await,
+            }
+        }
+    }
+
+    fn size(&self, key: &LogKey) -> impl Future<Output = Result<Option<u64>, EngineError>> + Send + '_ {
+        let key = key.clone();
+        async move {
+            match self {
+                Self::Memory(s) => s.size(&key).await,
+                Self::Fs(s) => s.size(&key).await,
+            }
+        }
+    }
+
+    fn read(&self, key: &LogKey) -> impl Future<Output = Result<Option<Vec<u8>>, EngineError>> + Send + '_ {
+        let key = key.clone();
+        async move {
+            match self {
+                Self::Memory(s) => s.read(&key).await,
+                Self::Fs(s) => s.read(&key).await,
+            }
+        }
+    }
+
+    fn delete_job(&self, job_id: u64) -> impl Future<Output = Result<(), EngineError>> + Send + '_ {
+        async move {
+            match self {
+                Self::Memory(s) => s.delete_job(job_id).await,
+                Self::Fs(s) => s.delete_job(job_id).await,
+            }
+        }
+    }
+}
+
 /// A ZIP archive with stored (uncompressed) entries, as the run logs
 /// download serves it.
 #[derive(Default)]
@@ -250,6 +317,21 @@ mod tests {
         assert_eq!(s.read(&k).await.unwrap().unwrap(), b"abc");
         s.delete_job(7).await.unwrap();
         assert!(s.read(&k).await.unwrap().is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn any_store_delegates() {
+        let dir = std::env::temp_dir().join(format!("gv-anylogs-{}", std::process::id()));
+        let k = LogKey::Job { job_id: 9 };
+        for s in [AnyLogStore::for_root(None), AnyLogStore::for_root(Some(dir.clone()))] {
+            assert_eq!(s.write(&k, b"ab".to_vec(), false).await.unwrap(), 2);
+            assert_eq!(s.size(&k).await.unwrap(), Some(2));
+            assert_eq!(s.read(&k).await.unwrap().unwrap(), b"ab");
+            s.delete_job(9).await.unwrap();
+            assert!(s.read(&k).await.unwrap().is_none());
+        }
+        assert!(matches!(AnyLogStore::for_root(Some(dir.clone())), AnyLogStore::Fs(_)));
         let _ = std::fs::remove_dir_all(dir);
     }
 }
