@@ -220,7 +220,7 @@ export class Session {
   }
 
   async signIn(token: string) {
-    await this.page.goto(`${this.base}/login`, { waitUntil: 'domcontentloaded' });
+    await this.page.goto(`${this.base}/login/token`, { waitUntil: 'domcontentloaded' });
     await this.page.getByLabel('Personal access token').fill(token);
     await this.page.getByRole('button', { name: 'Sign in' }).click();
     await this.settle();
