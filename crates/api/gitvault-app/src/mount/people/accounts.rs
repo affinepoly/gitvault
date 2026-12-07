@@ -106,16 +106,11 @@ impl AccountsBackend for Full {
     fn config(&self) -> &AccountsConfig {
         &self.people.accounts.config
     }
-    /// From the core repository store (in memory, so always ready).
+    /// From the core repository store (waits for MySQL).
     fn repo_counts(&self, account: u64, organization: bool) -> Option<gitvault_repos::RepoCounts> {
         use gitvault_repos::store::RepoStore;
-        use std::future::Future;
-        use std::task::{Context, Poll, Waker};
-        let f = std::pin::pin!(self.core.repos.list_by_owner(account));
-        match f.poll(&mut Context::from_waker(Waker::noop())) {
-            Poll::Ready(Ok(owned)) => Some(gitvault_repos::counts::repository_counts(&owned, organization)),
-            _ => None,
-        }
+        let owned = gitvault_api::stores::wait_now(self.core.repos.list_by_owner(account))?.ok()?;
+        Some(gitvault_repos::counts::repository_counts(&owned, organization))
     }
 }
 
