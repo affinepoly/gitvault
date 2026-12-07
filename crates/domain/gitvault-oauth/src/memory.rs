@@ -117,6 +117,10 @@ impl OAuthStore for MemOAuthStore {
         Ok(self.lock()?.authorizations.get(&id).cloned())
     }
 
+    fn authorizations_for_user(&self, user_id: u64) -> Result<Vec<OAuthAuthorization>, StorageError> {
+        Ok(self.lock()?.authorizations.values().filter(|a| a.user_id == user_id).cloned().collect())
+    }
+
     fn save_authorization(&self, a: OAuthAuthorization) -> Result<(), StorageError> {
         self.lock()?.authorizations.insert(a.id, a);
         Ok(())

@@ -33,6 +33,24 @@ pub trait TokenStore: Send + Sync {
     /// Records a use (`OauthAccess#bump!`): writes `accessed_at = now` only if
     /// it is unset or older than the throttling period.
     fn bump(&self, id: u64, now: u64) -> Result<(), StoreError>;
+
+    /// Revokes every token acting as `actor` (password reset), with the
+    /// semantics of [`TokenStore::revoke_by_hash`] per token.
+    ///
+    /// # Parameters:
+    /// - `actor`: the user id.
+    /// - `now`: Unix seconds.
+    ///
+    /// # Returns
+    /// How many tokens were revoked.
+    ///
+    /// # Errors
+    /// `Unavailable` by default: a store that cannot revoke by user makes
+    /// the caller fail closed (a reset is refused rather than leaving
+    /// tokens alive).
+    fn revoke_all_for_actor(&self, _actor: u64, _now: u64) -> Result<u64, StoreError> {
+        Err(StoreError::Unavailable)
+    }
 }
 
 /// In-memory `TokenStore` for tests.
@@ -81,6 +99,24 @@ impl TokenStore for MemTokenStore {
             map.remove(hashed);
         }
         Ok(true)
+    }
+
+    fn revoke_all_for_actor(&self, actor: u64, now: u64) -> Result<u64, StoreError> {
+        let mut map = self.by_hash.lock().map_err(|_| StoreError::Unavailable)?;
+        let mut n = 0;
+        map.retain(|_, t| {
+            if t.actor_id != actor || t.expired(now) {
+                return true;
+            }
+            n += 1;
+            if t.kind == TokenKind::ClassicPat {
+                t.expires_at = Some(now);
+                true
+            } else {
+                false
+            }
+        });
+        Ok(n)
     }
 
     fn bump(&self, id: u64, now: u64) -> Result<(), StoreError> {

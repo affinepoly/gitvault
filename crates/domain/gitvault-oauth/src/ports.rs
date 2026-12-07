@@ -34,6 +34,11 @@ pub trait OAuthStore: Send + Sync {
 
     fn authorization_for(&self, user_id: u64, client: ClientRef) -> Result<Option<OAuthAuthorization>, StorageError>;
     fn authorization(&self, id: u64) -> Result<Option<OAuthAuthorization>, StorageError>;
+    /// Every authorization a user granted (password reset revokes them).
+    /// The default fails closed.
+    fn authorizations_for_user(&self, _user_id: u64) -> Result<Vec<OAuthAuthorization>, StorageError> {
+        Err(StorageError::Unavailable)
+    }
     fn save_authorization(&self, a: OAuthAuthorization) -> Result<(), StorageError>;
     fn delete_authorization(&self, id: u64) -> Result<(), StorageError>;
 

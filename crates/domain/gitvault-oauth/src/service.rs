@@ -507,6 +507,25 @@ where
         self.store.delete_authorization(authorization_id)
     }
 
+    /// Destroys every authorization of a user, with their accesses and
+    /// refresh tokens (password reset).
+    ///
+    /// # Parameters:
+    /// - `user_id`: the user.
+    ///
+    /// # Returns
+    /// How many authorizations were destroyed.
+    ///
+    /// # Errors
+    /// When the store cannot list or delete them.
+    pub fn destroy_user_authorizations(&self, user_id: u64) -> Result<u64, StorageError> {
+        let all = self.store.authorizations_for_user(user_id)?;
+        for a in &all {
+            self.destroy_authorization(a.id)?;
+        }
+        Ok(all.len() as u64)
+    }
+
     // ----- authorize ----------------------------------------------------
 
     /// `request_access` (GET) and `authorize` (POST) with their before
