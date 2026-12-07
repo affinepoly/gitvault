@@ -114,7 +114,7 @@ Unserved routes by area, from `unserved.tsv`:
 | Organization administration (settings, custom roles, custom properties, teams, org hooks) | ~90 | |
 | Security products (code scanning, secret scanning, Dependabot, advisories, dismissal requests) | ~85 | `gitvault-api-security` needs a legacy-exact credential mapping first |
 | Environments | 0 | served: `gitvault-environments` + `gitvault-api-environments` (in memory; the MySQL adapter is pending) |
-| Pages, repository hooks, source imports | ~40 | |
+| Pages, repository hooks, source imports | ~40 | Pages: the health check and deployment creation are held back |
 | Copilot, Codespaces, agents | ~130 | out of scope |
 
 Each wave ends with parity tests, smoke probes and a smaller `unserved.tsv`.
@@ -123,11 +123,17 @@ Each wave ends with parity tests, smoke probes and a smaller `unserved.tsv`.
 
 These APIs can be served today, but the work behind them is faked:
 - Actions runners and job execution;
-- Pages builds and deployments;
 - code scanning analyses;
 - package storage.
 
 Each needs a real adapter or an integration with an external service.
+
+Pages builds and deployments are real (`gitvault_pages::engine`):
+- Pushes to a site's source branch and `POST .../pages/builds` queue a build. A build worker (leases, one build per site at a time) builds the site from the git tree at the commit and records the build with legacy statuses, timings, commit, pusher and errors.
+- Jekyll is not run, and no user code or plugin ever is. With `.nojekyll` every file is published as is; without it, the files Jekyll never copies are left out and Jekyll sites get a warning. Symlinks resolve inside the site only. Limits: site size, file count, file size and build timeout.
+- Sites are stored content-addressed (memory, or files under `GITVAULT_PAGES_ROOT`) and activated atomically; the newest request wins.
+- The deployment status and cancel routes are served. Creating a deployment from a workflow artifact waits for the Actions artifact store and OIDC validation.
+- Left: MySQL adapters for the Pages stores, build queue and deployment statuses (then the `pages` consumer in `gitvault-worker`); serving sites on their own hosts (item 7; `PagesSiteReader` is the port, and `GITVAULT_PAGES_DEV_SERVE` serves them on the main origin for development only).
 
 ### 7. Separate hosts
 
