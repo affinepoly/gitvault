@@ -31,6 +31,8 @@
 //! | `GITVAULT_LFS_TOKEN_SECRET_FILE` | no | a random key per process (LFS links and SSH LFS grants then stop working on restart and do not work across replicas). A file of at least 32 bytes, mode 0600, read at startup; its content is never printed |
 //! | `GITVAULT_CODE_SCANNING_ROOT` | no | none: uploaded SARIF files are kept in memory. An existing directory where uploaded SARIF files (gzip) are stored. Nothing in them is ever fetched or used as a path |
 //! | `GITVAULT_LFS_MAX_OBJECT_BYTES` | no | `5368709120` (5 GiB): the largest LFS object accepted |
+//! | `GITVAULT_ACTIONS_SERVICE_URL` | no | the web base: the base URL self-hosted runners reach this server at (`config.sh --url <this>/<owner>/<repo>`); every URL handed to a runner is built from it |
+//! | `GITVAULT_ACTIONS_ROOT` | no | none: Actions job logs are kept in memory. An existing directory where job logs are stored |
 //!
 //! | `GITVAULT_SECURE_COOKIES` | no | `true` on an `https://` web base, `false` on `http://`. Session and CSRF cookies are `Secure` and `__Host-` prefixed when true. `false` is refused on an `https://` web base; it exists only for plain-HTTP development, where browsers drop `Secure` cookies |
 //! | `GITVAULT_TRUST_CLIENT_IP_HEADER` | no | `false`: the client address for sign-in limits and session records is the TCP peer. `true` takes `X-Client-IP`, only behind a proxy that sets it and strips the client's own |
@@ -113,6 +115,10 @@ pub struct Config {
     pub pages: gitvault_app::mount::repo::pages_engine::PagesEngineSettings,
     /// `GITVAULT_CODE_SCANNING_ROOT`.
     pub code_scanning_root: Option<PathBuf>,
+    /// `GITVAULT_ACTIONS_SERVICE_URL`.
+    pub actions_service_url: String,
+    /// `GITVAULT_ACTIONS_ROOT`.
+    pub actions_root: Option<PathBuf>,
 }
 
 /// Settings of git over HTTP and SSH, and of LFS.
@@ -348,10 +354,18 @@ impl Config {
         if code_scanning_root.as_ref().is_some_and(|d| !d.is_dir()) {
             return Err(err("GITVAULT_CODE_SCANNING_ROOT", "is not a directory"));
         }
+        let actions_service_url =
+            base_url("GITVAULT_ACTIONS_SERVICE_URL", get("GITVAULT_ACTIONS_SERVICE_URL").unwrap_or_else(|| web_base.clone()))?;
+        let actions_root = get("GITVAULT_ACTIONS_ROOT").map(PathBuf::from);
+        if actions_root.as_ref().is_some_and(|d| !d.is_dir()) {
+            return Err(err("GITVAULT_ACTIONS_ROOT", "is not a directory"));
+        }
         Ok(Self {
             outbound,
             pages,
             code_scanning_root,
+            actions_service_url,
+            actions_root,
             secure_cookies,
             trust_client_ip_header,
             password_pepper_file,
@@ -597,6 +611,13 @@ mod tests {
         assert_eq!(with(&[]).unwrap().code_scanning_root, None);
         assert_eq!(with(&[("GITVAULT_CODE_SCANNING_ROOT", "/definitely/not/here")]).unwrap_err().variable, "GITVAULT_CODE_SCANNING_ROOT");
         assert_eq!(with(&[("GITVAULT_CODE_SCANNING_ROOT", &root)]).unwrap().code_scanning_root, Some(PathBuf::from(&root)));
+        // Actions: the runner service URL defaults to the web base.
+        assert_eq!(c.actions_service_url, c.web_base);
+        assert_eq!(c.actions_root, None);
+        let a = with(&[("GITVAULT_ACTIONS_SERVICE_URL", "https://runners.example.test"), ("GITVAULT_ACTIONS_ROOT", &root)]).unwrap();
+        assert_eq!((a.actions_service_url.as_str(), a.actions_root), ("https://runners.example.test", Some(PathBuf::from(&root))));
+        assert_eq!(with(&[("GITVAULT_ACTIONS_ROOT", "/definitely/not/here")]).unwrap_err().variable, "GITVAULT_ACTIONS_ROOT");
+        assert_eq!(with(&[("GITVAULT_ACTIONS_SERVICE_URL", "ftp://x")]).unwrap_err().variable, "GITVAULT_ACTIONS_SERVICE_URL");
     }
 
     #[test]

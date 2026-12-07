@@ -8,8 +8,10 @@
 //! `GITVAULT_MYSQL_URL_FILE` (or `GITVAULT_MYSQL_URL`) every domain with a
 //! MySQL adapter persists there (`gitvault_app::persistence`) and the rest
 //! stays in memory; without it every store is the in-memory adapter and
-//! starts empty. The server says at startup which domains are which. See
-//! `config.rs` for the settings.
+//! starts empty. The server says at startup which domains are which.
+//! Self-hosted Actions runners register at `GITVAULT_ACTIONS_SERVICE_URL`
+//! and are served on the same listener; the Actions engine's sweep runs
+//! every 15 seconds. See `config.rs` for the settings.
 
 mod config;
 mod dev_seed;
@@ -21,6 +23,7 @@ use std::sync::Arc;
 
 use gitvault_api::app::{AppConfig, AppState};
 use gitvault_app::mount::git::GitConfig;
+use gitvault_app::mount::repo::actions::ActionsConfig;
 use gitvault_app::mount::signin::SignInSettings;
 use gitvault_app::{AnyHooks, Full};
 use gitvault_git_http::GitHttpSettings;
@@ -93,6 +96,7 @@ async fn main() {
             .map_err(|e| format!("mail: {e}"))?
             .with_sso(&loaded.sso)
             .map_err(|e| format!("GITVAULT_SSO_CA_FILE: {e}"))
+            .map(|f| f.with_actions(ActionsHost::config(&cfg, &loaded)))
     }) {
         Ok(f) => Arc::new(f),
         Err(e) => {
@@ -142,8 +146,11 @@ async fn main() {
     }
     // The code scanning store is in memory, so uploads are processed here.
     let code_scanning = tokio::spawn(full.code_scanning_worker("gitvault-server").run(gitvault_jobs::Shutdown::new()));
+    // Lapsed job offers, lost runners, wait timers and expired credentials.
+    let sweeper = gitvault_actions_service::Sweeper::spawn(full.clone(), std::time::Duration::from_secs(15));
     let result = serve(&cfg, full, writes).await;
     code_scanning.abort();
+    sweeper.abort();
     if let Some(task) = delivery {
         task.abort();
     }
@@ -248,6 +255,28 @@ fn app_config(cfg: &Config) -> AppConfig {
         docs_base: cfg.docs_base.clone(),
         web_base: cfg.web_base.clone(),
         avatars_base: cfg.avatars_base.clone(),
+    }
+}
+
+/// The Actions engine's settings.
+struct ActionsHost;
+
+impl ActionsHost {
+    /// The runner service URL, the log directory and the secrets keyring
+    /// codec (which seals the engine's keys).
+    ///
+    /// # Parameters:
+    /// - `cfg`: the server configuration.
+    /// - `loaded`: the loaded outbound settings (the codec).
+    ///
+    /// # Returns
+    /// The settings.
+    fn config(cfg: &Config, loaded: &outbound::Outbound) -> ActionsConfig {
+        ActionsConfig {
+            service_url: Some(cfg.actions_service_url.clone()),
+            root: cfg.actions_root.clone(),
+            codec: Some(loaded.codec.clone()),
+        }
     }
 }
 
