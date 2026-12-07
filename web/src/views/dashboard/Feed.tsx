@@ -5,6 +5,7 @@
  * one-line summary with relative time, and a card for the subject (repository,
  * commits, issue, pull request, release, comment).
  */
+import { arr } from '../../api/shape';
 import {
   CommentIcon,
   GitBranchIcon,
@@ -236,7 +237,9 @@ export function FeedItem({ event: e }: { event: GitVaultEvent }) {
   );
 }
 
-export function Feed({ events }: { events: GitVaultEvent[] }) {
+export function Feed({ events: raw }: { events: GitVaultEvent[] }) {
+  // Events without an actor or repository (malformed responses) are left out.
+  const events = arr(raw).filter((e) => typeof e?.actor?.login === 'string' && typeof e.repo?.name === 'string');
   if (events.length === 0) {
     return (
       <Blankslate>

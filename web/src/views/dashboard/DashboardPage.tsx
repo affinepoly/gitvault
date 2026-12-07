@@ -7,6 +7,7 @@
  * Signed out, or while `GET /user` is not served, the previous start page
  * (`views/Home`) is shown instead, since the dashboard is per user.
  */
+import { arr, hasOwner } from '../../api/shape';
 import { RepoIcon } from '@primer/octicons-react';
 import { Button, Heading, Spinner } from '@primer/react';
 import { useEffect } from 'react';
@@ -92,7 +93,7 @@ function ExploreRepositories() {
       {repos.status === 'loading' ? <Spinner size="small" /> : null}
       {repos.status === 'error' ? <p className="color-fg-muted f6 m-0">Repository search is not available.</p> : null}
       {repos.status === 'ok'
-        ? repos.data.items.map((r) => (
+        ? arr(repos.data.items).filter(hasOwner).map((r) => (
             <div key={r.id} className={styles.exploreItem}>
               <div className="d-flex flex-items-center">
                 <GitVaultAvatar src={r.owner.avatar_url} size={16} square={r.owner.type === 'Organization'} className="mr-2" alt="" />

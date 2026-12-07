@@ -1,6 +1,7 @@
 // Legacy source: packages/dashboard-repositories/DashboardRepositories.tsx (ported). Same paging
 // (10 items, then 90 more, at most 2 pages) and states; data comes from REST `GET /user/repos`
 // (sorted by last push, as the legacy "Top repositories") instead of `/_side-panels/global.json`.
+import { hasOwner } from '../../api/shape';
 import { NavList, Spinner } from '@primer/react';
 import { useCallback, useEffect, useState } from 'react';
 
@@ -31,7 +32,7 @@ export const DashboardRepositories = () => {
   useEffect(() => {
     let live = true;
     viewerRepos(api, { sort: 'pushed', per_page: INITIAL_ITEMS_PER_PAGE }).then(
-      (repos) => live && setState({ isLoading: false, isError: false, repositories: repos.map(toItem) }),
+      (repos) => live && setState({ isLoading: false, isError: false, repositories: repos.filter(hasOwner).map(toItem) }),
       () => live && setState({ isLoading: false, isError: true, repositories: [] }),
     );
     return () => {
@@ -40,7 +41,7 @@ export const DashboardRepositories = () => {
   }, [api]);
 
   const load = useCallback(
-    (page: number, perPage: number) => viewerRepos(api, { sort: 'pushed', page, per_page: Math.min(perPage, 100) }).then((rs) => rs.map(toItem)),
+    (page: number, perPage: number) => viewerRepos(api, { sort: 'pushed', page, per_page: Math.min(perPage, 100) }).then((rs) => rs.filter(hasOwner).map(toItem)),
     [api],
   );
   const search = useCallback(
@@ -49,7 +50,7 @@ export const DashboardRepositories = () => {
         rs
           .filter((r) => r.full_name.toLowerCase().includes(term.toLowerCase()))
           .slice(0, limit)
-          .map(toItem),
+          .filter(hasOwner).map(toItem),
       ),
     [api],
   );

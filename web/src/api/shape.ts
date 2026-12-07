@@ -17,6 +17,9 @@ export const str = (v: unknown, fallback = ''): string => (typeof v === 'string'
 /** The value when it is a finite number, else `fallback`. */
 export const num = (v: unknown, fallback = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 
+/** Repositories (or anything with an owner) whose `owner.login` is a string; others are skipped. */
+export const hasOwner = <T extends { owner?: { login?: unknown } | null } | null>(r: T): boolean => typeof r?.owner?.login === 'string';
+
 type CommitLike = { commit?: { message?: unknown; author?: unknown; committer?: unknown } | null } | null;
 
 /**
