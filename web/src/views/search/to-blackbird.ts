@@ -6,6 +6,7 @@
  */
 import type { IssueSearchItem, UserSearchItem } from '../../api/search';
 import { repoFromUrl } from '../../api/search';
+import { str } from '../../api/shape';
 import type { Repository } from '../../api/users';
 import type { IssueResultItem, RepositoryResultItem, UserResult } from '../../legacy/blackbird-search/types/blackbird-types';
 import type { SafeHTMLString } from '../../legacy/shims/safe-html';
@@ -76,7 +77,7 @@ export function toIssueResult(i: IssueSearchItem, words: string[]): IssueResultI
     state: i.state,
     state_reason: i.state_reason ?? undefined,
     hl_title: highlight(i.title, words),
-    hl_text: highlight(truncate((i.body ?? '').replace(/\s+/g, ' ').trim(), 240), words),
+    hl_text: highlight(truncate(str(i.body).replace(/\s+/g, ' ').trim(), 240), words),
     created: i.created_at,
     reviewable_state: i.draft ? 'draft' : 'ready',
     merged: Boolean(i.pull_request?.merged_at),

@@ -31,7 +31,8 @@ export const pullState = (p: Pick<PullRequestFull, 'merged' | 'merged_at' | 'sta
  * humanized ("feature/fix-merged-event" -> "Fix merged event").
  */
 export function defaultPullTitle(head: string, commits: Array<{ commit: { message: string } }>): string {
-  if (commits.length === 1) return commits[0]?.commit.message.split('\n')[0] ?? '';
+  const only = commits.length === 1 ? commits[0]?.commit?.message : undefined;
+  if (commits.length === 1) return typeof only === 'string' ? (only.split('\n')[0] ?? '') : '';
   const name = (head.split('/').pop() ?? head).replace(/[-_]+/g, ' ').trim();
   return name ? name[0]!.toUpperCase() + name.slice(1) : '';
 }

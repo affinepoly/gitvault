@@ -96,7 +96,7 @@ export function pathSeg(s: string | number): string {
 }
 
 /** Percent-encode each path segment but keep the slashes (ref names, paths); `''` stays `''`. */
-export const encPath = (p: string): string => (p === '' ? '' : p.split('/').map(pathSeg).join('/'));
+export const encPath = (p: string): string => (typeof p !== 'string' || p === '' ? '' : p.split('/').map(pathSeg).join('/'));
 
 /**
  * The full URL of an API `path` below `base`, refusing (before any request, so before the token is
@@ -246,30 +246,30 @@ export class Client {
   }
 
   /** The signed-in user. 404 until the backend mounts `/user`. */
-  user(): Promise<User> {
+  async user(): Promise<User> {
     return this.get('/user');
   }
   /** Look a repository up by numeric id (used to redirect old `/repo/{id}` links). */
-  repoById(id: number | string): Promise<Repo> {
+  async repoById(id: number | string): Promise<Repo> {
     return this.get(`/repositories/${pathSeg(id)}`);
   }
-  repo(r: RepoRef): Promise<Repo> {
+  async repo(r: RepoRef): Promise<Repo> {
     return this.get(repoBase(r));
   }
-  branches(r: RepoRef, page = 1): Promise<ShortBranch[]> {
+  async branches(r: RepoRef, page = 1): Promise<ShortBranch[]> {
     return this.get(`${repoBase(r)}/branches?per_page=100&page=${page}`);
   }
-  branch(r: RepoRef, name: string): Promise<Branch> {
+  async branch(r: RepoRef, name: string): Promise<Branch> {
     return this.get(`${repoBase(r)}/branches/${encPath(name)}`);
   }
   /** @param prefix e.g. `tags` or `heads` */
-  refs(r: RepoRef, prefix = ''): Promise<Ref[]> {
+  async refs(r: RepoRef, prefix = ''): Promise<Ref[]> {
     return this.get(`${repoBase(r)}/git/matching-refs/${encPath(prefix)}`);
   }
-  tree(r: RepoRef, sha: string, recursive = false): Promise<Tree> {
+  async tree(r: RepoRef, sha: string, recursive = false): Promise<Tree> {
     return this.get(`${repoBase(r)}/git/trees/${pathSeg(sha)}${recursive ? '?recursive=1' : ''}`);
   }
-  blob(r: RepoRef, sha: string): Promise<Blob> {
+  async blob(r: RepoRef, sha: string): Promise<Blob> {
     return this.get(`${repoBase(r)}/git/blobs/${pathSeg(sha)}`);
   }
   /** Commits on `sha` (a ref or commit), optionally touching `path`. `total` comes from the `Link` header. */
@@ -282,19 +282,19 @@ export class Client {
     return { commits: data, total: lastPage(headers.get('Link'), data.length, opts.perPage ?? 1) };
   }
   /** One commit by ref name or SHA. */
-  commit(r: RepoRef, ref: string): Promise<Commit> {
+  async commit(r: RepoRef, ref: string): Promise<Commit> {
     return this.get(`${repoBase(r)}/commits/${encPath(ref)}`);
   }
-  compare(r: RepoRef, base: string, head: string): Promise<Comparison> {
+  async compare(r: RepoRef, base: string, head: string): Promise<Comparison> {
     return this.get(`${repoBase(r)}/compare/${encPath(base)}...${encPath(head)}`);
   }
-  releases(r: RepoRef, page = 1): Promise<Release[]> {
+  async releases(r: RepoRef, page = 1): Promise<Release[]> {
     return this.get(`${repoBase(r)}/releases?per_page=30&page=${page}`);
   }
-  releaseByTag(r: RepoRef, tag: string): Promise<Release> {
+  async releaseByTag(r: RepoRef, tag: string): Promise<Release> {
     return this.get(`${repoBase(r)}/releases/tags/${encPath(tag)}`);
   }
-  latestRelease(r: RepoRef): Promise<Release> {
+  async latestRelease(r: RepoRef): Promise<Release> {
     return this.get(`${repoBase(r)}/releases/latest`);
   }
 }

@@ -24,6 +24,7 @@ import { useFilterData } from '../issues/IssuesListView';
 import { href, issuePath, newPullPath, pullPath, userPath } from '../issues/paths';
 import { defaultPullTitle } from './pull-state';
 import { useLoginPath } from '../../app/useLoginPath';
+import { arr } from '../../api/shape';
 
 export function NewPullView() {
   const loginHere = useLoginPath();
@@ -89,12 +90,12 @@ export function NewPullView() {
       baseSelector={selector(base, (r) => newPullPath(owner, repo, r, head), 'composer-base', 'Change base branch')}
       headSelector={selector(head, (r) => newPullPath(owner, repo, base, r), 'composer-head', 'Change compare branch')}
       comparisonSummary={summary}
-      defaultTitle={defaultPullTitle(head, cmp?.commits ?? [])}
+      defaultTitle={defaultPullTitle(head, arr(cmp?.commits))}
       canSubmit={head !== base && ahead > 0}
       users={(filterData?.users ?? []).map((u) => ({ login: u.login, avatarUrl: u.avatar_url ?? '' }))}
       labels={filterData?.labels ?? []}
-      commitCount={cmp?.commits.length}
-      commitsPanel={cmp && cmp.commits.length ? <CommitGroups loc={loc} commits={cmp.commits} /> : <p className="color-fg-muted p-3">No commits.</p>}
+      commitCount={cmp ? arr(cmp.commits).length : undefined}
+      commitsPanel={cmp && arr(cmp.commits).length ? <CommitGroups loc={loc} commits={arr(cmp.commits)} /> : <p className="color-fg-muted p-3">No commits.</p>}
       changesPanel={cmp?.files?.length ? <ChangedFiles files={cmp.files} /> : <p className="color-fg-muted p-3">No changes.</p>}
       issueHref={(n) => href(issuePath(owner, repo, n))}
       userHref={(l) => href(userPath(l))}

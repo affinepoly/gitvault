@@ -324,7 +324,7 @@ export function NotificationsPage() {
                 <div className={styles.groupHeader}>
                   {g.repo ? (
                     <>
-                      <GitVaultAvatar src={g.repo.owner.avatar_url} size={16} square={g.repo.owner.type === 'Organization'} alt="" />
+                      <GitVaultAvatar src={g.repo.owner.avatar_url} size={16} square={g.repo.owner?.type === 'Organization'} alt="" />
                       <a className={styles.groupTitle} href={repositoryPath({ owner: g.repo.owner.login, repo: g.repo.name })}>
                         {g.repo.full_name}
                       </a>

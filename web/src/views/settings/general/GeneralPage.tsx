@@ -334,7 +334,7 @@ function DefaultBranch({ repo, onChange }: { repo: RepoSettings; onChange: (bran
 /** admin_screen/_features.html.erb */
 function Features({ repo, save }: { repo: RepoSettings; save: (b: RepoUpdate) => Promise<unknown> }) {
   const loc = { owner: repo.owner.login, repo: repo.name };
-  const inOrg = repo.owner.type === 'Organization';
+  const inOrg = repo.owner?.type === 'Organization';
   return (
     <BorderBox>
       <BoxRow className="py-0">

@@ -81,7 +81,7 @@ export function AccessPage() {
   const { loc, repo } = useCurrentRepo();
   const { api } = useApi();
   const [version, setVersion] = useState(0);
-  const inOrg = repo.owner.type === 'Organization';
+  const inOrg = repo.owner?.type === 'Organization';
   const state = useSettingsData<AccessData>(
     async () => {
       const [c, i, t] = await Promise.all([collaborators(api, loc), optional(invitations(api, loc)), inOrg ? optional(repoTeams(api, loc)) : Promise.resolve([])]);

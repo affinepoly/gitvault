@@ -30,7 +30,7 @@ export function HooksPage() {
   const state = useSettingsData(() => listHooks(api, loc), [api, loc, version]);
   const flash = (useLocation().state as { flash?: string } | null)?.flash;
   const [deleting, setDeleting] = useState<Hook | null>(null);
-  const inOrg = repo.owner.type === 'Organization';
+  const inOrg = repo.owner?.type === 'Organization';
 
   return (
     <div>

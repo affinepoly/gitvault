@@ -21,7 +21,7 @@ const toItem = (v: ActionsVariable, scope: ItemsScope, environment?: string): It
 export function VariablesPage() {
   const { api } = useApi();
   const { loc, repo } = useCurrentRepo();
-  const inOrg = repo.owner.type === 'Organization';
+  const inOrg = repo.owner?.type === 'Organization';
   const state = useSettingsData(async () => {
     const [vars, envVars, orgVars] = await Promise.all([
       listVariables(api, loc),

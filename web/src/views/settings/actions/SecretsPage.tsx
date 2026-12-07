@@ -22,7 +22,7 @@ const toItem = (s: ActionsSecret, scope: ItemsScope, environment?: string): Item
 export function SecretsPage() {
   const { api } = useApi();
   const { loc, repo } = useCurrentRepo();
-  const inOrg = repo.owner.type === 'Organization';
+  const inOrg = repo.owner?.type === 'Organization';
   const state = useSettingsData(async () => {
     const [secrets, envSecrets, orgSecrets] = await Promise.all([
       listSecrets(api, loc),
