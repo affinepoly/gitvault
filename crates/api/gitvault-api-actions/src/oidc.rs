@@ -12,12 +12,12 @@ use std::sync::Arc;
 use axum::extract::State;
 use axum::response::Response;
 use serde::Serialize;
-use serde_json::{json as value, Value};
+use serde_json::json as value;
 
 use gitvault_actions::config::RepoOidcConfig;
 use gitvault_actions::oidc::{ClaimTemplate, RepoSubjectClaim};
 use gitvault_api::response::ApiError;
-use gitvault_audit::AuditEvent;
+use gitvault_audit::events::OidcSubjectEvent;
 use gitvault_core::auth::account;
 
 use crate::access::{empty, json, Need, Req, DEFAULT_FORBID, READ_ACTIONS};
@@ -39,11 +39,6 @@ const WRITE_ORG: OrgNeed = OrgNeed { scope: &account::WRITE_ORG_ACTIONS_ADMINIST
 pub struct OidcApi;
 
 impl OidcApi {
-    /// The keys as an audit value.
-    fn keys_value(keys: &[String]) -> Value {
-        Value::Array(keys.iter().map(|k| Value::String(k.clone())).collect())
-    }
-
     /// actions/get-custom-oidc-sub-claim-for-repo (R:6-37).
     /// `include_claim_keys` is left out when there are none.
     ///
@@ -88,13 +83,14 @@ impl OidcApi {
             let before: RepoOidcConfig = s.config.oidc.clone();
             s.config.oidc = RepoSubjectClaim::configure(use_default, keys.as_deref()).map_err(|m| ApiError::new(400, m))?;
             s.save(&*b).await?;
-            let event = AuditEvent::new("repo.update_actions_oidc_subject")
-                .repo(s.audit_ref())
-                .org(s.org.as_ref().map(|o| gitvault_audit::Named::new(o.login.clone(), o.id.0)))
-                .with("use_default", use_default)
-                .with("include_claim_keys", Self::keys_value(&s.config.oidc.include_claim_keys))
-                .with("previous_use_default", value!(before.use_default))
-                .with("previous_include_claim_keys", Self::keys_value(&before.include_claim_keys));
+            let event = OidcSubjectEvent::repo(
+                s.audit_ref(),
+                s.org.as_ref().map(|o| gitvault_audit::Named::new(o.login.clone(), o.id.0)),
+                Some(use_default),
+                &s.config.oidc.include_claim_keys,
+                before.use_default,
+                &before.include_claim_keys,
+            );
             Audit::record(&*b, &r, &s.principal, event).await;
             Ok(empty(201))
         })
@@ -141,10 +137,7 @@ impl OidcApi {
             config.oidc_sub_template = Some(template.into_keys());
             let after = config.oidc_sub_template.clone().unwrap_or_default();
             s.save(&*b, config).await?;
-            let event = AuditEvent::new("org.update_actions_oidc_subject")
-                .org(Some(s.audit_ref()))
-                .with("include_claim_keys", Self::keys_value(&after))
-                .with("previous_include_claim_keys", Self::keys_value(&before));
+            let event = OidcSubjectEvent::org(s.audit_ref(), &after, &before);
             Audit::record(&*b, &r, &s.principal, event).await;
             Ok(empty(201))
         })

@@ -528,6 +528,62 @@ pub fn actions_config(scope: &ActionsScope, kind: ActionsKind, change: ActionsCh
     }
 }
 
+/// Changes to an Actions OIDC subject template
+/// (`{repo,org}.update_actions_oidc_subject`), with the values before and
+/// after.
+pub struct OidcSubjectEvent;
+
+impl OidcSubjectEvent {
+    fn keys(keys: &[String]) -> Value {
+        Value::Array(keys.iter().map(|k| Value::String(k.clone())).collect())
+    }
+
+    /// `repo.update_actions_oidc_subject`.
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository.
+    /// - `org`: its organization, if any.
+    /// - `use_default`: the new `use_default` (`None`: unset).
+    /// - `keys`: the new claim keys.
+    /// - `previous_use_default`: the `use_default` before.
+    /// - `previous_keys`: the claim keys before.
+    ///
+    /// # Returns
+    /// The event.
+    pub fn repo(
+        repo: RepoRef,
+        org: Option<Named>,
+        use_default: Option<bool>,
+        keys: &[String],
+        previous_use_default: Option<bool>,
+        previous_keys: &[String],
+    ) -> AuditEvent {
+        AuditEvent::new("repo.update_actions_oidc_subject")
+            .repo(repo)
+            .org(org)
+            .with("use_default", json!(use_default))
+            .with("include_claim_keys", Self::keys(keys))
+            .with("previous_use_default", json!(previous_use_default))
+            .with("previous_include_claim_keys", Self::keys(previous_keys))
+    }
+
+    /// `org.update_actions_oidc_subject`.
+    ///
+    /// # Parameters:
+    /// - `org`: the organization.
+    /// - `keys`: the new claim keys.
+    /// - `previous_keys`: the claim keys before.
+    ///
+    /// # Returns
+    /// The event.
+    pub fn org(org: Named, keys: &[String], previous_keys: &[String]) -> AuditEvent {
+        AuditEvent::new("org.update_actions_oidc_subject")
+            .org(Some(org))
+            .with("include_claim_keys", Self::keys(keys))
+            .with("previous_include_claim_keys", Self::keys(previous_keys))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -657,6 +713,9 @@ mod tests {
                 }
             }
         }
+        let keys = vec!["repo".to_owned()];
+        all.push(OidcSubjectEvent::repo(repo(), Some(org()), Some(false), &keys, None, &[]));
+        all.push(OidcSubjectEvent::org(org(), &keys, &[]));
         for ev in &all {
             assert!(catalog::lookup(&ev.action).is_some(), "{} is not catalogued", ev.action);
         }
