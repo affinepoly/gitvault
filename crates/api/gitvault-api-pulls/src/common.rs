@@ -136,9 +136,17 @@ pub(crate) async fn find_pull<B: PullsBackend>(
             changed = true;
         }
         if changed {
-            pull.mergeable = None;
-            pull.merge_commit_sha = None;
-            b.pulls().update(&pull).await.map_err(storage)?;
+            // Written over a fresh read, so a close or merge that landed
+            // since `pull` was read is not undone by this snapshot.
+            let mut cur = b.pulls().get(repo.id, number).await.map_err(storage)?.ok_or_else(ApiError::not_found)?;
+            if cur.is_open() {
+                cur.head.sha = pull.head.sha.clone();
+                cur.base.sha = pull.base.sha.clone();
+                cur.mergeable = None;
+                cur.merge_commit_sha = None;
+                b.pulls().update(&cur).await.map_err(storage)?;
+            }
+            pull = cur;
         }
     }
     Ok((repo, pull))

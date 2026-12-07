@@ -102,7 +102,8 @@ impl MysqlPullStore {
 
     /// Replaces the pull request's own columns: base ref and repository,
     /// base and head shas, mergeability, the merge commit of an unmerged
-    /// pull request, fork collaboration, draft state and `status`.
+    /// pull request, fork collaboration, draft state and `status` (kept
+    /// once merged: a merged pull request is closed for good).
     ///
     /// # Parameters:
     /// - `pull`: the pull request, with its id.
@@ -121,7 +122,7 @@ impl MysqlPullStore {
         let res = sqlx::query(
             "UPDATE pull_requests SET base_repository_id = ?, base_ref = ?, base_sha = ?, head_sha = ?, mergeable = ?, \
              merge_commit_sha = IF(merged_at IS NULL, ?, merge_commit_sha), fork_collab_state = ?, \
-             work_in_progress = ?, reviewable_state = ?, status = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?",
+             work_in_progress = ?, reviewable_state = ?, status = IF(merged_at IS NULL, ?, status), updated_at = UTC_TIMESTAMP() WHERE id = ?",
         )
         .bind(pull.base.repo.map(RepoId::get))
         .bind(pull.base.ref_name.as_bytes())
@@ -184,12 +185,13 @@ impl MysqlPullStore {
     }
 
     /// Writes the pull request's `created_at`, `updated_at` and
-    /// `merged_at`.
+    /// `merged_at`, and `closed_at` of a closed backing issue (so a merge
+    /// records one time for both).
     ///
     /// # Parameters:
     /// - `id`: the pull request.
-    /// - `times`: the times; `closed_at` and `locked` are ignored (they
-    ///   are the backing issue's).
+    /// - `times`: the times; `closed_at` is written only when set and the
+    ///   issue is closed; `locked` is ignored (the issue store owns it).
     ///
     /// # Returns
     /// Ok() on success, Err() otherwise.
@@ -215,6 +217,17 @@ impl MysqlPullStore {
             .map_err(se("pull_requests"))?;
         if res.rows_affected() == 0 {
             return Err(bad_data(format!("no pull request {}", id.0)));
+        }
+        if let Some(closed) = times.closed_at {
+            let sql = format!(
+                "UPDATE issues SET closed_at = DATE_ADD({EPOCH}, INTERVAL ? SECOND) WHERE pull_request_id = ? AND state = 'closed'"
+            );
+            sqlx::query(sqlx::AssertSqlSafe(sql))
+                .bind(closed)
+                .bind(id.0)
+                .execute(self.pool())
+                .await
+                .map_err(se("issues"))?;
         }
         Ok(())
     }

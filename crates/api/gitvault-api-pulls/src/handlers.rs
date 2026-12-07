@@ -134,7 +134,16 @@ async fn ensure_mergeable<B: PullsBackend>(b: &B, pull: &mut PullRequest) -> Res
         Ok(MergeOutcome::Conflict { .. }) => pull.mergeable = Some(false),
         Err(_) => return Ok(()),
     }
-    b.pulls().update(pull).await.map_err(storage)
+    // Written over a fresh read: a close or merge since `pull` was read
+    // keeps its state, and a moved branch keeps its new shas.
+    let Some(mut cur) = b.pulls().get(pull.repo, pull.number).await.map_err(storage)? else { return Ok(()) };
+    if cur.is_open() && cur.head.sha == pull.head.sha && cur.base.sha == pull.base.sha {
+        cur.mergeable = pull.mergeable;
+        cur.merge_commit_sha = pull.merge_commit_sha.clone();
+        b.pulls().update(&cur).await.map_err(storage)?;
+    }
+    *pull = cur;
+    Ok(())
 }
 
 async fn full<B: PullsBackend>(b: &B, p: &Principal, pull: &mut PullRequest) -> Result<Full> {

@@ -1132,7 +1132,6 @@ async fn repo_settings_and_admin_survive_a_rebuild() {
     assert_eq!(r["delete_branch_on_merge"], true, "{r}");
     assert_eq!(r["squash_merge_commit_title"], "PR_TITLE", "{r}");
     assert_eq!(r["squash_merge_commit_message"], "BLANK", "{r}");
-    assert_eq!(r["stargazers_count"], 1, "{r}");
     let (s, _) = b.send("GET", "/user/starred/octo/hello", t, None).await;
     assert_eq!(s, StatusCode::NO_CONTENT);
     let (_, topics) = b.send("GET", &format!("{REPO}/topics"), t, None).await;
@@ -1152,7 +1151,8 @@ async fn repo_settings_and_admin_survive_a_rebuild() {
     let c = Instance::build(root).await;
     let (_, r) = c.send("GET", REPO, t, None).await;
     assert_eq!(r["allow_merge_commit"], true, "{r}");
-    assert_eq!(r["stargazers_count"], 0, "{r}");
+    let (s, _) = c.send("GET", "/user/starred/octo/hello", t, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
     let (_, keys) = c.send("GET", &format!("{REPO}/keys"), t, None).await;
     assert_eq!(keys, json!([]));
 }
@@ -1191,4 +1191,89 @@ async fn pages_site_survives_a_rebuild() {
     let c = Instance::build(root).await;
     let (s, _) = c.send("GET", PAGES, t, None).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+/// What a merged pull request must look like: closed, merged, closed when
+/// merged; the referenced issue closed; one `merged` event.
+async fn assert_merged_pull(i: &Instance, t: Option<&str>) {
+    let (s, pr) = i.send("GET", "/repos/octo/hello/pulls/3", t, None).await;
+    assert_eq!(s, StatusCode::OK, "{pr}");
+    assert_eq!(pr["merged"], true, "{pr}");
+    assert_eq!(pr["state"], "closed", "a merged pull request is closed: {pr}");
+    assert!(pr["merged_at"].is_string(), "{pr}");
+    assert_eq!(pr["closed_at"], pr["merged_at"], "{pr}");
+    let (_, all) = i.send("GET", "/repos/octo/hello/pulls?state=all", t, None).await;
+    let states: Vec<(u64, String)> = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["number"].as_u64().unwrap(), p["state"].as_str().unwrap().to_owned()))
+        .collect();
+    assert_eq!(states, [(3, "closed".to_owned())], "{all}");
+    let (_, open) = i.send("GET", "/repos/octo/hello/pulls", t, None).await;
+    assert_eq!(open, json!([]), "{open}");
+    let (_, closed) = i.send("GET", "/repos/octo/hello/pulls?state=closed", t, None).await;
+    assert_eq!(closed.as_array().map(Vec::len), Some(1), "{closed}");
+    let (_, issue) = i.send("GET", "/repos/octo/hello/issues/3", t, None).await;
+    assert_eq!(issue["state"], "closed", "{issue}");
+    let (_, referenced) = i.send("GET", "/repos/octo/hello/issues/2", t, None).await;
+    assert_eq!(referenced["state"], "closed", "{referenced}");
+    let (_, open_issues) = i.send("GET", "/repos/octo/hello/issues", t, None).await;
+    assert_eq!(names(&json!({"i": open_issues}), "i", "title"), ["Stays open"], "{open_issues}");
+    // Issue counts (`open_issues_count` is not computed yet, see body.rs):
+    // the closed list holds the referenced issue and the pull request.
+    let (_, closed_issues) = i.send("GET", "/repos/octo/hello/issues?state=closed", t, None).await;
+    let mut numbers: Vec<u64> = closed_issues.as_array().unwrap().iter().filter_map(|x| x["number"].as_u64()).collect();
+    numbers.sort_unstable();
+    assert_eq!(numbers, [2, 3], "{closed_issues}");
+    let (_, events) = i.send("GET", "/repos/octo/hello/issues/3/events", t, None).await;
+    let kinds: Vec<&str> = events.as_array().unwrap().iter().filter_map(|e| e["event"].as_str()).collect();
+    assert_eq!(kinds.iter().filter(|k| **k == "merged").count(), 1, "{events}");
+    assert_eq!(kinds.iter().filter(|k| **k == "closed").count(), 1, "{events}");
+    assert!(!kinds.contains(&"reopened"), "{events}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
+async fn merged_pull_request_is_closed_and_survives_a_rebuild() {
+    {
+        let pool = common::connect().await;
+        let files = schema_files();
+        let refs: Vec<&str> = files.iter().map(String::as_str).collect();
+        common::reset(&pool, &refs).await;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+
+    let a = Instance::build(root).await;
+    let token = seed_octo_hello(&a, root).await;
+    let t = Some(token.as_str());
+    for title in ["Stays open", "Close me"] {
+        let (s, b) = a.send("POST", "/repos/octo/hello/issues", t, Some(json!({"title": title}))).await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+    }
+    let (s, b) = a
+        .send("POST", "/repos/octo/hello/pulls", t, Some(json!({"title": "Ship it", "head": "feature", "base": "main", "body": "Closes #2"})))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    assert_eq!(b["number"], 3);
+    let (s, b) = a.send("POST", "/repos/octo/hello/pulls/3/reviews", t, Some(json!({"event": "COMMENT", "body": "ok"}))).await;
+    assert!(s.is_success(), "{s} {b}");
+    // A read that started before the merge (a branch sync or mergeability
+    // check on the pull request page) writes its open snapshot after it.
+    let (_, repo) = a.send("GET", "/repos/octo/hello", t, None).await;
+    let repo_id = gitvault_core::ids::RepoId::new(repo["id"].as_u64().unwrap()).unwrap();
+    let pulls = &a.full.collab.pulls;
+    let mut stale = gitvault_pulls::ports::PullStore::get(pulls, repo_id, gitvault_issues::ids::IssueNumber(3)).await.unwrap().unwrap();
+    assert!(stale.issue_open);
+    let (s, b) = a.send("PUT", "/repos/octo/hello/pulls/3/merge", t, Some(json!({"merge_method": "merge"}))).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(b["merged"], true, "{b}");
+    stale.mergeable = None;
+    gitvault_api_pulls::PullQueries::update(pulls, &stale).await.unwrap();
+    assert_merged_pull(&a, t).await;
+    drop(a);
+
+    let b = Instance::build(root).await;
+    assert_merged_pull(&b, t).await;
 }

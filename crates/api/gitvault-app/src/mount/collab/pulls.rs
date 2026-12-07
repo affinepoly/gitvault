@@ -266,8 +266,19 @@ impl PullQueries for Pulls {
     async fn list(&self, repo: RepoId) -> Result<Vec<PullRequest>, StorageError> {
         self.inner.list(repo).await
     }
+    /// A merged pull request stays merged and closed whatever the snapshot
+    /// says: a write from a read that started before the merge (a branch
+    /// sync, a mergeability check) must not reopen it.
     async fn update(&self, pull: &PullRequest) -> Result<(), StorageError> {
         let before = self.by_id(pull.id).await;
+        let kept = before.as_ref().filter(|b| b.merged.is_some()).map(|b| {
+            let mut k = pull.clone();
+            k.issue_open = false;
+            k.merged = b.merged.clone();
+            k.merge_commit_sha = b.merge_commit_sha.clone();
+            k
+        });
+        let pull = kept.as_ref().unwrap_or(pull);
         let issue_before = match &before {
             Some(p) => self.backing(p).await?,
             None => None,
