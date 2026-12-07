@@ -21,10 +21,15 @@ use axum::http::{header, HeaderMap, HeaderValue};
 /// The cookie names of one deployment mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CookieNames {
+    /// The session key cookie (`SameSite=Lax`).
     pub session: &'static str,
+    /// The same key, `SameSite=Strict`, required on state-changing requests.
     pub same_site: &'static str,
+    /// The signed-out CSRF secret.
     pub csrf: &'static str,
+    /// The handle of a sign-in waiting for its second factor.
     pub pending: &'static str,
+    /// Whether cookies carry `Secure`.
     pub secure: bool,
 }
 

@@ -54,11 +54,17 @@ impl CsrfToken {
 
 /// A parsed web request.
 pub struct WebRequest {
+    /// The request method.
     pub method: Method,
+    /// The request headers.
     pub headers: HeaderMap,
+    /// The parsed cookies.
     pub cookies: RequestCookies,
+    /// Query and body parameters (the body wins).
     pub params: HashMap<String, String>,
+    /// The client address and user agent.
     pub client: ClientInfo,
+    /// The cookie names of this deployment.
     pub names: CookieNames,
 }
 

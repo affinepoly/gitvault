@@ -34,7 +34,9 @@ use crate::ids::ProviderTarget;
 /// Which protocol a pending request belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SsoProtocol {
+    /// SAML 2.0 (HTTP-Redirect request, HTTP-POST answer).
     Saml,
+    /// OpenID Connect (authorization code with PKCE).
     Oidc,
 }
 
@@ -42,6 +44,7 @@ pub enum SsoProtocol {
 /// the browser-held values are kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingSsoRequest {
+    /// The protocol of the request.
     pub protocol: SsoProtocol,
     /// Hash of the `RelayState` (SAML) or `state` (OIDC).
     pub state_hash: String,
@@ -53,6 +56,7 @@ pub struct PendingSsoRequest {
     pub nonce_hash: Option<String>,
     /// The OIDC PKCE verifier, sent with the code exchange.
     pub code_verifier: Option<String>,
+    /// The organization or enterprise provider.
     pub target: ProviderTarget,
     /// A validated local path.
     pub return_to: Option<String>,
@@ -142,10 +146,13 @@ pub struct SamlStart {
 /// What the browser gets when an OIDC sign-in starts.
 #[derive(Clone, PartialEq, Eq)]
 pub struct OidcStart {
+    /// Sent to the IdP as `state`.
     pub state: String,
+    /// Sent to the IdP as `nonce`; the ID token must echo it.
     pub nonce: String,
     /// The S256 PKCE challenge for the authorization request.
     pub code_challenge: String,
+    /// Set as a cookie on the browser.
     pub browser_cookie: String,
 }
 
@@ -164,7 +171,9 @@ impl std::fmt::Debug for OidcStart {
 /// A finished SSO sign-in, before identity linking.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SsoFinished {
+    /// The provider that answered.
     pub target: ProviderTarget,
+    /// Where to go next (a validated local path).
     pub return_to: Option<String>,
     /// When the SSO session ends: `SessionNotOnOrAfter`, else one day
     /// (legacy).
@@ -198,6 +207,7 @@ pub enum SsoLoginError {
 
 /// Starts and finishes SSO sign-ins.
 pub struct SsoLogin<S> {
+    /// The request state and replay cache.
     pub store: S,
     /// How long a started request waits for the IdP (legacy 65 minutes).
     pub request_ttl_secs: i64,

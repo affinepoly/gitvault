@@ -61,6 +61,7 @@ impl Default for WebConfig {
 
 /// What the endpoints need.
 pub trait WebSignInBackend: Send + Sync + 'static {
+    /// The sign-in service's adapters.
     type Ports: SignInPorts;
 
     /// The sign-in service.
@@ -79,10 +80,7 @@ pub trait WebSignInBackend: Send + Sync + 'static {
     fn user_json(&self, user: u64) -> Value;
 }
 
-/// The routes, to be given the backend as state.
-///
-/// # Returns
-/// The router.
+/// The routes and the session lookup for other endpoints.
 pub struct WebSignIn;
 
 impl WebSignIn {
