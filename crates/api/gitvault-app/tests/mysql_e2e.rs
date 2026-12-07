@@ -724,6 +724,19 @@ async fn web_sessions_survive_a_rebuild() {
     let (s, r) = other.send("POST", "/session", Some(json!({"login": "octo", "password": PW}))).await;
     assert!(s.is_success() || s.is_redirection(), "{s} {r}");
     assert!(other.signed_in().await, "the password survives the rebuild");
+    // The hash itself is in MySQL (not re-seeded): an Argon2id PHC string,
+    // and a wrong password is still refused.
+    let stored: Vec<u8> = sqlx::query_scalar("SELECT password_hash FROM user_password_hashes WHERE user_id = ?")
+        .bind(octo.id.0)
+        .fetch_one(&common::connect().await)
+        .await
+        .unwrap();
+    let stored = String::from_utf8(stored).unwrap();
+    assert!(stored.starts_with("$argon2id$") && !stored.contains(PW), "{stored}");
+    let mut wrong = Browser::new(&b);
+    wrong.send("GET", "/session", None).await;
+    wrong.send("POST", "/session", Some(json!({"login": "octo", "password": "not-the-password"}))).await;
+    assert!(!wrong.signed_in().await, "a wrong password is refused after the rebuild");
     let stolen = browser.jar.clone();
     let (s, r) = browser.send("POST", "/logout", Some(json!({}))).await;
     assert!(s.is_success() || s.is_redirection(), "{s} {r}");
