@@ -1,91 +1,117 @@
 # GitVault
 
-GitVault is a code hosting platform: repositories, issues, pull requests with reviews, branch protection and rulesets, Actions, webhooks, search and organizations. This repository contains a Rust rewrite of the backend, an HTTP API compatible with the legacy REST API, and a React web interface built on [Primer](https://primer.style).
+**Self-hosted code hosting, written in Rust.** Git repositories over HTTP and SSH with LFS, issues, pull requests with reviews, branch protection, webhooks, Actions runners, Pages and code scanning, behind a REST API compatible with the legacy GitVault API and a React web interface built on [Primer](https://primer.style).
+
+[![Latest release](https://img.shields.io/github/v/release/affinepoly/gitvault?include_prereleases&label=release)](https://github.com/affinepoly/gitvault/releases)
+[![License: AGPL v3+](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
 
 ![A merged pull request in the GitVault web interface](docs/images/pull-request.png)
 
-> **Status:** pre-release ([v0.1.1](https://github.com/affinepoly/gitvault/releases/tag/v0.1.1)), for evaluation and testing. On MySQL most data survives restarts; a few domains (apps, gists, Actions runs, code scanning results) are still kept in memory. Git clone, fetch and push work over HTTP and SSH, with Git LFS. See the [changelog](CHANGELOG.md) for known limitations and the [roadmap](docs/roadmap/remaining-work.md) for what comes next.
+> [!WARNING]
+> GitVault is **pre-release software** ([v0.1.1](https://github.com/affinepoly/gitvault/releases/tag/v0.1.1)), meant for evaluation and testing. Don't trust it with data you can't lose yet. The [changelog](CHANGELOG.md) lists the known limitations, and the [roadmap](docs/roadmap/remaining-work.md) shows what comes next.
 
-## Install a release
+## Contents
 
-Prebuilt Linux x86_64 binaries and the built web interface are attached to each [release](https://github.com/affinepoly/gitvault/releases). See [docs/install.md](docs/install.md).
+- [Features](#features)
+- [Try it in five minutes](#try-it-in-five-minutes)
+- [Install a release](#install-a-release)
+- [Keep data with MySQL](#keep-data-with-mysql)
+- [Git, SSH and LFS](#git-ssh-and-lfs)
+- [The REST API](#the-rest-api)
+- [How it fits together](#how-it-fits-together)
+- [Development](#development)
+- [Documentation](#documentation)
+- [Security](#security) · [License](#license)
 
-## Requirements
+## Features
 
-- Rust 1.100 or later (`rustup`)
-- git 2.40 or later (the server drives the git command line)
-- Node.js 22 or later and npm, for the web interface
-- Python 3, for the development web server
-- Optional: MySQL 8.4, for the storage integration tests
-- libxmlsec1 with its OpenSSL backend and libxml2, for SAML single sign-on
-  (on by default in `gitvault-server`; build it with `--no-default-features`
-  to leave SAML out, and every SAML response is then refused). Debian and
-  Ubuntu: `apt install libxmlsec1-dev libxml2-dev pkg-config` to build;
-  `libxmlsec1-openssl` (pulled in by `libxmlsec1-dev`) at run time
+| Area | What works today |
+| --- | --- |
+| **Git hosting** | Clone, fetch and push over smart HTTP and SSH; Git LFS objects and locks; branches, tags, contents, archives, releases with assets |
+| **Collaboration** | Issues, labels, milestones; pull requests with reviews, inline comments and merges; timelines, reactions, notifications, search |
+| **Policy** | Branch protection, rulesets, collaborators and teams, organizations, deploy keys, autolinks, environments |
+| **Automation** | Webhooks with a retrying delivery queue; an Actions runner service that works with the official Actions runner; Pages sites built from a branch; code scanning from uploaded SARIF |
+| **Accounts and security** | Passwords (Argon2id), sessions, two-factor authentication, passkeys, classic and fine-grained tokens, SAML and OIDC single sign-on, secrets encrypted at rest with a rotating key ring |
+| **Storage** | MySQL 8.4 over TLS for accounts, repositories, issues, pull requests, sign-in, webhooks, releases, checks and more; the git data stays in plain bare repositories on disk |
 
-## Quick start
+**Not there yet:** GraphQL; separate API, web and git hosts; container images; `uses:` steps, containers and caches in Actions. Apps, gists, Actions runs and code scanning results are still kept in memory, so they're lost on restart.
 
-### 1. Build and run the API server
+## Try it in five minutes
+
+This runs everything in memory, with sample data. Nothing is kept when you stop it.
+
+**You need** Rust 1.100+, git 2.40+, Node.js 22+ with npm, and Python 3. SAML support links against libxmlsec1: on Debian or Ubuntu, `apt install libxmlsec1-dev libxml2-dev pkg-config`. To build without SAML, add `--no-default-features`; SAML responses are then refused.
+
+**1. Start the API server** on port 8080, with a sample user, organization and repository:
 
 ```sh
 cargo build --release -p gitvault-server
-
 mkdir -p /tmp/gitvault/repos
+
 GITVAULT_BIND=127.0.0.1:8080 \
 GITVAULT_API_BASE=http://127.0.0.1:5173/api \
 GITVAULT_WEB_BASE=http://127.0.0.1:5173 \
 GITVAULT_GIT_ROOT=/tmp/gitvault/repos \
 GITVAULT_DEV_SEED_TOKEN_FILE=/tmp/gitvault/dev-token.txt \
+GITVAULT_DEV_SEED_PASSWORD_FILE=/tmp/gitvault/dev-password.txt \
 GITVAULT_ALLOW_EPHEMERAL_WRITES=true \
   ./target/release/gitvault-server
 ```
 
-- `GITVAULT_DEV_SEED_TOKEN_FILE` loads sample data: a user `dev`, an organization `devorg` and a repository `dev/hello` with issues and a pull request. The server writes a token for `dev` to that file. The file must not exist beforehand.
-- `GITVAULT_ALLOW_EPHEMERAL_WRITES=true` accepts writes even though they are kept in memory. Leave it out for a read-only server.
-- Every setting is listed in [`crates/api/gitvault-server/src/config.rs`](crates/api/gitvault-server/src/config.rs).
-
-#### Run on MySQL
-
-To keep data across restarts, point the server at a MySQL 8 database. Put the connection URL in a file that only you can read:
+**2. Serve the web interface** on port 5173, in a second terminal:
 
 ```sh
-GITVAULT_MYSQL_URL_FILE=/path/to/mysql.url \
-GITVAULT_ENV=development GITVAULT_MIGRATE_ON_START=true \
-  ./target/release/gitvault-server   # plus the settings above
-```
-
-- `GITVAULT_MIGRATE_ON_START=true` applies `schemas/` at startup. It is accepted only in development and test. Elsewhere, run `gitvault-admin migrate` first.
-- At startup the server lists which domains are stored in MySQL and which are still in memory. Writes are accepted without `GITVAULT_ALLOW_EPHEMERAL_WRITES`.
-- On MySQL the development seed runs only on an empty database.
-
-### 2. Build and serve the web interface
-
-```sh
-cd web
-npm ci
-npm run build
+cd web && npm ci && npm run build
 python3 dev_server.py --port 5173 --upstream http://127.0.0.1:8080
 ```
 
-The development server serves the built app and forwards `/api/*`, `/avatars/*` and the git and LFS paths to the API server.
+**3. Sign in** at <http://127.0.0.1:5173> as **`dev`**, with the password from `/tmp/gitvault/dev-password.txt`. Then open `dev/hello` from the dashboard.
 
-When you reach it through a port forward (socat, `ssh -L`) on a different address, add `--public-base http://127.0.0.1:5173`. The server's absolute URLs are then rewritten to the address your browser uses.
+Good to know:
+- The seed creates the user `dev`, the organization `devorg` and the repository `dev/hello`, with issues, a pull request and a release. Its two files must not exist before the first start.
+- `GITVAULT_ALLOW_EPHEMERAL_WRITES=true` accepts writes that only live in memory. Without it, an in-memory server is read-only.
+- If you reach the web server through a port forward on another address, add `--public-base http://<that address>` to `dev_server.py`.
+- Every server setting is documented in [`crates/api/gitvault-server/src/config.rs`](crates/api/gitvault-server/src/config.rs).
 
-### 3. Sign in
+## Install a release
 
-Open <http://127.0.0.1:5173>. With `GITVAULT_DEV_SEED_PASSWORD_FILE=/tmp/gitvault/dev-password.txt` set on the server's first start, sign in as `dev` with the password from that file. Or open <http://127.0.0.1:5173/login/token> and paste the token from `/tmp/gitvault/dev-token.txt`. Then open `dev/hello` from the dashboard.
+Each [release](https://github.com/affinepoly/gitvault/releases) has prebuilt **Linux x86_64** binaries (`gitvault-server`, `gitvault-worker`, `gitvault-admin`), the built web interface and SHA-256 checksums. They need glibc 2.34+ (Debian 12, Ubuntu 22.04 or newer), git and libxmlsec1.
 
-### Clone and push
+[docs/install.md](docs/install.md) walks through it: the database, the key ring, migrations, creating the first admin with `gitvault-admin create-admin`, SMTP for account mail, and serving the web interface.
 
-Repositories are served to git at `{web base}/{owner}/{repo}.git`, through the development server too:
+## Keep data with MySQL
+
+Point the server at a MySQL 8.4 database to keep data across restarts. The connection URL goes in a file only you can read:
+
+```sh
+GITVAULT_MYSQL_URL_FILE=/path/to/mysql.url \
+GITVAULT_MYSQL_CA_FILE=/path/to/mysql-ca.pem \
+GITVAULT_ENV=development GITVAULT_MIGRATE_ON_START=true \
+  ./target/release/gitvault-server   # plus the settings above, without GITVAULT_ALLOW_EPHEMERAL_WRITES
+```
+
+- `GITVAULT_MIGRATE_ON_START=true` applies `schemas/` at startup, in development and test only. Elsewhere, run `gitvault-admin migrate` first.
+- At startup the server logs which data is stored in MySQL and which is still in memory.
+- On MySQL, the development seed runs only on an empty database.
+
+## Git, SSH and LFS
+
+Repositories are served at `{web base}/{owner}/{repo}.git`, including through the development web server:
 
 ```sh
 git clone http://127.0.0.1:5173/dev/hello.git
 ```
 
-Pushes need a token: use any user name and the token as the password. For SSH, start the server with `GITVAULT_SSH_BIND=127.0.0.1:2222`, `GITVAULT_SSH_HOST_KEY=/tmp/gitvault/ssh_host_ed25519` and, in development, `GITVAULT_SSH_GENERATE_HOST_KEY=true`. Add your public key with `POST /user/keys` (the account needs an email first, `POST /user/emails`), then clone `ssh://git@127.0.0.1:2222/dev/hello.git`. Set `GITVAULT_LFS_ROOT` to an existing directory to enable Git LFS.
+- **HTTPS pushes:** use any user name, and a token as the password. The seed writes one to `/tmp/gitvault/dev-token.txt`.
+- **SSH:**
+  1. Start the server with `GITVAULT_SSH_BIND=127.0.0.1:2222` and `GITVAULT_SSH_HOST_KEY=/tmp/gitvault/ssh_host_ed25519`. In development, add `GITVAULT_SSH_GENERATE_HOST_KEY=true` to create the host key.
+  2. Add your public key with `POST /user/keys`. The account needs an email first: `POST /user/emails`.
+  3. Clone `ssh://git@127.0.0.1:2222/dev/hello.git`.
+- **LFS:** set `GITVAULT_LFS_ROOT` to an existing directory.
 
-### Using the API directly
+## The REST API
+
+The API follows the legacy GitVault REST API: the same paths, JSON shapes and status codes, so existing clients and scripts should work against it.
 
 ```sh
 TOKEN=$(cat /tmp/gitvault/dev-token.txt)
@@ -93,44 +119,67 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8080/repos/dev/hello
 curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8080/repos/dev/hello/pulls/3
 ```
 
+Some legacy routes are not served yet. Each one is listed in [`tools/legacy-routes/unserved.tsv`](tools/legacy-routes/unserved.tsv), which a test keeps current.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  browser[Browser] --> web["Web interface<br/>(React + Primer)"]
+  web -- "/api" --> server
+  gitclient[git client] -- "HTTP / SSH / LFS" --> server
+  runner[Actions runner] --> server
+  server["gitvault-server<br/>REST API, git, SSH, sign-in"] --> mysql[(MySQL 8.4)]
+  server --> repos[(Bare git repositories)]
+  worker["gitvault-worker<br/>webhooks, background jobs"] --> mysql
+  admin["gitvault-admin<br/>migrations, admins, key ring"] --> mysql
+```
+
+- **`gitvault-server`** serves the REST API, git over HTTP and SSH, LFS, web sign-in and the Actions runner protocol. It can also deliver webhooks itself, with `GITVAULT_IN_PROCESS_DELIVERY=true`.
+- **`gitvault-worker`** runs background consumers, such as webhook delivery, from the same database.
+- **`gitvault-admin`** applies migrations, creates admins and manages the secrets key ring.
+- Every ref update, from a push or the API, goes through one path in `gitvault-core`, so protection rules and hooks apply the same way everywhere.
+
 ## Development
 
 | Task | Command |
-|---|---|
+| --- | --- |
 | Backend tests | `cargo test --workspace` |
 | Lints | `cargo clippy --workspace --all-targets -- -D warnings` |
 | Web type check, lints and unit tests | `cd web && npm run typecheck && npm run lint && npm test` |
 | Web app with live reload | `cd web && npm run dev` |
 | Web app on sample data, without a server | `cd web && VITE_GITVAULT_MOCK=1 npm run dev` |
-| End-to-end browser tests | `cd web && npm run e2e`; see `web/e2e/README.md` |
+| End-to-end browser tests | `cd web && npm run e2e` (see [web/e2e/README.md](web/e2e/README.md)) |
 | MySQL integration tests | `GITVAULT_TEST_MYSQL_URL=mysql://user:pass@127.0.0.1:3306/gitvault_test cargo test --workspace -- --ignored` |
 
-Use a disposable database for the MySQL tests: they create and drop tables.
+The MySQL tests create and drop tables, so give them a disposable database.
 
-## Repository layout
+### Repository layout
 
 | Path | Contents |
-|---|---|
-| `crates/core` | shared types, authorization, and the single path for every ref update |
-| `crates/domain` | domain logic: users, organizations, repositories, issues, pull requests, Actions, search and more |
-| `crates/adapters` | git and MySQL adapters |
-| `crates/api` | HTTP API crates, the assembled application (`gitvault-app`), the server and the worker |
+| --- | --- |
+| `crates/core` | shared types, authorization, setup, and the single path for every ref update |
+| `crates/domain` | domain logic: users, organizations, repositories, issues, pull requests, Actions, code scanning, search and more |
+| `crates/adapters` | git, MySQL, SAML and outbound adapters |
+| `crates/api` | the HTTP API crates, the assembled application (`gitvault-app`), and the server, worker and admin binaries |
 | `crates/testing` | seeded fuzz and property tests ([fuzzing](docs/testing/fuzzing.md)) |
+| `schemas` | MySQL schema migrations, one folder per database |
 | `web` | the React web interface |
-| `docs` | design decisions, parity notes, roadmap |
+| `docs` | design decisions, parity notes, install guide and roadmap |
 | `tools` | route parity tools and other helpers |
 
 ## Documentation
 
-- [Workspace guide](docs/README.md): crates in detail, what is in and out of scope
+- [Install guide](docs/install.md): running a release
+- [Changelog](CHANGELOG.md): what changed, and the known limitations
 - [Roadmap](docs/roadmap/remaining-work.md): the remaining work, in priority order
-- [Design decisions](docs/fundamentals/)
-- [Parity with the legacy system](docs/parity/)
+- [Workspace guide](docs/README.md): the crates in detail, and what is in and out of scope
+- [Design decisions](docs/fundamentals/) and [parity with the legacy system](docs/parity/)
 - [Web interface](web/README.md)
 
 ## Security
 
-Please report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
+Please report vulnerabilities **privately**, through GitHub's private vulnerability reporting, as described in [SECURITY.md](SECURITY.md). Don't open public issues for them.
 
 ## License
 
