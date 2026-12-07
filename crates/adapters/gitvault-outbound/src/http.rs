@@ -229,10 +229,16 @@ impl HttpsSender {
     }
 
     async fn exchange(&self, req: &HttpRequest) -> Result<HttpResponse, SendError> {
+        self.exchange_with("POST", req).await
+    }
+
+    /// One request with this method (`GET` or `POST`) to the checked
+    /// addresses of `req`; no timeout of its own.
+    pub(crate) async fn exchange_with(&self, method: &str, req: &HttpRequest) -> Result<HttpResponse, SendError> {
         let target = Target::parse(&req.url).ok_or_else(|| SendError::Connect("unsupported URL".into()))?;
         let tcp = self.connect(&req.addrs, target.port).await?;
         if !target.tls {
-            return Self::http(tcp, &target, req).await;
+            return Self::http(tcp, method, &target, req).await;
         }
         let name = match target.host.parse::<IpAddr>() {
             Ok(ip) => ServerName::IpAddress(ip.into()),
@@ -240,7 +246,7 @@ impl HttpsSender {
         };
         let config = if req.verify_tls { self.verified.clone() } else { self.unverified.clone() };
         let tls = TlsConnector::from(config).connect(name, tcp).await.map_err(|e| SendError::Tls(Self::tls_reason(&e)))?;
-        Self::http(tls, &target, req).await
+        Self::http(tls, method, &target, req).await
     }
 
     fn tls_reason(e: &std::io::Error) -> String {
@@ -251,8 +257,8 @@ impl HttpsSender {
         }
     }
 
-    async fn http<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, target: &Target, req: &HttpRequest) -> Result<HttpResponse, SendError> {
-        let mut head = format!("POST {} HTTP/1.1\r\nHost: {}\r\n", target.path, target.host_header);
+    async fn http<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, method: &str, target: &Target, req: &HttpRequest) -> Result<HttpResponse, SendError> {
+        let mut head = format!("{method} {} HTTP/1.1\r\nHost: {}\r\n", target.path, target.host_header);
         for (k, v) in &req.headers {
             if k.is_empty() || k.contains(['\r', '\n', ':', '\0']) || v.contains(['\r', '\n', '\0']) {
                 return Err(SendError::Connect("invalid header".into()));

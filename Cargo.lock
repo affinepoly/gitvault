@@ -1984,6 +1984,7 @@ dependencies = [
  "gitvault-core",
  "gitvault-jobs",
  "gitvault-signin",
+ "gitvault-sso",
  "gitvault-webhooks",
  "lettre",
  "rcgen",
