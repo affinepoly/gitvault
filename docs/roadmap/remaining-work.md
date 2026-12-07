@@ -66,10 +66,38 @@ The frontend signs in with a token. There is no password login, session, 2FA, de
 
 ### 4. Delivery workers and secret storage
 
-- **Webhooks:** deliveries are recorded but not sent. Send them through the existing SSRF-checked client, with retries and the delivery log. Redelivery must check that the delivery belongs to the hook.
-- **Email:** no email is sent. Add an SMTP sender that requires TLS by default, for notifications, verification and password reset.
-- **Workers:** run the outbox relay as a separate worker (`gitvault-worker`), not only in process.
-- **Stored secrets:** only a plaintext codec exists. Encrypt webhook secrets, Actions secrets, TOTP seeds, recovery codes, SSO keys and third-party tokens with per-column keys and key rotation. Fail at startup when a required secret is missing.
+Status: mostly done; what is left is listed under "Left".
+
+- **Webhooks (done):** the webhooks consumer queues deliveries
+  (`gitvault_webhooks::queue`, MySQL table `hook_delivery_jobs`); the
+  `DeliveryWorker` claims them under leases and sends through
+  `gitvault_outbound::HttpsSender` (connects only to the checked addresses,
+  rustls with verification, `insecure_ssl` skips only the chain check, no
+  redirects, timeouts, capped response), signs like legacy, retries
+  transient failures with backoff and logs every attempt. New hooks are
+  pinged; redelivery loads the delivery by (hook, delivery).
+- **Email (done for account mail):** `gitvault_outbound::SmtpMailer`
+  (STARTTLS required by default, implicit TLS, plaintext only behind a
+  development flag and never with credentials) behind the sign-in mail
+  port, with the legacy templates (text and HTML).
+- **Workers (done):** `gitvault-worker` runs the relay, the delivery worker
+  and the reconciler; several may run. `gitvault-server` delivers in
+  process only with `GITVAULT_IN_PROCESS_DELIVERY` (development).
+- **Stored secrets (done for the columns that exist):** `gitvault-secrets`
+  (AES-256-GCM, per-column keys derived from a key ring on disk, key id
+  stored with each value, newest key for writes, `gitvault-admin secrets
+  keygen` / `reencrypt`). Applied to hook config values and TOTP seeds;
+  services stop at startup when the key ring is missing.
+
+Left:
+- notification email (the notifications consumer has no mail adapter yet)
+  and the email verification flow (template exists, no token flow);
+- MySQL adapters for the API delivery log (`hook_deliveries`) and hook
+  lookup in `gitvault-server`; the worker writes the log;
+- Actions secrets, SSO keys and third-party tokens have no persistent
+  store yet; wrap them with the codec when one is added (Actions values
+  are sealed boxes whose private key is not kept);
+- a rate limit on pings and redeliveries.
 
 ### 5. REST waves
 
