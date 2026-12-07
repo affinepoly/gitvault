@@ -51,7 +51,7 @@ export const userMenuGroups: NavItem[][] = [
     { key: 'repositories', label: 'Your repositories', href: '/{login}?tab=repositories', icon: RepoIcon },
     { key: 'stars', label: 'Your stars', href: '/{login}?tab=stars', icon: StarIcon },
   ],
-  [{ key: 'settings', label: 'Settings', href: '/settings/profile', icon: GearIcon }],
+  [{ key: 'settings', label: 'Settings', href: '/settings/security', icon: GearIcon }],
 ];
 
 export const withLogin = (href: string, login: string | undefined) => href.replace('{login}', encodeURIComponent(login ?? ''));

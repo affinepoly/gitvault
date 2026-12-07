@@ -44,9 +44,9 @@ function AppErrorBoundary({ children }: { children: ReactNode }) {
 }
 
 function Header() {
-  const { token, user, signOut } = useApi();
-  const owner = token ? { login: user?.login, name: user?.name ?? null, avatarUrl: user?.avatar_url } : null;
-  return <GlobalNavBar owner={owner} onSignOut={signOut} />;
+  const { signedIn, user, signOut } = useApi();
+  const owner = signedIn ? { login: user?.login, name: user?.name ?? null, avatarUrl: user?.avatar_url } : null;
+  return <GlobalNavBar owner={owner} onSignOut={() => void signOut()} />;
 }
 
 function Main() {

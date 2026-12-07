@@ -2,8 +2,20 @@ import { Navigate, type RouteObject } from 'react-router-dom';
 import { LegacyRepoRedirect } from '../repos/LegacyRepoRedirect';
 import { repoRoutes } from '../repos/routes';
 import { NotFound } from '../views/NotFound';
-import { SignIn } from '../views/SignIn';
+import { lazyPages } from '../components/lazy';
+import { SignIn } from '../views/signin/SignIn';
 import { accountRoutes } from '../views/account-routes';
+
+const page = lazyPages(() => import('../views/signin/signin-pages'));
+const TokenSignIn = page('TokenSignIn');
+const TwoFactor = page('TwoFactor');
+const TwoFactorRecovery = page('TwoFactorRecovery');
+const PasswordResetRequest = page('PasswordResetRequest');
+const PasswordResetEdit = page('PasswordResetEdit');
+const OAuthAuthorize = page('OAuthAuthorize');
+const SessionsPage = page('SessionsPage');
+const SessionPage = page('SessionPage');
+const TwoFactorSettings = page('TwoFactorSettings');
 
 /**
  * Route table of the app (browser paths, as the legacy web routes). Feature folders export their own `RouteObject[]` and are
@@ -11,7 +23,18 @@ import { accountRoutes } from '../views/account-routes';
  * `/:owner/:repo` pattern, so they can be added in any order. See web/README.md, "App frame".
  */
 export const appRoutes: RouteObject[] = [
+  // Web sign-in (crates/api/gitvault-web-signin) and the personal settings it serves.
   { path: '/login', element: <SignIn /> },
+  { path: '/login/token', element: <TokenSignIn /> },
+  { path: '/login/oauth/authorize', element: <OAuthAuthorize /> },
+  { path: '/sessions/two-factor', element: <TwoFactor /> },
+  { path: '/sessions/two-factor/recovery', element: <TwoFactorRecovery /> },
+  { path: '/password_reset', element: <PasswordResetRequest /> },
+  { path: '/password_reset/:token', element: <PasswordResetEdit /> },
+  { path: '/settings/sessions', element: <SessionsPage /> },
+  { path: '/settings/sessions/:id', element: <SessionPage /> },
+  { path: '/settings/security', element: <TwoFactorSettings /> },
+  { path: '/settings/two_factor_authentication', element: <TwoFactorSettings /> },
   { path: '/signin', element: <Navigate to="/login" replace /> },
   // Old `#/repo/{id}/{tab}?…` links (the hash is moved to the path on load).
   { path: '/repo/:id/:tab?', element: <LegacyRepoRedirect /> },

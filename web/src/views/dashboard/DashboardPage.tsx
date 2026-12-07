@@ -27,8 +27,8 @@ import styles from './DashboardPage.module.css';
 import { Feed } from './Feed';
 
 export function DashboardPage() {
-  const { token, user } = useApi();
-  if (!token || !user) return <Home />;
+  const { signedIn, user } = useApi();
+  if (!signedIn || !user) return <Home />;
   return <Dashboard login={user.login} avatarUrl={user.avatar_url} />;
 }
 

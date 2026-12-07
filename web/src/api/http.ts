@@ -26,13 +26,11 @@ export const seg = (s: string | number): string => pathSeg(s);
  * write drops the client's GET cache, so the next read sees the change.
  */
 export async function send<T = undefined>(api: Client, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  const t = api.getToken();
-  if (t) headers.Authorization = `token ${t}`;
+  const headers: Record<string, string> = { Accept: 'application/json', ...api.authHeaders(true) };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   let res: Response;
   try {
-    res = await fetch(apiUrl(api.base, path), { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    res = await fetch(apiUrl(api.base, path), { method, headers, credentials: 'same-origin', body: body === undefined ? undefined : JSON.stringify(body) });
   } catch (e) {
     throw new ApiError(0, `Network error: ${e instanceof Error ? e.message : String(e)}`, undefined);
   }
@@ -63,10 +61,11 @@ export interface HttpResult<T> {
 export const repoBase = (owner: string, repo: string) => `/repos/${pathSeg(owner)}/${pathSeg(repo)}`;
 
 export async function request<T>(client: Client, method: string, path: string, body?: unknown): Promise<HttpResult<T>> {
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  const t = client.getToken();
-  if (t) headers.Authorization = `token ${t}`;
-  const init: { headers: Record<string, string>; method?: string; body?: string; cache?: RequestCache } = { headers };
+  const headers: Record<string, string> = { Accept: 'application/json', ...client.authHeaders(method !== 'GET' && method !== 'HEAD') };
+  const init: { headers: Record<string, string>; method?: string; body?: string; cache?: RequestCache; credentials: RequestCredentials } = {
+    headers,
+    credentials: 'same-origin',
+  };
   // GETs revalidate with the server (ETag) instead of trusting the browser cache's max-age.
   if (method === 'GET') init.cache = 'no-cache';
   else init.method = method;

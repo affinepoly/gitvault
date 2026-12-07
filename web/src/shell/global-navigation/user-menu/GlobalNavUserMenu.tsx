@@ -9,7 +9,7 @@
 import { CheckIcon, DeviceDesktopIcon, MoonIcon, SignOutIcon, SunIcon } from '@primer/octicons-react';
 import { ActionList, AnchoredOverlay, IconButton, Truncate } from '@primer/react';
 import { useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 
 import { setColorMode, useColorMode, type Mode } from '../../../app/theme';
 import { UserAvatar } from '../../UserAvatar';
@@ -32,7 +32,6 @@ export function GlobalNavUserMenu({ owner, onSignOut }: { owner: UserMenuOwner; 
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
   const mode = useColorMode();
-  const navigate = useNavigate();
   const label = `${open ? 'Close' : 'Open'} user navigation menu`;
   const close = () => {
     setOpen(false);
@@ -122,8 +121,8 @@ export function GlobalNavUserMenu({ owner, onSignOut }: { owner: UserMenuOwner; 
             <ActionList.Item
               onSelect={() => {
                 setOpen(false);
+                // Ends the server session, then goes home (ApiContext.signOut).
                 onSignOut();
-                void navigate('/login');
               }}
             >
               <ActionList.LeadingVisual>

@@ -1,0 +1,90 @@
+/*
+ * The legacy sign-in family of pages (sessions/new, two-factor, password_resets): a 340px column
+ * with the logo, a light heading, and the form in a muted box (`auth-form-body`), then the
+ * bordered `login-callout`. Rebuilt with tokens (the legacy auth-form CSS is not in @primer/css 22).
+ */
+.Page {
+  width: 340px;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: var(--base-size-40) var(--base-size-16);
+}
+
+.Wide {
+  width: 480px;
+}
+
+.Logo {
+  display: flex;
+  justify-content: center;
+  margin-bottom: var(--base-size-24);
+  color: var(--fgColor-default);
+}
+
+.Heading {
+  margin: 0 0 var(--base-size-16);
+  font-size: 24px;
+  font-weight: var(--base-text-weight-light, 300);
+  letter-spacing: -0.5px;
+  text-align: center;
+}
+
+.Description {
+  margin: 0 0 var(--base-size-16);
+  color: var(--fgColor-muted);
+  text-align: center;
+}
+
+.Box {
+  padding: var(--base-size-16);
+  font-size: var(--text-body-size-medium);
+  background-color: var(--bgColor-muted);
+  border: var(--borderWidth-thin) solid var(--borderColor-muted);
+  border-radius: var(--borderRadius-medium);
+}
+
+.Field + .Field {
+  margin-top: var(--base-size-16);
+}
+
+/* The "Forgot password?" link sits on the password label's line (legacy `label-link`). */
+.LabelRow {
+  position: relative;
+}
+
+.LabelLink {
+  position: absolute;
+  top: 0;
+  right: 0;
+  font-size: var(--text-body-size-small);
+}
+
+/* Legacy `login-callout`: the bordered box under the form. */
+.Callout {
+  margin-top: var(--base-size-16);
+  padding: var(--base-size-16);
+  font-size: var(--text-body-size-medium);
+  text-align: center;
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.Secondary {
+  margin-top: var(--base-size-24);
+  font-size: var(--text-body-size-small);
+  text-align: center;
+  color: var(--fgColor-muted);
+}
+
+.Icon {
+  display: flex;
+  justify-content: center;
+  margin-bottom: var(--base-size-16);
+  color: var(--fgColor-muted);
+}
+
+.Hint {
+  margin: var(--base-size-8) 0 0;
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+}

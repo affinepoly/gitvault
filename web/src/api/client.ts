@@ -149,12 +149,21 @@ export function decodeBlob(b64: string): string | null {
  * ETag, 304 when unchanged) instead of serving `Cache-Control: max-age` responses stale after a
  * reload. The client's own short in-memory cache is dropped on every write.
  */
-export type FetchLike = (input: string, init: { headers: Record<string, string>; cache?: RequestCache }) => Promise<Response>;
+export type FetchLike = (
+  input: string,
+  init: { headers: Record<string, string>; cache?: RequestCache; credentials?: RequestCredentials; method?: string; body?: string; redirect?: RequestRedirect },
+) => Promise<Response>;
 
 export interface ClientOptions {
   /** URL prefix, default `/api` (the dev proxy). */
   base?: string;
   getToken?: () => string | null;
+  /**
+   * The browser session's CSRF token (web sign-in). Without a token, writes carry it as
+   * `Scoped-CSRF-Token`; the session cookie itself goes along as a same-origin credential.
+   * Defaults to the client's `csrf` field.
+   */
+  getCsrf?: () => string | null;
   fetch?: FetchLike;
   onRateLimit?: (r: RateLimit) => void;
   onUnauthorized?: (e: ApiError) => void;
@@ -165,6 +174,9 @@ export interface ClientOptions {
 export class Client {
   base: string;
   getToken: () => string | null;
+  getCsrf: () => string | null;
+  /** The session's CSRF token, kept up to date by the sign-in calls (`api/signin.ts`). */
+  csrf: string | null = null;
   fetchImpl: FetchLike;
   onRateLimit: (r: RateLimit) => void;
   onUnauthorized: (e: ApiError) => void;
@@ -175,6 +187,7 @@ export class Client {
   constructor(opts: ClientOptions = {}) {
     this.base = opts.base ?? '/api';
     this.getToken = opts.getToken ?? (() => null);
+    this.getCsrf = opts.getCsrf ?? (() => this.csrf);
     this.fetchImpl = opts.fetch ?? ((input, init) => fetch(input, init));
     this.onRateLimit = opts.onRateLimit ?? (() => {});
     this.onUnauthorized = opts.onUnauthorized ?? (() => {});
@@ -219,18 +232,27 @@ export class Client {
     this.cache.set(path, { at: Date.now(), done: true, immutable: isImmutablePath(path), value: Promise.resolve({ data, headers: new Headers() }) });
   }
 
+  /**
+   * Credentials for a request: the token when there is one; otherwise the session cookie (sent by
+   * the browser) plus, on writes, the CSRF header.
+   */
+  authHeaders(write: boolean): Record<string, string> {
+    const t = this.getToken();
+    if (t) return { Authorization: `token ${t}` };
+    const csrf = write ? this.getCsrf() : null;
+    return csrf ? { 'Scoped-CSRF-Token': csrf } : {};
+  }
+
   /** Drop cached responses (call when the token changes). */
   clearCache(): void {
     this.cache.clear();
   }
 
   private async fetchJson<T>(path: string): Promise<{ data: T; headers: Headers }> {
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    const t = this.getToken();
-    if (t) headers.Authorization = `token ${t}`;
+    const headers: Record<string, string> = { Accept: 'application/json', ...this.authHeaders(false) };
     let res: Response;
     try {
-      res = await this.fetchImpl(apiUrl(this.base, path), { headers, cache: 'no-cache' });
+      res = await this.fetchImpl(apiUrl(this.base, path), { headers, cache: 'no-cache', credentials: 'same-origin' });
     } catch (e) {
       throw new ApiError(0, `Network error: ${e instanceof Error ? e.message : String(e)}`, undefined);
     }

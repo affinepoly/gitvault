@@ -19,7 +19,7 @@ export function parseRepoInput(v: string): { owner: string; repo: string } | nul
  * The header greets the signed-in user once `GET /user` works; until then it stays neutral.
  */
 export function Home() {
-  const { token, user } = useApi();
+  const { signedIn, user } = useApi();
   const navigate = useNavigate();
   const [value, setValue] = useState('');
   const [invalid, setInvalid] = useState(false);
@@ -34,7 +34,7 @@ export function Home() {
           <Heading as="h1" className="f2 text-normal">
             {user ? `Welcome, ${user.name || user.login}` : 'Welcome to GitVault'}
           </Heading>
-          {!token ? (
+          {!signedIn ? (
             <p className="fgColor-muted mb-0">
               <PrimerLink as={Link} to="/login">
                 Sign in

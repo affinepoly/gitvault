@@ -1,0 +1,92 @@
+/* settings/_header.html.erb: avatar, account name, "Your personal account". */
+.header {
+  display: flex;
+  gap: var(--base-size-12);
+  align-items: center;
+  margin-bottom: var(--base-size-24);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-title-size-medium, 20px);
+  font-weight: var(--base-text-weight-semibold);
+  line-height: 1.25;
+}
+
+.sub {
+  margin: 0;
+  font-size: var(--text-body-size-medium);
+  color: var(--fgColor-muted);
+}
+
+/* settings/sessions: one row per session (icon, details, actions). */
+.sessionRow {
+  display: flex;
+  gap: var(--base-size-16);
+  align-items: center;
+}
+
+.sessionIcon {
+  flex: none;
+  color: var(--fgColor-muted);
+}
+
+.sessionIconRecent {
+  color: var(--fgColor-success);
+}
+
+.sessionMain {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sessionTitle {
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.sessionMeta {
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  gap: var(--base-size-8);
+  align-items: center;
+}
+
+.details {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--base-size-8) var(--base-size-16);
+  margin: 0;
+}
+
+.details dt {
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.codes {
+  margin: 0;
+  padding: var(--base-size-16);
+  font-family: var(--fontStack-monospace);
+  list-style: none;
+  columns: 2;
+  background-color: var(--bgColor-muted);
+  border-radius: var(--borderRadius-medium);
+}
+
+.secret {
+  padding: var(--base-size-8);
+  font-family: var(--fontStack-monospace);
+  overflow-wrap: anywhere;
+  background-color: var(--bgColor-muted);
+  border-radius: var(--borderRadius-medium);
+}

@@ -1,0 +1,116 @@
+/* oauth/authorize.html.erb: `container-sm` column, Box with body and footer, the muted facts box. */
+.page {
+  max-width: 544px;
+  margin: 0 auto;
+  padding: var(--base-size-32) var(--base-size-16);
+}
+
+.logos {
+  display: flex;
+  justify-content: center;
+  margin-bottom: var(--base-size-16);
+}
+
+.heading {
+  margin: 0 0 var(--base-size-24);
+  font-size: var(--text-title-size-large, 32px);
+  font-weight: var(--base-text-weight-normal);
+  text-align: center;
+}
+
+.subheading {
+  margin: var(--base-size-16) 0 0;
+  padding-top: var(--base-size-16);
+  font-size: var(--text-body-size-medium);
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.box {
+  background-color: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  box-shadow: var(--shadow-resting-small);
+}
+
+.body {
+  padding: var(--base-size-24);
+}
+
+.who {
+  position: relative;
+  min-height: 40px;
+  margin-bottom: var(--base-size-8);
+  padding-left: 45px;
+}
+
+.whoAvatar {
+  position: absolute;
+  top: var(--base-size-4);
+  left: 0;
+}
+
+.whoSub {
+  display: block;
+  color: var(--fgColor-muted);
+}
+
+.scopes {
+  margin: var(--base-size-8) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scope {
+  display: flex;
+  gap: var(--base-size-12);
+  align-items: flex-start;
+  padding: var(--base-size-8) 0;
+  color: var(--fgColor-default);
+}
+
+.scope svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--fgColor-muted);
+}
+
+.scopeName {
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+}
+
+.footer {
+  padding: var(--base-size-24);
+  border-top: var(--borderWidth-thin) solid var(--borderColor-default);
+}
+
+.buttons {
+  display: flex;
+  gap: var(--base-size-8);
+}
+
+.redirect {
+  margin: var(--base-size-8) 0 0;
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+  text-align: center;
+}
+
+.redirect strong {
+  color: var(--fgColor-default);
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--base-size-16);
+  justify-content: space-between;
+  margin-top: var(--base-size-16);
+  padding: var(--base-size-12) var(--base-size-16);
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+  background-color: var(--bgColor-muted);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
