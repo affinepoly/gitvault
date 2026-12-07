@@ -337,7 +337,11 @@ impl Mailer for DirMailer {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
         let n = self.seq.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let path = self.dir.join(format!("{nanos}-{n}.eml"));
-        let text = format!("To: {}\nSubject: {}\n\n{}\n", mail.to, mail.subject, mail.body);
+        let mut text = format!("To: {}\nSubject: {}\nX-Template: {}\n\n{}\n", mail.to, mail.subject, mail.template, mail.body);
+        if let Some(html) = &mail.html {
+            text.push_str("\n--- text/html ---\n");
+            text.push_str(html);
+        }
         let mut f = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -388,7 +392,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("gv-mail-{}", std::process::id()));
         let m = DirMailer::new(&dir).unwrap();
-        m.send(Mail { to: "a@example.test".into(), subject: "s".into(), body: "b".into() }).await.unwrap();
+        m.send(Mail { to: "a@example.test".into(), subject: "s".into(), body: "b".into(), html: None, template: "t" }).await.unwrap();
         let entry = std::fs::read_dir(&dir).unwrap().next().unwrap().unwrap();
         assert_eq!(entry.metadata().unwrap().permissions().mode() & 0o777, 0o600);
         std::fs::remove_dir_all(dir).unwrap();

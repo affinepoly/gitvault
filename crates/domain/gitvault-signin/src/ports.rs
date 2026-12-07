@@ -526,15 +526,21 @@ pub trait CredentialRevoker: Send + Sync {
 /// A message to send.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Mail {
+    /// The recipient address.
     pub to: String,
+    /// The subject line.
     pub subject: String,
     /// Plain text body. May hold a one-time link; never logged.
     pub body: String,
+    /// HTML body, sent as the `multipart/alternative` HTML part. Never logged.
+    pub html: Option<String>,
+    /// The template's name (`account/new_password`), for logs.
+    pub template: &'static str,
 }
 
 impl std::fmt::Debug for Mail {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Mail").field("subject", &self.subject).finish_non_exhaustive()
+        f.debug_struct("Mail").field("template", &self.template).field("subject", &self.subject).finish_non_exhaustive()
     }
 }
 

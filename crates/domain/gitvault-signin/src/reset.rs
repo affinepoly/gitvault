@@ -17,7 +17,8 @@ use gitvault_core::StorageError;
 
 use crate::limits::Limit;
 use crate::model::{ClientInfo, ResetToken};
-use crate::ports::{CredentialRevoker, Mail, Mailer, Revoked, SignInAccount, SignInAccounts, SignInStore};
+use crate::mail::AccountMail;
+use crate::ports::{CredentialRevoker, Mailer, Revoked, SignInAccount, SignInAccounts, SignInStore};
 use crate::recovery::RecoveryCodes;
 use crate::secret::SecretToken;
 use crate::service::{SignInPorts, SignInService};
@@ -101,11 +102,8 @@ impl<P: SignInPorts> SignInService<P> {
             .replace_reset_token(ResetToken { id: 0, user_id: account.id, hashed_token: token.hashed, created_at: now, expires_at: now + self.config.reset_secs })
             .await?;
         let link = format!("{}/password_reset/{}", self.config.web_base, token.raw);
-        let body = format!(
-            "Hey {},\n\nWe heard that you lost your GitVault password. Sorry about that!\n\nBut don't worry! You can use the following link to reset your password:\n\n{link}\n\nIf you don't use this link within 1 hour, it will expire. To get a new password reset link, visit {}/password_reset\n\nThanks,\nThe GitVault Team\n",
-            account.login, self.config.web_base
-        );
-        self.ports.mailer().send(Mail { to, subject: "[GitVault] Please reset your password".into(), body }).await?;
+        let hours = self.config.reset_secs.div_ceil(3600).max(1);
+        self.ports.mailer().send(AccountMail::password_reset(&to, &link, hours, &self.config.web_base)).await?;
         Ok(ResetRequest::Accepted)
     }
 
@@ -228,11 +226,8 @@ impl<P: SignInPorts> SignInService<P> {
             store.clear_counter(&limit.key(&format!("login:{}", account.login.to_lowercase()))).await?;
         }
         for to in &account.verified_emails {
-            let body = format!(
-                "Hello {},\n\nWe wanted to let you know that your GitVault password was reset. Every session, personal access token, OAuth authorization, SSH key and passkey of your account was revoked.\n\nIf you did not perform this action, contact GitVault Support right away.\n",
-                account.login
-            );
-            self.ports.mailer().send(Mail { to: to.clone(), subject: "[GitVault] Your password was reset".into(), body }).await?;
+            let explanation = "was reset. Every session, personal access token, OAuth authorization, SSH key and passkey of your account was revoked";
+            self.ports.mailer().send(AccountMail::password_changed(to, &account.login, explanation, &self.config.web_base)).await?;
         }
         Ok(ResetOutcome::Done(revoked))
     }

@@ -8,6 +8,7 @@
 //! - [`recovery`]: one-time recovery codes, hashed one by one.
 //! - [`codec`]: the port secrets at rest go through.
 //! - [`limits`]: attempt limits for every factor.
+//! - [`mail`]: account mail (reset, password changed, verification), text and HTML.
 //! - [`model`]: sessions, half-finished sign-ins, reset tokens, two-factor
 //!   credentials, passkeys.
 //! - [`ports`]: the store, accounts, credential revocation, mail.
@@ -21,6 +22,7 @@
 
 pub mod codec;
 pub mod limits;
+pub mod mail;
 pub mod memory;
 pub mod model;
 pub mod password;
@@ -34,6 +36,7 @@ pub mod totp;
 pub mod two_factor;
 
 pub use codec::{AeadCodec, SecretCodec, SecretField};
+pub use mail::AccountMail;
 pub use memory::{DirMailer, MemMailer, MemSignInStore};
 pub use model::{ClientInfo, Passkey, WebSession};
 pub use password::{HashCost, PasswordHasher};
