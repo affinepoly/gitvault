@@ -8,7 +8,8 @@
  * that do not exist yet. Data: `GET /repos/{o}/{r}/security-advisories/{ghsa}` (mocked).
  */
 import { PackageIcon, ShieldIcon } from '@primer/octicons-react';
-import { Breadcrumbs, Heading, Link, RelativeTime, StateLabel } from '@primer/react';
+import { Breadcrumbs, Heading, Link, StateLabel } from '@primer/react';
+import { RelativeTime } from '../../components/RelativeTime';
 import { Link as RouterLink, useParams } from 'react-router-dom';
 
 import { useApi } from '../../app/ApiContext';

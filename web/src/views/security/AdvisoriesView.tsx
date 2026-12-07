@@ -11,7 +11,8 @@
  * request; the selected state filters it client-side.
  */
 import { CheckIcon, InboxIcon, InfoIcon, ShieldIcon, ShieldSlashIcon, XIcon } from '@primer/octicons-react';
-import { Label, Link, RelativeTime, SegmentedControl } from '@primer/react';
+import { Label, Link, SegmentedControl } from '@primer/react';
+import { RelativeTime } from '../../components/RelativeTime';
 import type { LabelColorOptions } from '@primer/react';
 import { Blankslate } from '@primer/react/experimental';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';

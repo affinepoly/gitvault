@@ -47,10 +47,10 @@ import {
   Heading,
   Label,
   Link,
-  RelativeTime,
   Spinner,
   Tooltip,
 } from '@primer/react'
+import { RelativeTime } from '../../../../components/RelativeTime'
 import type {RelativeTimeProps} from '@primer/react'
 import {memo, useCallback, useId, useMemo, useRef, useState} from 'react'
 import {useWorkflowRunActions} from '../../hooks/workflow-runs/use-workflow-run-actions'

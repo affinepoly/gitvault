@@ -25,7 +25,8 @@ import {
   PencilIcon,
   type Icon,
 } from '@primer/octicons-react'
-import {BranchName, Button, CounterLabel, IconButton, Link, PageHeader, RelativeTime, StateLabel, TextInput, Tooltip} from '@primer/react'
+import { BranchName, Button, CounterLabel, IconButton, Link, PageHeader, StateLabel, TextInput, Tooltip } from '@primer/react'
+import { RelativeTime } from '../../components/RelativeTime'
 import {clsx} from 'clsx'
 import {useState, type ComponentPropsWithoutRef, type ReactNode} from 'react'
 import {Link as RouterLink} from 'react-router-dom'

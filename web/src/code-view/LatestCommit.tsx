@@ -8,7 +8,8 @@
  */
 import { validCommits } from '../api/shape';
 import { AlertFillIcon, EllipsisIcon, HistoryIcon } from '@primer/octicons-react';
-import { IconButton, LinkButton, Link as PrimerLink, RelativeTime, Tooltip } from '@primer/react';
+import { IconButton, LinkButton, Link as PrimerLink, Tooltip } from '@primer/react';
+import { RelativeTime } from '../components/RelativeTime';
 import { SkeletonText } from '@primer/react/experimental';
 import { clsx } from 'clsx';
 import { useState } from 'react';

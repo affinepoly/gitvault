@@ -13,7 +13,8 @@
  * REST source: calm "not available yet" states. Search and ecosystem filter run client-side.
  */
 import { DownloadIcon, PackageIcon, SearchIcon } from '@primer/octicons-react';
-import { ActionList, ActionMenu, Button, Label, RelativeTime, TextInput } from '@primer/react';
+import { ActionList, ActionMenu, Button, Label, TextInput } from '@primer/react';
+import { RelativeTime } from '../../components/RelativeTime';
 import { Blankslate } from '@primer/react/experimental';
 import { clsx } from 'clsx';
 import { useMemo, useState } from 'react';

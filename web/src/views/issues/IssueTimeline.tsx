@@ -8,6 +8,7 @@
  * Data: `GET /repos/{owner}/{repo}/issues/{n}/timeline` (all pages). Pull requests pass `entries`
  * from `buildPullEntries` (reviews and commits merged in) and `pull` for the branch names.
  */
+import { imageSrc } from '../../components/safe-url';
 import { Timeline } from '@primer/react';
 
 import { buildEntries, shouldAddDivider, type TimelineEntry } from './timeline-entries';
@@ -106,7 +107,7 @@ export function IssueTimeline(props: Props) {
               >
                 <GitVaultAvatar
                   alt={login}
-                  src={author?.avatar_url ?? ''}
+                  src={imageSrc(author?.avatar_url)}
                   size={40}
                   className={`${avatarStyles.issueViewerAvatar} ${addDivider ? avatarStyles.avatarWithDivider : avatarStyles.avatarWithoutDivider}`}
                 />

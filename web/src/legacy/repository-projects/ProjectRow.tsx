@@ -1,6 +1,7 @@
 // Legacy source: packages/repository-projects/components/projects/ProjectRow.tsx.
 // Changed: list-view imports point at the local port (src/legacy/list-view).
-import {Label, RelativeTime} from '@primer/react'
+import { Label } from '@primer/react'
+import { RelativeTime } from '../../components/RelativeTime'
 import {memo} from 'react'
 
 import {ListItem} from '../list-view/ListItem/ListItem'

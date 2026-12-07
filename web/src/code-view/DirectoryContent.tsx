@@ -7,8 +7,10 @@
  * `GET /commits?path=&per_page=1` (first ENTRY_COMMIT_LIMIT entries only); drop zone, keyboard
  * commands and focus hints dropped. CSS rules re-written (stripped from the dump).
  */
+import { str } from '../api/shape';
 import { FileDirectoryFillIcon, FileIcon, FileSubmoduleIcon, FileSymlinkFileIcon } from '@primer/octicons-react';
-import { Link as PrimerLink, RelativeTime, Truncate } from '@primer/react';
+import { Link as PrimerLink, Truncate } from '@primer/react';
+import { RelativeTime } from '../components/RelativeTime';
 import { SkeletonText } from '@primer/react/experimental';
 import { clsx } from 'clsx';
 import { useEffect, useState } from 'react';
@@ -173,8 +175,8 @@ function DirectoryRow({ loc, item, href, commit, className, index }: { loc: Repo
           <SkeletonText />
         ) : commit ? (
           <div className="react-directory-commit-message">
-            <Link className={legacy.linkSecondary} to={commitPath(loc, commit.sha)} title={commit.commit.message}>
-              {commit.commit.message.split('\n')[0]}
+            <Link className={legacy.linkSecondary} to={commitPath(loc, commit.sha)} title={str(commit.commit?.message)}>
+              {str(commit.commit?.message).split('\n')[0]}
             </Link>
           </div>
         ) : null}

@@ -13,7 +13,8 @@
  * organization deploy key policy (deploy-key-policy-warning-element) are not offered.
  */
 import { HubotIcon, KeyIcon } from '@primer/octicons-react';
-import { Banner, Button, Checkbox, FormControl, Label, RelativeTime, TextInput, Textarea } from '@primer/react';
+import { Banner, Button, Checkbox, FormControl, Label, TextInput, Textarea } from '@primer/react';
+import { RelativeTime } from '../../../components/RelativeTime';
 import { Blankslate } from '@primer/react/experimental';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';

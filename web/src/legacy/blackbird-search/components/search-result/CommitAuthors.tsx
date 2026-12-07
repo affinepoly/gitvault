@@ -1,4 +1,5 @@
 // Legacy source: packages/blackbird-search/components/search-result/CommitAuthors.tsx (internal imports rewritten to local paths).
+import {imageSrc} from '../../../../components/safe-url'
 import {AnchoredOverlay, Button, Link, Stack, Text} from '@primer/react'
 import React, {useState} from 'react'
 import type {Author, CommitAuthor} from '../../types/blackbird-types'
@@ -81,7 +82,7 @@ export function CommitAuthors({
           <span>authored and&nbsp;</span>
           <GitVaultAvatar
             size={16}
-            src={committer.development_avatar || committer.avatar_url}
+            src={imageSrc(committer.development_avatar || committer.avatar_url)}
             className={styles.committerAvatar}
           />
           {committerUrl ? (

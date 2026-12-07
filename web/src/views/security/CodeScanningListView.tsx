@@ -12,7 +12,8 @@
  * until mounted), filters mapped by `codeScanningParams`.
  */
 import { CodescanIcon, ShieldCheckIcon, ShieldIcon, ShieldSlashIcon } from '@primer/octicons-react';
-import { ActionList, ActionMenu, Button, CounterLabel, Heading, Label, Link, RelativeTime } from '@primer/react';
+import { ActionList, ActionMenu, Button, CounterLabel, Heading, Label, Link } from '@primer/react';
+import { RelativeTime } from '../../components/RelativeTime';
 import { Blankslate } from '@primer/react/experimental';
 import { useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';

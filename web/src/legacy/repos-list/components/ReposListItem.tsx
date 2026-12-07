@@ -32,7 +32,8 @@ import {
   RepoLockedIcon,
   StarIcon,
 } from '@primer/octicons-react'
-import {Label, Link as PrimerLink, RelativeTime, Tooltip, Truncate} from '@primer/react'
+import { Label, Link as PrimerLink, Tooltip, Truncate } from '@primer/react'
+import { RelativeTime } from '../../../components/RelativeTime'
 import {Dialog} from '@primer/react/experimental'
 import {clsx} from 'clsx'
 import type {ElementType, ReactNode} from 'react'

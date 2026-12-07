@@ -1,6 +1,7 @@
 // Ported from /work/frontend/packages/platform-patterns/src/components/AlertPageHeader/AlertPageHeaderDetails.tsx.
 // Changed: the tracking issue token is dropped (tracking links need a backend that does not exist yet).
-import { RelativeTime, Stack, StateLabel } from '@primer/react';
+import { Stack, StateLabel } from '@primer/react';
+import { RelativeTime } from '../../../components/RelativeTime';
 
 import { AlertStatusLabels, StateLabelStatusMap } from './consts';
 import type { AlertPageHeaderDetailsProps } from './types';

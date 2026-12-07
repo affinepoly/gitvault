@@ -14,6 +14,7 @@
  * self-hosted runner notices are left out (no data); "Disable branch protection rules" and
  * "anonymous Git read access" rows are omitted (no REST endpoint).
  */
+import { useCurrentRepo } from '../../../repos/RepoContext';
 import {
   AlertIcon,
   ChecklistIcon,
@@ -110,6 +111,7 @@ function ConfirmField({ nwo, value, onChange }: { nwo: string; value: string; on
 
 function VisibilityDialog({ repo, to, onClose, onDone }: { repo: RepoSettings; to: 'private' | 'public'; onClose: () => void; onDone: (r: RepoSettings) => void }) {
   const { api } = useApi();
+  const { loc } = useCurrentRepo();
   const [stage, setStage] = useState(1);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
@@ -120,7 +122,7 @@ function VisibilityDialog({ repo, to, onClose, onDone }: { repo: RepoSettings; t
   const proceed = () => {
     if (stage < 3) return setStage(stage + 1);
     setBusy(true);
-    updateRepo(api, { owner: repo.owner.login, repo: repo.name }, { visibility: to }).then(onDone, (e: unknown) => {
+    updateRepo(api, loc, { visibility: to }).then(onDone, (e: unknown) => {
       setError(e);
       setBusy(false);
     });
@@ -177,17 +179,18 @@ function VisibilityDialog({ repo, to, onClose, onDone }: { repo: RepoSettings; t
 
 function DeleteDialog({ repo, onClose }: { repo: RepoSettings; onClose: () => void }) {
   const { api } = useApi();
+  const { loc } = useCurrentRepo();
   const navigate = useNavigate();
   const [stage, setStage] = useState(1);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const inOrg = repo.owner.type === 'Organization';
+  const inOrg = repo.owner?.type === 'Organization';
   const buttonText = ['I want to delete this repository', 'I have read and understand these effects', 'Delete this repository'][stage - 1];
   const proceed = () => {
     if (stage < 3) return setStage(stage + 1);
     setBusy(true);
-    deleteRepo(api, { owner: repo.owner.login, repo: repo.name }).then(
+    deleteRepo(api, loc).then(
       () => navigate('/'),
       (e: unknown) => {
         setError(e);
@@ -235,6 +238,7 @@ function DeleteDialog({ repo, onClose }: { repo: RepoSettings; onClose: () => vo
 
 function ArchiveDialog({ repo, onClose, onDone }: { repo: RepoSettings; onClose: () => void; onDone: (r: RepoSettings) => void }) {
   const { api } = useApi();
+  const { loc } = useCurrentRepo();
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -243,7 +247,7 @@ function ArchiveDialog({ repo, onClose, onDone }: { repo: RepoSettings; onClose:
     e.preventDefault();
     if (!confirmMatches(typed, repo.full_name)) return;
     setBusy(true);
-    updateRepo(api, { owner: repo.owner.login, repo: repo.name }, { archived: archiving }).then(onDone, (err: unknown) => {
+    updateRepo(api, loc, { archived: archiving }).then(onDone, (err: unknown) => {
       setError(err);
       setBusy(false);
     });
@@ -325,7 +329,7 @@ function DangerRow({ title, description, action }: { title: string; description:
 
 export function DangerZone({ repo, onChange }: { repo: RepoSettings; onChange: (r: RepoSettings) => void }) {
   const [dialog, setDialog] = useState<null | 'private' | 'public' | 'archive' | 'delete'>(null);
-  const loc = { owner: repo.owner.login, repo: repo.name };
+  const { loc } = useCurrentRepo();
   const visibility = repo.visibility ?? (repo.private ? 'private' : 'public');
   const close = () => setDialog(null);
   const done = (r: RepoSettings) => {

@@ -4,7 +4,8 @@
  * "Last updated …"), Home first (`Wiki::PagesView#pages`).
  */
 import { BookIcon, FileIcon } from '@primer/octicons-react';
-import { Button, RelativeTime } from '@primer/react';
+import { Button } from '@primer/react';
+import { RelativeTime } from '../../components/RelativeTime';
 import { useMemo } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { clsx } from 'clsx';

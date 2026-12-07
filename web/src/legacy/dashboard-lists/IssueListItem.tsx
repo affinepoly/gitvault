@@ -1,7 +1,7 @@
 // Legacy source: packages/dashboard-lists/components/IssueListItem.tsx (ported; the Copilot assignment
 // modal and chat actions are out of scope and removed).
 import { CommentIcon } from '@primer/octicons-react';
-import { RelativeTime } from '@primer/react';
+import { RelativeTime } from '../../components/RelativeTime';
 import { useMemo } from 'react';
 
 import {

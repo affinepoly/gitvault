@@ -112,7 +112,7 @@ export function RefSelectorAnchoredOverlay(props: React.PropsWithChildren<RefSel
     // If buttonText is provided and persistButtonText is not set to false (it is true by default), use buttonText.
     // If buttonText is provided, and persistButtonText is false, use non-empty displayCommitish. If it is empty, use buttonText.
     // If buttonText is not provided, use displayCommitish as is.
-    const nonEmptyDisplayCommitish = displayCommitish.length > 0;
+    const nonEmptyDisplayCommitish = typeof displayCommitish === 'string' && displayCommitish.length > 0;
     return buttonText && persistButtonText ? buttonText : nonEmptyDisplayCommitish ? displayCommitish : buttonText || '';
   };
 

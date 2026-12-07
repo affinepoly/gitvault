@@ -4,7 +4,8 @@
  * RelativeTimeDescription.tsx; packages/item-picker-base/constants/labels.ts (`milestones`).
  * Changed: takes the REST milestone (progress computed from open/closed issue counts).
  */
-import {ActionList, RelativeTime} from '@primer/react'
+import { ActionList } from '@primer/react'
+import { RelativeTime } from '../../components/RelativeTime'
 
 import descriptionStyles from './MilestoneDescription.module.css'
 

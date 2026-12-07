@@ -5,7 +5,8 @@
  * styles/legacy.module.css; the never-rendered "[Example …]" fallbacks and `hpcAttrs` are dropped.
  */
 import { CommentDiscussionIcon, GitMergeIcon, GitPullRequestIcon, IssueClosedIcon, IssueOpenedIcon, TagIcon, type Icon } from '@primer/octicons-react';
-import { Link, RelativeTime } from '@primer/react';
+import { Link } from '@primer/react';
+import { RelativeTime } from '../../../components/RelativeTime';
 import { clsx } from 'clsx';
 import type { ReactNode } from 'react';
 import type { InfographicDataPoint } from '../../../api/insights';

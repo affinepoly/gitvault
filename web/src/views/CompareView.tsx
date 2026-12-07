@@ -9,7 +9,8 @@
  */
 import { num, str, validCommits } from '../api/shape';
 import { CommentIcon, FileDiffIcon, GitCommitIcon, GitCompareIcon, ArrowLeftIcon, CheckIcon, PeopleIcon, FileDirectoryIcon } from '@primer/octicons-react';
-import { Checkbox, IconButton, LinkButton, Link as PrimerLink, RelativeTime, Timeline, Tooltip } from '@primer/react';
+import { Checkbox, IconButton, LinkButton, Link as PrimerLink, Timeline, Tooltip } from '@primer/react';
+import { RelativeTime } from '../components/RelativeTime';
 import { clsx } from 'clsx';
 import { useCallback, useId, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';

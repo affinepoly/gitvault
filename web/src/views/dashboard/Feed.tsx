@@ -18,7 +18,8 @@ import {
   StarFillIcon,
   TagIcon,
 } from '@primer/octicons-react';
-import { Label, RelativeTime } from '@primer/react';
+import { Label } from '@primer/react';
+import { RelativeTime } from '../../components/RelativeTime';
 import { Blankslate } from '@primer/react/experimental';
 import type { ReactNode } from 'react';
 

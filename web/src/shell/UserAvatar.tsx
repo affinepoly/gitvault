@@ -9,6 +9,8 @@ import { identiconDataUrl } from '../brand/identicon';
  */
 export function UserAvatar({ login, src, size = 20, square = false }: { login?: string; src?: string; size?: number; square?: boolean }) {
   const [failed, setFailed] = useState(false);
-  const url = src && !failed ? src : identiconDataUrl(login ?? '?');
+  // Only http(s) or same-origin images, never `javascript:` or other schemes from the API.
+  const usable = typeof src === 'string' && (/^https?:\/\//i.test(src) || /^\/(?!\/)/.test(src) || /^data:image\//i.test(src));
+  const url = usable && !failed ? src : identiconDataUrl(login ?? '?');
   return <Avatar src={url} size={size} square={square} alt={login ? `@${login}` : ''} onError={() => setFailed(true)} />;
 }

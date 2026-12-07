@@ -10,7 +10,8 @@
  */
 import { useCopyToClipboard } from '../../components/copy';
 import { BookIcon, CopyIcon, CheckIcon, FileIcon, PencilIcon, PlusIcon } from '@primer/octicons-react';
-import { Button, IconButton, RelativeTime, TextInput } from '@primer/react';
+import { Button, IconButton, TextInput } from '@primer/react';
+import { RelativeTime } from '../../components/RelativeTime';
 import { Blankslate } from '@primer/react/experimental';
 import { useCallback, useEffect, useMemo } from 'react';
 import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';

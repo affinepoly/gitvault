@@ -4,7 +4,7 @@
 // without a link, with the git author name as its title (Primer `Tooltip` needs an
 // interactive child), instead of nothing. An empty `updatedAt`
 // (head commit not loaded) renders no time.
-import {RelativeTime} from '@primer/react'
+import { RelativeTime } from '../../components/RelativeTime'
 import {Link} from 'react-router-dom'
 
 import {UserAvatar} from '../../shell/UserAvatar'

@@ -25,9 +25,11 @@ export function GitVaultAvatar({ref, src, size = 20, ...otherProps}: GitVaultAva
       url = new URL(src, window.location.origin)
     } catch {
       // A malformed avatar URL from the server must not take the page down.
-      return src
+      return ''
     }
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return src
+    // Only http(s) images and inline image data (identicons); never `javascript:` or other schemes.
+    if (url.protocol === 'data:') return /^data:image\//i.test(src) ? src : ''
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return ''
     // do not override size if it's already set as query parameter
     if (!url.searchParams.has('size') && !url.searchParams.has('s')) {
       // we double size for better rendering on high density pixel screens

@@ -1,6 +1,7 @@
 // Legacy source: packages/ago/Ago.tsx (internal imports rewritten to local paths).
 import {isFeatureEnabled} from '../shims/feature-flags'
-import {Truncate, Link, RelativeTime} from '@primer/react'
+import { Truncate, Link } from '@primer/react'
+import { RelativeTime } from '../../components/RelativeTime'
 import {clsx} from 'clsx'
 import type {ComponentProps} from 'react'
 

@@ -9,9 +9,11 @@
  * like MatrixComponent; zoom/pan controls are not ported (the graph scrolls). Annotations come
  * from `GET .../check-runs/{id}/annotations` per job; artifacts from `.../runs/{id}/artifacts`.
  */
+import { imageSrc } from '../../components/safe-url';
 import { copyText } from '../../components/copy';
 import { AlertIcon, CopyIcon, GitCommitIcon, InfoIcon, PackageIcon, TrashIcon, WorkflowIcon, XCircleIcon } from '@primer/octicons-react';
-import { Avatar, BranchName, IconButton, Label, Link, RelativeTime } from '@primer/react';
+import { Avatar, BranchName, IconButton, Label, Link } from '@primer/react';
+import { RelativeTime } from '../../components/RelativeTime';
 import { Blankslate } from '@primer/react/experimental';
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
@@ -55,7 +57,7 @@ function SummaryBar({ run, owner, repo }: { run: WorkflowRun; owner: string; rep
           <div className="d-flex flex-wrap flex-items-center color-fg-muted">
             {actor && (
               <RouterLink to={`/${actor.login}`} className="color-fg-default text-semibold mr-1 d-inline-flex flex-items-center" style={{ textDecoration: 'none' }}>
-                <Avatar src={actor.avatar_url ?? ''} size={16} className="mr-1" alt="" />
+                <Avatar src={imageSrc(actor.avatar_url)} size={16} className="mr-1" alt="" />
                 {actor.login}
               </RouterLink>
             )}

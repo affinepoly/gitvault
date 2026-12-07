@@ -13,7 +13,8 @@
  * the "currently disabled" state and reports "not available" only when a write is refused.
  */
 import { CheckIcon, FileDirectoryFillIcon, GitBranchIcon, KebabHorizontalIcon, LinkExternalIcon, TriangleDownIcon } from '@primer/octicons-react';
-import { ActionList, ActionMenu, Banner, Button, Flash, IconButton, Link as PrimerLink, LinkButton, RelativeTime, TextInput } from '@primer/react';
+import { ActionList, ActionMenu, Banner, Button, Flash, IconButton, Link as PrimerLink, LinkButton, TextInput } from '@primer/react';
+import { RelativeTime } from '../../../components/RelativeTime';
 import { useState } from 'react';
 
 import { useApi } from '../../../app/ApiContext';

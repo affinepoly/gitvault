@@ -1,6 +1,7 @@
 // Ported from /work/frontend/packages/dependabot-alert-list/components/AlertRowDetails.tsx (unchanged apart from types).
 import { Fragment } from 'react';
-import { RelativeTime, Stack, Text } from '@primer/react';
+import { Stack, Text } from '@primer/react';
+import { RelativeTime } from '../../components/RelativeTime';
 
 import type { DependabotAlert, DependabotAlertListRepository } from './types';
 import { ClosedReasonLink } from './ClosedReasonLink';

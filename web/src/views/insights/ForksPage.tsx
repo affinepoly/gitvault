@@ -10,7 +10,8 @@
  * page), filtered and sorted client-side (./forks.ts); 30 rows per page.
  */
 import { IssueOpenedIcon, OrganizationIcon, PersonIcon, RepoForkedIcon, StarIcon } from '@primer/octicons-react';
-import { ActionList, ActionMenu, Link, Pagination, RelativeTime, Text } from '@primer/react';
+import { ActionList, ActionMenu, Link, Pagination, Text } from '@primer/react';
+import { RelativeTime } from '../../components/RelativeTime';
 import { Blankslate } from '@primer/react/experimental';
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';

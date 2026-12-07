@@ -9,7 +9,8 @@
  * Data: `GET .../secret-scanning/alerts/{n}`, `/locations`, `PATCH` (mocked until mounted).
  */
 import { KeyIcon, ShieldCheckIcon, ShieldSlashIcon } from '@primer/octicons-react';
-import { Banner, Link, RelativeTime } from '@primer/react';
+import { Banner, Link } from '@primer/react';
+import { RelativeTime } from '../../components/RelativeTime';
 import { useState } from 'react';
 import { Link as RouterLink, useParams } from 'react-router-dom';
 

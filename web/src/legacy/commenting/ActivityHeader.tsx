@@ -6,7 +6,8 @@
  * The markup and class names are unchanged.
  */
 import {DotFillIcon} from '@primer/octicons-react'
-import {Label, Link, RelativeTime} from '@primer/react'
+import { Label, Link } from '@primer/react'
+import { RelativeTime } from '../../components/RelativeTime'
 import {clsx} from 'clsx'
 
 import {IssueRelativeTime} from '../ago/Ago'

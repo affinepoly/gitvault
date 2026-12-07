@@ -13,7 +13,7 @@ import { tokenizeQuery } from '../../legacy/shims/filter-query';
 import { languageColor } from '../shared/languages';
 import { repoTypeLabel } from '../shared/repository-item';
 
-const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const escapeHtml = (s: string) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Free-text words of a search query (qualifiers dropped). */

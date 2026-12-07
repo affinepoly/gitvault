@@ -10,7 +10,8 @@
  * check status are dropped (no REST data).
  */
 import { FileCodeIcon } from '@primer/octicons-react';
-import { Button, IconButton, Link as PrimerLink, PageHeader, RelativeTime, Tooltip } from '@primer/react';
+import { Button, IconButton, Link as PrimerLink, PageHeader, Tooltip } from '@primer/react';
+import { RelativeTime } from '../../components/RelativeTime';
 import { clsx } from 'clsx';
 import { useEffect } from 'react';
 import { Link, useParams } from 'react-router-dom';

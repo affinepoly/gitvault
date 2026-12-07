@@ -1,6 +1,7 @@
 // Ported from /work/frontend/packages/dependabot-alert-show-header/TrailingMessage.tsx.
 // Changed: the dismisser links to the in-app profile.
-import { Label, Link, RelativeTime } from '@primer/react';
+import { Label, Link } from '@primer/react';
+import { RelativeTime } from '../../components/RelativeTime';
 import { Link as RouterLink } from 'react-router-dom';
 
 type AlertDismisser = {

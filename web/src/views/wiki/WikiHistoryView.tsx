@@ -8,7 +8,8 @@
  * endpoint exists for the wiki repository (see the report / docs gap list).
  */
 import { BookIcon } from '@primer/octicons-react';
-import { Button, RelativeTime } from '@primer/react';
+import { Button } from '@primer/react';
+import { RelativeTime } from '../../components/RelativeTime';
 import { Link as RouterLink, useParams, useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { useApi } from '../../app/ApiContext';

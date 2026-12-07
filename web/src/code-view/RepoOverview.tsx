@@ -11,7 +11,8 @@
 import { httpUrl } from '../components/safe-url';
 import { CopyToClipboardIconButton } from '../legacy/diff-file-header/CopyToClipboardIconButton';
 import { BookIcon, CodeIcon, EyeIcon, GitBranchIcon, KebabHorizontalIcon, LawIcon, PulseIcon, RepoForkedIcon, SearchIcon, StarIcon, TagIcon, TriangleDownIcon } from '@primer/octicons-react';
-import { ActionList, ActionMenu, AnchoredOverlay, Button, CounterLabel, IconButton, Label, Link as PrimerLink, RelativeTime, TextInput } from '@primer/react';
+import { ActionList, ActionMenu, AnchoredOverlay, Button, CounterLabel, IconButton, Label, Link as PrimerLink, TextInput } from '@primer/react';
+import { RelativeTime } from '../components/RelativeTime';
 import { clsx } from 'clsx';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';

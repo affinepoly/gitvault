@@ -34,7 +34,8 @@ import {
   TagIcon,
   type Icon,
 } from '@primer/octicons-react';
-import { ActionList, ActionMenu, Button, Checkbox, IconButton, Label, NavList, RelativeTime, SegmentedControl, Spinner, TextInput } from '@primer/react';
+import { ActionList, ActionMenu, Button, Checkbox, IconButton, Label, NavList, SegmentedControl, Spinner, TextInput } from '@primer/react';
+import { RelativeTime } from '../../components/RelativeTime';
 import { Blankslate } from '@primer/react/experimental';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';

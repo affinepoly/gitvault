@@ -9,7 +9,8 @@
  */
 import {PencilIcon, LockIcon, TrashIcon} from '@primer/octicons-react'
 import {DataTable, Table, createColumnHelper} from '@primer/react/experimental'
-import {IconButton, Link, RelativeTime, Truncate} from '@primer/react'
+import { IconButton, Link, Truncate } from '@primer/react'
+import { RelativeTime } from '../../components/RelativeTime'
 import {CopyToClipboardIconButton} from '../diff-file-header/CopyToClipboardIconButton'
 import {clsx} from 'clsx'
 import styles from './ActionsSecretsVariablesList.module.css'

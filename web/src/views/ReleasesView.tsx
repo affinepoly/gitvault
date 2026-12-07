@@ -6,7 +6,8 @@
  * Stubs: "Draft a new release" (no write API), assets (no asset storage).
  */
 import { GitCommitIcon, TagIcon } from '@primer/octicons-react';
-import { Button, Label, RelativeTime } from '@primer/react';
+import { Button, Label } from '@primer/react';
+import { RelativeTime } from '../components/RelativeTime';
 import { Blankslate } from '@primer/react/experimental';
 import { Link } from 'react-router-dom';
 

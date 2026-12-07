@@ -12,7 +12,8 @@
  * timestamp; logs are fetched once (and every 5 s while the job runs) instead of streamed.
  */
 import { ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, GearIcon, SearchIcon, SyncIcon } from '@primer/octicons-react';
-import { ActionList, ActionMenu, IconButton, RelativeTime, TextInput } from '@primer/react';
+import { ActionList, ActionMenu, IconButton, TextInput } from '@primer/react';
+import { RelativeTime } from '../../components/RelativeTime';
 import { Blankslate } from '@primer/react/experimental';
 import { clsx } from 'clsx';
 import { memo, useEffect, useMemo, useState, type ReactElement } from 'react';

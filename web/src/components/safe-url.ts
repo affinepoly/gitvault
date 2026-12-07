@@ -17,6 +17,13 @@ export function httpUrl(raw: string | null | undefined): string | null {
   }
 }
 
+/** An image `src` from the API: http(s), a same-origin path or inline image data, else ''. */
+export function imageSrc(raw: string | null | undefined): string {
+  if (typeof raw !== 'string') return '';
+  const s = raw.trim();
+  return /^https?:\/\//i.test(s) || /^\/(?!\/)/.test(s) || /^data:image\//i.test(s) ? s : '';
+}
+
 /**
  * A website field: an http(s) URL as is, a bare host (`example.com/x`) as `https://…`, anything
  * with another scheme or that does not parse as null.

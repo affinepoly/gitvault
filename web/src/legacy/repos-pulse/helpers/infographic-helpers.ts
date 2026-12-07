@@ -11,8 +11,9 @@ export function hasHave(count: number): string {
 
 /** Full month format, e.g. "May 25, 2016" (year omitted for the current year when asked). */
 export function fullMonthDate(date: Date | string, omitCurrentYear = false): string {
-  const dateObj = typeof date === 'string' ? new Date(date) : date;
-  if (isNaN(dateObj.getTime())) throw new Error('Invalid date provided to fullMonthDate');
+  const dateObj = date instanceof Date ? date : new Date(String(date));
+  // A malformed date from the API shows as unknown rather than breaking the page.
+  if (isNaN(dateObj.getTime())) return 'unknown date';
   const currentYear = new Date().getFullYear();
   const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
   if (!omitCurrentYear || dateObj.getFullYear() !== currentYear) options.year = 'numeric';
@@ -20,7 +21,7 @@ export function fullMonthDate(date: Date | string, omitCurrentYear = false): str
 }
 
 export function createRelativeTimeProps(time: Date | string, className?: string): { datetime: string; className: string; children: string } {
-  const dateObj = typeof time === 'string' ? new Date(time) : time;
+  const dateObj = time instanceof Date ? time : new Date(String(time));
   const displayText = fullMonthDate(dateObj);
   const isoDateTime = dateObj instanceof Date && !isNaN(dateObj.getTime()) ? dateObj.toISOString() : '';
   const classes = ['no-wrap', className].filter(Boolean).join(' ');

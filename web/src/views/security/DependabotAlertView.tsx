@@ -12,7 +12,8 @@
  */
 import { useCopyToClipboard } from '../../components/copy';
 import { CheckIcon, CopyIcon, DependabotIcon, PackageIcon, ShieldCheckIcon, ShieldIcon, ShieldSlashIcon } from '@primer/octicons-react';
-import { IconButton, Link, RelativeTime, Timeline } from '@primer/react';
+import { IconButton, Link, Timeline } from '@primer/react';
+import { RelativeTime } from '../../components/RelativeTime';
 import { useState } from 'react';
 import { Link as RouterLink, useParams } from 'react-router-dom';
 

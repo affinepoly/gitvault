@@ -61,7 +61,9 @@ function GeneralForm({ initial, reload }: { initial: RepoSettings; reload: () =>
   const { api } = useApi();
   const navigate = useNavigate();
   const [repo, setRepo] = useState(initial);
-  const loc = { owner: repo.owner.login, repo: repo.name };
+  // The owner comes from the route (never from response fields); the name follows a rename.
+  const { loc: routeLoc } = useCurrentRepo();
+  const loc = { owner: routeLoc.owner, repo: str(repo.name) || routeLoc.repo };
   const save = async (body: RepoUpdate) => {
     const next = await updateRepo(api, loc, body);
     setRepo((r) => ({ ...r, ...body, ...(next ?? {}) }));

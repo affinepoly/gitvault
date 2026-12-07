@@ -4,6 +4,7 @@
 // instead of `status_check_suggestions.json` (debounce 1000ms -> 300ms, a local filter); the
 // integration list is "Any source" plus rule metadata (no `integration_suggestions.json`);
 // `Box*` -> Box.module.css.
+import {imageSrc} from '../../../../components/safe-url'
 import {GitVaultAvatar} from '../../../gitvault-avatar/GitVaultAvatar'
 import {useState, useMemo, useEffect, useRef, useCallback} from 'react'
 import {Link, Button, IconButton, Spinner, useSafeTimeout} from '@primer/react'
@@ -524,7 +525,7 @@ function IntegrationPicker({
           <GitVaultAvatar
             className="mr-2"
             alt={selectedIntegration.name}
-            src={selectedIntegration.preferred_avatar_url}
+            src={imageSrc(selectedIntegration.preferred_avatar_url)}
           />
         )}
         {selectedIntegration.name}
