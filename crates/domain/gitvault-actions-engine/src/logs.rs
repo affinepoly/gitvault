@@ -182,12 +182,10 @@ impl LogStore for AnyLogStore {
         }
     }
 
-    fn delete_job(&self, job_id: u64) -> impl Future<Output = Result<(), EngineError>> + Send + '_ {
-        async move {
-            match self {
-                Self::Memory(s) => s.delete_job(job_id).await,
-                Self::Fs(s) => s.delete_job(job_id).await,
-            }
+    async fn delete_job(&self, job_id: u64) -> Result<(), EngineError> {
+        match self {
+            Self::Memory(s) => s.delete_job(job_id).await,
+            Self::Fs(s) => s.delete_job(job_id).await,
         }
     }
 }

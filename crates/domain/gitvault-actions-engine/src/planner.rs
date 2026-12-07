@@ -180,15 +180,21 @@ impl Planner {
         } else {
             WValue::Null
         };
-        let vars_v = WValue::from_json(&Value::Object(vars.iter().map(|(k, v)| (k.clone(), json!(v))).collect()));
+        let from_fork = facts.pull_request.as_ref().is_some_and(|p| p.from_fork);
+        let trust = RunTrust::for_run(repo, settings, from_fork);
+        // Runs that may not read secrets see no configuration variables
+        // either, not even in the run name or matrix.
+        let vars_v = if trust.secrets {
+            WValue::from_json(&Value::Object(vars.iter().map(|(k, v)| (k.clone(), json!(v))).collect()))
+        } else {
+            WValue::from_json(&Value::Object(serde_json::Map::new()))
+        };
         let ctx = ExprContext::new().with("github", Self::github(repo, facts)).with("inputs", inputs.clone()).with("vars", vars_v);
         let name = wf.name.clone().unwrap_or_else(|| path.to_owned());
         let title = match wf.display_title(&ctx, &self.limits) {
             Ok(Some(t)) if wf.run_name.is_some() => t,
             _ => facts.title.clone(),
         };
-        let from_fork = facts.pull_request.as_ref().is_some_and(|p| p.from_fork);
-        let trust = RunTrust::for_run(repo, settings, from_fork);
         let env_tokens = |n: &Option<gitvault_workflows::Node>| -> Option<Value> {
             n.as_ref().and_then(|n| TemplateToken::from_node(n, &self.limits).ok()).map(|t| t.to_runner_json())
         };
@@ -393,6 +399,20 @@ mod tests {
         let run = Planner::default().plan(&repo(), &ActionsSettings::default(), &BTreeMap::new(), "x", src, &f).unwrap().unwrap();
         assert!(run.jobs[0].plan.permissions.values().all(|v| v == "read"));
         assert!(!run.jobs[0].plan.permissions.contains_key("id-token"));
+    }
+
+    #[test]
+    fn fork_runs_see_no_variables_in_names() {
+        let src = "on: [push, pull_request]\nrun-name: v=${{ vars.TOKENISH }}\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: a\n";
+        let vars = BTreeMap::from([("TOKENISH".to_string(), "abc".to_string())]);
+        let trusted = Planner::default().plan(&repo(), &ActionsSettings::default(), &vars, "x", src, &push()).unwrap().unwrap();
+        assert_eq!(trusted.display_title, "v=abc");
+        let mut f = push();
+        f.event = "pull_request".into();
+        f.trigger = TriggerEvent::PullRequest { target: false, action: "opened".into(), base_ref: "main".into(), changed_paths: None };
+        f.pull_request = Some(PullRequestFacts { number: 1, head_ref: "x".into(), base_ref: "main".into(), head_sha: "b".into(), from_fork: true });
+        let fork = Planner::default().plan(&repo(), &ActionsSettings::default(), &vars, "x", src, &f).unwrap().unwrap();
+        assert_eq!(fork.display_title, "v=");
     }
 
     #[test]
