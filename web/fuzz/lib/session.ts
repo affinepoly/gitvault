@@ -230,6 +230,12 @@ export class Session {
       this.add('console-error', classifyConsole(text), `${text.slice(0, 1500)}\nat ${m.location().url}:${m.location().lineNumber}`);
     });
     page.on('dialog', (d) => {
+      // The app's own "leave with unsaved changes?" prompt (editors, ruleset form) is not script
+      // execution: leave the page as a user would and record nothing.
+      if (d.type() === 'beforeunload') {
+        void d.accept().catch(() => {});
+        return;
+      }
       this.add('xss-exec', `dialog ${d.type()}`, `a ${d.type()} dialog opened with message ${JSON.stringify(d.message().slice(0, 200))}`);
       void d.dismiss().catch(() => {});
     });
