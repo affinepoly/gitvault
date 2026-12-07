@@ -461,18 +461,16 @@ impl<S: EngineStore, L: LogStore> Engine<S, L> {
     }
 }
 
-/// The REST API's runner token signer: an engine credential per token.
-pub struct RunnerTokenSigner<'a, S, L>(pub &'a Engine<S, L>);
-
-impl<S: EngineStore, L: LogStore> TokenSigner for RunnerTokenSigner<'_, S, L> {
+/// The REST API's runner token signer (`registration-token` and
+/// `remove-token`): an engine credential per token, of the kind the scope
+/// names.
+impl<S: EngineStore, L: LogStore> TokenSigner for Engine<S, L> {
     fn sign(&self, user_id: u64, scope: &str, expires_at: Timestamp) -> impl std::future::Future<Output = Result<String, Upstream>> + Send + '_ {
-        let parsed = Engine::<S, L>::parse_runner_scope(scope);
+        // The scope is read before the future so it need not outlive the call.
+        let parsed = Self::parse_runner_scope(scope);
         async move {
             let (owner, removal) = parsed.ok_or(Upstream { status: 422, message: Some("Unknown token scope".into()) })?;
-            self.0
-                .issue_runner_token(owner, removal, user_id, expires_at)
-                .await
-                .map_err(|_| Upstream { status: 503, message: None })
+            self.issue_runner_token(owner, removal, user_id, expires_at).await.map_err(|_| Upstream { status: 503, message: None })
         }
     }
 }

@@ -91,15 +91,21 @@ pub async fn approve<S: RunStore, R: RunService>(
 }
 
 /// Registration / removal token issuance (app/api/repository_runners.rb:46-49, 139-142).
+///
+/// Removal tokens carry a `:remove` suffix on the scope so the signer
+/// issues a token that only removes runners: each token has one purpose.
 pub async fn issue_runner_token<T: TokenSigner>(
     signer: &T,
     owner: RunnerOwner,
     user_id: u64,
-    _kind: RunnerTokenKind,
+    kind: RunnerTokenKind,
     now: Timestamp,
 ) -> Result<RunnerToken, ActionsError> {
     let expires_at = now + RUNNER_TOKEN_TTL;
-    let scope = registration_token_scope(owner);
+    let scope = match kind {
+        RunnerTokenKind::Registration => registration_token_scope(owner),
+        RunnerTokenKind::Removal => format!("{}:remove", registration_token_scope(owner)),
+    };
     let token = signer
         .sign(user_id, &scope, expires_at)
         .await
