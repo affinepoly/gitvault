@@ -256,7 +256,12 @@ impl<S: AbilityStore> Authorizer for AbilityAuthorizer<S> {
             // can_write_repository_actions_environments?(user)` (environment
             // secrets and variables); admins hold write.
             | Action::ReadEnvironments
-            | Action::WriteEnvironments => Level::Write,
+            | Action::WriteEnvironments
+            // `security_events` readable/writable by the user: write and up
+            // (system_roles.yml:33-34); the security manager role is decided
+            // by the security endpoints themselves.
+            | Action::ReadSecurityEvents
+            | Action::WriteSecurityEvents => Level::Write,
             // `resources.administration.readable_by?(user)`.
             Action::ReadAdministration => Level::Admin,
             // `async_can_toggle_page_settings?`, `async_can_manage_webhooks?`.

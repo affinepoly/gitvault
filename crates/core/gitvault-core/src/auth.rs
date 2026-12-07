@@ -473,6 +473,22 @@ pub enum Action {
     /// write`. Forking into an organization also needs
     /// `org.can_create_repository?`, which the endpoint checks.
     Fork,
+    /// Read code scanning analyses, alerts and uploads (legacy
+    /// `:read_code_scanning`, `repos_access.rb:564`, role
+    /// `security_events_reader`, `roles.rb:5202-5219`): never public; classic
+    /// tokens need the `security_events` scope (which `repo` includes), or
+    /// `public_repo` on a public repository; granular actors
+    /// `security_events: read`. For a user, the security product rules
+    /// decide (`gitvault_security::permissions`); as a coarse fallback,
+    /// write access.
+    ReadSecurityEvents,
+    /// Upload analyses, dismiss or reopen alerts, delete analyses (legacy
+    /// `:write_code_scanning` and `:delete_code_scanning_analysis`, roles
+    /// `security_events_writer` / `code_scanning_analysis_deleter`,
+    /// `roles.rb:5221-5262`): the same classic scopes, `security_events:
+    /// write` for granular actors. For a user, the security product rules
+    /// decide; as a coarse fallback, write access.
+    WriteSecurityEvents,
 }
 
 impl Action {

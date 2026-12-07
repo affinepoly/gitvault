@@ -77,6 +77,8 @@ fn resource_permission(action: Action) -> Option<(&'static str, PermissionLevel)
         Action::WritePages => ("pages", Write),
         Action::ReadRepoHooks => ("repository_hooks", Read),
         Action::WriteRepoHooks | Action::AdminRepoHooks => ("repository_hooks", Write),
+        Action::ReadSecurityEvents => ("security_events", Read),
+        Action::WriteSecurityEvents => ("security_events", Write),
         _ => return None,
     })
 }
@@ -138,6 +140,11 @@ impl CredentialGrant for TokenGrant {
                     Action::ReadRepoHooks => has(scopes, "read:repo_hook"),
                     Action::WriteRepoHooks => has(scopes, "write:repo_hook"),
                     Action::AdminRepoHooks => has(scopes, "admin:repo_hook"),
+                    // `scope?(actor, "security_events")`, else `public_repo`
+                    // on a public repository (roles.rb:5213-5216, 5232-5235).
+                    Action::ReadSecurityEvents | Action::WriteSecurityEvents => {
+                        has(scopes, "security_events") || (repo.public && has(scopes, "public_repo"))
+                    }
                     Action::ReadRefs
                     | Action::ReadMetadata
                     | Action::WriteRef
@@ -208,7 +215,9 @@ impl CredentialGrant for TokenGrant {
                     | Action::WritePages
                     | Action::ReadRepoHooks
                     | Action::WriteRepoHooks
-                    | Action::AdminRepoHooks => {
+                    | Action::AdminRepoHooks
+                    | Action::ReadSecurityEvents
+                    | Action::WriteSecurityEvents => {
                         resource_permission(action).is_some_and(|(permission, level)| grant.allows(permission, level))
                     }
                     // Repository administration is not one fine-grained
@@ -648,6 +657,14 @@ mod tests {
             (&["public_repo"], Action::Fork, true, true),
             (&["public_repo"], Action::Fork, false, false),
             (&["repo"], Action::Fork, false, true),
+            // Code scanning: `security_events` (in `repo`), or `public_repo`
+            // on a public repository; never public by itself.
+            (&[], Action::ReadSecurityEvents, true, false),
+            (&["security_events"], Action::WriteSecurityEvents, false, true),
+            (&["repo"], Action::ReadSecurityEvents, false, true),
+            (&["public_repo"], Action::WriteSecurityEvents, true, true),
+            (&["public_repo"], Action::ReadSecurityEvents, false, false),
+            (&["read:org"], Action::ReadSecurityEvents, true, false),
         ];
         for (scopes, action, public, want) in table {
             assert_eq!(classic(scopes).permits(*action, &repo(*public)), *want, "{scopes:?} {action:?} public={public}");
@@ -680,6 +697,7 @@ mod tests {
             ("administration", Action::ReadAdministration, Action::EditRepo),
             ("pages", Action::ReadPages, Action::WritePages),
             ("repository_hooks", Action::ReadRepoHooks, Action::WriteRepoHooks),
+            ("security_events", Action::ReadSecurityEvents, Action::WriteSecurityEvents),
         ];
         let private = repo(false);
         for (perm, read, write) in table {

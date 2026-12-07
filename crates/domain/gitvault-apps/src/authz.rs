@@ -92,6 +92,8 @@ pub fn required_permission(action: Action) -> Option<(&'static str, Level)> {
         // `contents: read`, plus all repositories and `administration:
         // write` (`decide`).
         Action::Fork => Some(("contents", Level::Read)),
+        Action::ReadSecurityEvents => Some(("security_events", Level::Read)),
+        Action::WriteSecurityEvents => Some(("security_events", Level::Write)),
         Action::AdminRepo => None,
     }
 }
@@ -314,6 +316,7 @@ mod tests {
             ("administration", Action::ReadAdministration, Action::EditRepo),
             ("pages", Action::ReadPages, Action::WritePages),
             ("repository_hooks", Action::ReadRepoHooks, Action::AdminRepoHooks),
+            ("security_events", Action::ReadSecurityEvents, Action::WriteSecurityEvents),
         ];
         let sel = || RepositorySelection::Selected([r1].into_iter().collect());
         for (perm, read, write) in table {
