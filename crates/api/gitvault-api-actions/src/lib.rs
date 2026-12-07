@@ -57,7 +57,7 @@ use gitvault_core::StorageError;
 
 pub use memory::{MemActionsBackend, MemActionsStore, MemDispatcher};
 pub use ports::{
-    ActionsStore, DeploymentReview, EnvironmentRef, OrgRepo, PendingDeployment, ReviewRequest, ReviewerRef, WorkflowDispatcher,
+    ActionsStore, DeploymentReview, EnvironmentRef, JobStep, OrgRepo, PendingDeployment, ReviewRequest, ReviewerRef, WorkflowDispatcher,
 };
 
 use caches::CachesApi;

@@ -215,9 +215,23 @@ async fn a_rest_registration_token_registers_a_runner_that_runs_the_job() {
     let r = w.send_as("GET", "/repos/octo/hello/actions/permissions", Some(&token), None).await;
     assert_eq!(r.status, StatusCode::FORBIDDEN, "no administration permission: {}", r.raw);
 
-    // Completing the job completes the run and revokes the job token.
+    // Step updates through the results service show in the REST job.
     let plan = job["plan"]["planId"].as_str().unwrap();
     let job_id = job["jobId"].as_str().unwrap();
+    let runtime = job["resources"]["endpoints"][0]["authorization"]["parameters"]["AccessToken"].as_str().unwrap();
+    let step = job["steps"][0]["id"].as_str().unwrap();
+    let body = json!({ "workflow_run_backend_id": plan, "workflow_job_run_backend_id": job_id, "change_order": 1,
+        "steps": [{ "external_id": step, "number": 1, "name": "Run echo hi", "status": "STATUS_COMPLETED", "conclusion": "CONCLUSION_SUCCESS" }] }).to_string();
+    let uri = "/_services/actions/results/twirp/github.actions.results.api.v1.WorkflowStepUpdateService/WorkflowStepsUpdate";
+    let (st, v, _) = Runner::call(&w, "POST", uri, Some(format!("Bearer {runtime}")), Some(body)).await;
+    assert_eq!(st, 200, "{v}");
+    let r = w.send("GET", "/repos/octo/hello/actions/runs", None).await;
+    let run_id = r.body["workflow_runs"][0]["id"].as_u64().unwrap();
+    let r = w.send("GET", &format!("/repos/octo/hello/actions/runs/{run_id}/jobs"), None).await;
+    let steps = &r.body["jobs"][0]["steps"];
+    assert_eq!((steps[0]["name"].as_str(), steps[0]["conclusion"].as_str(), steps[0]["number"].as_u64()), (Some("Run echo hi"), Some("success"), Some(1)), "{}", r.raw);
+
+    // Completing the job completes the run and revokes the job token.
     let body = json!({ "planId": plan, "jobId": job_id, "conclusion": "succeeded" }).to_string();
     let (st, v, _) = Runner::call(&w, "POST", "/_services/actions/run/completejob", runner.bearer(), Some(body)).await;
     assert_eq!(st, 200, "{v}");

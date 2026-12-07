@@ -136,6 +136,7 @@ fn world() -> (Router, Arc<MemActionsBackend>) {
             runner_name: Some("r".into()),
             runner_group_id: Some(1),
             runner_group_name: Some("Default".into()),
+            steps: vec![],
         },
     );
     b.store.add_artifact(Artifact {

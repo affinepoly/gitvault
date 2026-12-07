@@ -306,8 +306,7 @@ pub async fn force_cancel<B: ActionsBackend>(State(b): State<Arc<B>>, r: Req) ->
 
 // ------------------------------------------------------------------ jobs
 
-/// `job_hash` (jobs_dependency.rb:11-77). `steps` is empty: step data comes
-/// from the results service, which is not ported.
+/// `job_hash` (jobs_dependency.rb:11-77).
 #[derive(Serialize, Clone)]
 struct JobBody {
     id: u64,
@@ -355,7 +354,20 @@ fn job_body<B: ActionsBackend>(b: &B, repo: &RepoInfo, run: Option<&RunDetails>,
         started_at: j.started_at.map(time),
         completed_at: j.completed_at.map(time),
         name: j.name.clone(),
-        steps: Vec::new(),
+        steps: j
+            .steps
+            .iter()
+            .map(|st| {
+                serde_json::json!({
+                    "name": st.name,
+                    "status": st.status.as_str(),
+                    "conclusion": st.conclusion.map(Conclusion::as_str),
+                    "number": st.number,
+                    "started_at": st.started_at.map(time),
+                    "completed_at": st.completed_at.map(time),
+                })
+            })
+            .collect(),
         check_run_url: format!("{api}/repos/{nwo}/check-runs/{}", j.id),
         labels: j.labels.clone(),
         runner_id: j.runner_id,

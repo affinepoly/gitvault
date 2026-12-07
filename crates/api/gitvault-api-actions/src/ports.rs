@@ -58,6 +58,25 @@ pub struct JobDetails {
     pub runner_name: Option<String>,
     pub runner_group_id: Option<u64>,
     pub runner_group_name: Option<String>,
+    /// The job's steps as the runner reported them.
+    pub steps: Vec<JobStep>,
+}
+
+/// One step of a job (`steps[]` of `job_hash`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JobStep {
+    /// The step's name.
+    pub name: String,
+    /// Its status.
+    pub status: Status,
+    /// Its conclusion, once completed.
+    pub conclusion: Option<Conclusion>,
+    /// Its 1-based number.
+    pub number: u32,
+    /// When it started.
+    pub started_at: Option<Timestamp>,
+    /// When it completed.
+    pub completed_at: Option<Timestamp>,
 }
 
 /// A repository of an organization, as the organization endpoints list it

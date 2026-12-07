@@ -23,7 +23,7 @@ use gitvault_actions_engine::store::EngineStore;
 use gitvault_actions_engine::EngineError;
 use gitvault_api_actions::ports::{JobDetails, RunDetails, WorkflowRow};
 use gitvault_api_actions::{
-    ActionsStore, DeploymentReview, EnvironmentRef, PendingDeployment, ReviewRequest, ReviewerRef, WorkflowDispatcher,
+    ActionsStore, DeploymentReview, EnvironmentRef, JobStep, PendingDeployment, ReviewRequest, ReviewerRef, WorkflowDispatcher,
 };
 use gitvault_core::StorageError;
 use gitvault_environments::{Environment, EnvironmentStore, ReviewerKind};
@@ -132,6 +132,18 @@ impl EngineViews {
             runner_name: j.runner.as_ref().map(|r| r.name.clone()),
             runner_group_id: j.runner.as_ref().map(|r| r.group_id),
             runner_group_name: j.runner.as_ref().map(|r| r.group_name.clone()),
+            steps: j
+                .steps
+                .iter()
+                .map(|st| JobStep {
+                    name: st.name.clone(),
+                    status: st.status,
+                    conclusion: st.conclusion,
+                    number: st.number,
+                    started_at: st.started_at,
+                    completed_at: st.completed_at,
+                })
+                .collect(),
         }
     }
 
