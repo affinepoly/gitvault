@@ -20,7 +20,7 @@
 //! | `active` | `active = 1`; a deleted row has `active = NULL` (repository.rb:424, :1055), so the unique key `(owner_id, name, active)` ignores it; `deleted_at` is stamped on delete |
 //! | `is_template` | `template` |
 //! | `has_issues`, `has_wiki` | `has_issues`, `has_wiki` (`NULL` reads as false) |
-//! | `has_projects` | `!config.enabled?("projects.disable")` (lib/configurable/disable_repository_projects.rb:8-14) with the repository cascade; read only, not written |
+//! | `has_projects` | `!config.enabled?("projects.disable")` (lib/configurable/disable_repository_projects.rb:8-14) with the repository cascade; `update` sets or deletes the repository's entry when the effective value changes |
 //! | `created_at`, `updated_at`, `pushed_at` | `datetime` columns, UTC, converted with `TIMESTAMPDIFF` (no session time zone involved); `NULL` `created_at`/`updated_at` read as 0 |
 //!
 //! # Id and network allocation
@@ -419,7 +419,60 @@ impl<B: DefaultBranchSource> MysqlRepoStore<B> {
         name_check(&mut tx, &repo).await?;
         write_row(&mut tx, &repo, false).await?;
         sync_internal(&mut tx, &repo, business).await?;
-        tx.commit().await.map_err(sql_err("commit"))
+        tx.commit().await.map_err(sql_err("commit"))?;
+        self.write_projects_setting(&repo).await
+    }
+
+    /// Writes `has_projects` as legacy's `disable_repository_projects` /
+    /// `enable_repository_projects` (lib/configurable/disable_repository_projects.rb)
+    /// do without `force`: only when the effective value changes, disabling
+    /// sets the repository's `projects.disable` entry to `true` and enabling
+    /// deletes it.
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository as just saved.
+    ///
+    /// # Note
+    /// The port carries no actor, so `updater_id` is the repository owner.
+    ///
+    /// # Errors
+    /// When `configuration_entries` cannot be read or written.
+    async fn write_projects_setting(&self, repo: &Repository) -> Result<(), StoreError> {
+        let business = if repo.owner_kind == AccountKind::Organization {
+            business_of(&self.pools.users, repo.owner_id).await.map_err(store_error)?
+        } else {
+            None
+        };
+        let cfg = config::load(
+            &self.pools.configurations,
+            &[config_key::PROJECTS_DISABLE],
+            config::Targets { business, user: Some(repo.owner_id), repository: Some(repo.id.get()) },
+        )
+        .await
+        .map_err(store_error)?;
+        let current = cfg.get(config_key::PROJECTS_DISABLE).map(String::as_str) != Some(legacy::CONFIG_TRUE);
+        if current == repo.has_projects {
+            return Ok(());
+        }
+        let q = if repo.has_projects {
+            sqlx::query(
+                "DELETE FROM configuration_entries WHERE target_type = 'Repository' AND target_id = ? AND name = ?",
+            )
+            .bind(repo.id.get())
+            .bind(config_key::PROJECTS_DISABLE)
+        } else {
+            sqlx::query(
+                "INSERT INTO configuration_entries (target_id, target_type, updater_id, name, value, final, created_at, updated_at) \
+                 VALUES (?, 'Repository', ?, ?, ?, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()) \
+                 ON DUPLICATE KEY UPDATE value = VALUES(value), updater_id = VALUES(updater_id), updated_at = UTC_TIMESTAMP()",
+            )
+            .bind(repo.id.get())
+            .bind(repo.owner_id)
+            .bind(config_key::PROJECTS_DISABLE)
+            .bind(legacy::CONFIG_TRUE)
+        };
+        q.execute(&self.pools.configurations).await.map_err(sql_err("configuration_entries"))?;
+        Ok(())
     }
 
     async fn add_redirect_async(&self, from_nwo: &str, repo: RepoId) -> Result<(), StoreError> {
@@ -476,6 +529,23 @@ impl<B: DefaultBranchSource> MysqlRepoStore<B> {
             .await
             .map_err(sql_err("retired_namespaces"))?;
         Ok(hit.is_some())
+    }
+
+    /// Ids of every active repository, ascending (startup jobs such as
+    /// rebuilding the in-memory search index).
+    ///
+    /// # Returns
+    /// Ok() and the ids on success, Err() otherwise.
+    ///
+    /// # Errors
+    /// When `repositories` cannot be read.
+    pub async fn active_ids(&self) -> Result<Vec<RepoId>, StorageError> {
+        let ids: Vec<u64> =
+            sqlx::query_scalar("SELECT id FROM repositories WHERE active = 1 AND name IS NOT NULL ORDER BY id")
+                .fetch_all(&self.pools.repositories)
+                .await
+                .map_err(|e| crate::map_error(&e, "repositories"))?;
+        Ok(ids.into_iter().filter_map(RepoId::new).collect())
     }
 
     async fn active_row(&self, repo: RepoId) -> Result<Option<RepoRow>, StorageError> {
