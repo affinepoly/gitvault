@@ -2,6 +2,12 @@
 
 All notable changes to GitVault are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Before 1.0, minor versions may contain breaking changes.
 
+## [Unreleased]
+
+### Fixed
+
+- Issue and pull request lists: while a new filter loads, the list is marked busy (`aria-busy`). Screen readers and automated tests no longer read the previous, unfiltered rows as the result.
+
 ## [0.1.0] - 2026-12-07
 
 First pre-release of the Rust rewrite. It is meant for evaluation and testing, not for production data.

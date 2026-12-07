@@ -315,7 +315,9 @@ export function IssuesListView({ kind = 'issues' }: { kind?: ListKind }) {
         {state.status === 'error' && !isUnavailable(state.error) ? <ErrorBox error={state.error} /> : null}
 
         <div>
-          <div className={styles.listContainer}>
+          {/* While a new query loads, the previous rows stay on screen: mark the list busy so
+              assistive technology (and tests) wait for the new results instead of reading stale rows. */}
+          <div className={styles.listContainer} aria-busy={refreshing && state.status === 'ok' ? true : undefined}>
             <ListView
               title="Search results"
               totalCount={data ? (isClosedTab ? data.closed : data.open) : 0}
