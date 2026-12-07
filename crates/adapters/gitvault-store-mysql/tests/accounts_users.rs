@@ -79,7 +79,11 @@ async fn users_round_trip_and_case_insensitive_logins() {
     v.spammy = true;
     v.spammy_reason = Some("Not spammy: ok".into());
     s.update_user(&v).await.unwrap();
-    assert_eq!(s.get(u.id).await.unwrap().unwrap(), v);
+    let stored = s.get(u.id).await.unwrap().unwrap();
+    // update_user stamps updated_at; it may have crossed a second.
+    assert!(stored.updated_at >= v.updated_at);
+    v.updated_at = stored.updated_at;
+    assert_eq!(stored, v);
     v.suspended_at = None;
     s.update_user(&v).await.unwrap();
     assert_eq!(s.get(u.id).await.unwrap().unwrap().suspended_at, None);
