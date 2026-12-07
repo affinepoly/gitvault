@@ -51,6 +51,8 @@ pub struct ActionsSettings {
     pub enabled: bool,
     /// The default job token permissions are `write` (else `read`).
     pub default_write: bool,
+    /// Pull requests from forks run workflows at all.
+    pub fork_runs: bool,
     /// Private repositories: fork pull request runs get write tokens.
     pub fork_write_tokens: bool,
     /// Private repositories: fork pull request runs get secrets.
@@ -69,6 +71,7 @@ impl Default for ActionsSettings {
         Self {
             enabled: true,
             default_write: false,
+            fork_runs: true,
             fork_write_tokens: false,
             fork_secrets: false,
             fork_approval_required: true,

@@ -95,6 +95,14 @@ impl EngineConfig {
         format!("{}/_services/actions/results/", self.service_url)
     }
 
+    /// The base of signed log blob URLs; ends with `/`.
+    ///
+    /// # Returns
+    /// The URL.
+    pub fn blobs_url(&self) -> String {
+        format!("{}/_services/actions/blobs/", self.service_url)
+    }
+
     /// The "tenant" URL of the registration answer (the pipelines service
     /// of legacy; unused by runners on the runner admin flow).
     ///
@@ -174,6 +182,7 @@ pub struct Engine<S, L> {
     pub(crate) oidc_key: OnceCell<Es256Key>,
     /// Woken when a job may have become available.
     pub(crate) wake: Notify,
+    pub(crate) clock: Box<dyn Fn() -> Timestamp + Send + Sync>,
 }
 
 impl<S: EngineStore, L: LogStore> Engine<S, L> {
@@ -207,7 +216,30 @@ impl<S: EngineStore, L: LogStore> Engine<S, L> {
             codec,
             oidc_key: OnceCell::new(),
             wake: Notify::new(),
+            clock: Box::new(|| {
+                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+            }),
         })
+    }
+
+    /// Replaces the clock (tests).
+    ///
+    /// # Parameters:
+    /// - `clock`: returns the current time in seconds.
+    ///
+    /// # Returns
+    /// The engine.
+    pub fn with_clock(mut self, clock: impl Fn() -> Timestamp + Send + Sync + 'static) -> Self {
+        self.clock = Box::new(clock);
+        self
+    }
+
+    /// The current time.
+    ///
+    /// # Returns
+    /// Seconds since the epoch.
+    pub fn now(&self) -> Timestamp {
+        (self.clock)()
     }
 
     /// The settings.

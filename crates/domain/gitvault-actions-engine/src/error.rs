@@ -89,6 +89,16 @@ impl EngineError {
     }
 }
 
+impl EngineError {
+    /// The error as the Actions ports report upstream failures.
+    ///
+    /// # Returns
+    /// The status and public message.
+    pub fn into_upstream(self) -> gitvault_actions::ports::Upstream {
+        gitvault_actions::ports::Upstream { status: self.status(), message: Some(self.public_message()) }
+    }
+}
+
 impl From<StorageError> for EngineError {
     fn from(e: StorageError) -> Self {
         Self::Storage(e)

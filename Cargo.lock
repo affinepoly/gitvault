@@ -913,6 +913,7 @@ dependencies = [
  "gitvault-core",
  "gitvault-environments",
  "gitvault-secrets",
+ "gitvault-workflows",
  "ring",
  "serde_json",
  "tokio",

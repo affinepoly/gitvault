@@ -27,6 +27,12 @@
 pub mod crypto;
 pub mod engine;
 pub mod error;
+pub mod jobs;
+pub mod message;
+pub mod oidc;
+pub mod planner;
+pub mod runners;
+pub mod runs;
 pub mod logs;
 pub mod model;
 pub mod ports;

@@ -96,6 +96,8 @@ pub struct RunRecord {
     pub workflow_sha: String,
     /// Logs were deleted through the API.
     pub logs_deleted: bool,
+    /// Why the run failed before any job ran (an invalid workflow file).
+    pub failure: Option<String>,
     /// Compare-and-swap version.
     pub version: u64,
 }
@@ -215,6 +217,8 @@ pub struct JobRecord {
     pub cancel_requested: bool,
     /// The job token handle (to revoke it at the end).
     pub job_token: Option<u64>,
+    /// Why the server failed the job (shown in its log).
+    pub failure: Option<String>,
     /// Compare-and-swap version.
     pub version: u64,
 }
