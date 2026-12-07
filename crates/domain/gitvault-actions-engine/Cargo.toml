@@ -1,0 +1,20 @@
+[package]
+name = "gitvault-actions-engine"
+description = "Actions run engine: runs, jobs and steps, self-hosted runner registration and job assignment, job and runtime tokens, OIDC ID tokens, logs, environment protection gates."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-actions = { path = "../gitvault-actions" }
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-environments = { path = "../gitvault-environments" }
+gitvault-secrets = { path = "../../core/gitvault-secrets" }
+base64 = "0.22"
+ring = "0.17"
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "time", "fs", "io-util"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }

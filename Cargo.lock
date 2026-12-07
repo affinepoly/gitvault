@@ -899,6 +899,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-actions-engine"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "gitvault-actions",
+ "gitvault-core",
+ "gitvault-environments",
+ "gitvault-secrets",
+ "ring",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "gitvault-activity"
 version = "0.1.0"
 dependencies = [
