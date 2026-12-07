@@ -122,7 +122,6 @@ Each wave ends with parity tests, smoke probes and a smaller `unserved.tsv`.
 ### 6. Engines behind ports
 
 These APIs can be served today, but the work behind them is faked:
-- Actions runners and job execution;
 - package storage.
 
 Each needs a real adapter or an integration with an external service.
@@ -140,6 +139,14 @@ Code scanning analyses are real (`gitvault-code-scanning`). GitVault runs no ana
 - Pull request uploads create and complete a check run per tool, listing the new alerts.
 - Upload status, analyses (JSON, SARIF download, deletion with the `confirm_delete` chain), alerts and instances are served from this data. Default setup reports not-configured and refuses to enable.
 - Left: MySQL adapters for the code scanning stores and queue (then the `code-scanning` consumer in `gitvault-worker`; the server processes uploads in process meanwhile); check run annotations (the checks store has none yet); audit log entries for deletions; organization security manager roles in the app.
+
+Actions self-hosted runners and job execution are real (`gitvault_actions_engine`, `gitvault_actions_service`, `docs/parity/backend/actions-runners.md`):
+- The official runner registers with a registration token from the REST API, takes jobs through the broker and run service, streams step updates and logs through the results service, and reports results (checked with the official runner 2.338.2: `echo hello` and a masked secret). Runs, jobs, steps, logs and reviews are served through the REST endpoints.
+- Pushes and pull requests start runs from `.github/workflows` and `.gitvault/workflows` (bounded YAML reader; nothing a workflow names is fetched by the server). Workflow dispatch, rerun, rerun failed jobs, cancel, force-cancel and fork run approval work.
+- Job tokens are fine-grained tokens on the one repository, expire with the job and are revoked at its end. OIDC ID tokens are signed with ES256 and published through discovery and JWKS.
+- Fork pull requests: no secrets, no configuration variables, read-only tokens, no ID tokens, and approval before running when the author cannot write. Runners only receive jobs their labels and runner group allow.
+- Environments: branch policies, wait timers and required reviewers.
+- Left: MySQL adapter for `EngineStore` (tables listed in the parity doc) and the `actions` consumer in `gitvault-worker` (triggers now run in the in-process relay only); `uses:` actions and reusable workflows, job and service containers, artifacts and caches, concurrency groups, schedules, live log streaming, just-in-time runner configuration and custom deployment protection rules.
 
 ### 7. Separate hosts
 
