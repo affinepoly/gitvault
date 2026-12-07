@@ -104,6 +104,11 @@ async fn main() {
             std::process::exit(2);
         }
     }
+    // The issues index is in memory: rebuild it from what MySQL holds.
+    if persistence.pool().is_some() {
+        let n = full.reindex_search().await;
+        eprintln!("gitvault-server: search index rebuilt for {n} repositories");
+    }
     let ssh = match GitHost::start_ssh(&cfg, full.clone()).await {
         Ok(task) => task,
         Err(e) => {

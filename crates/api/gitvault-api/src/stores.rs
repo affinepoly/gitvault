@@ -111,6 +111,21 @@ impl AnyRepos {
         }
     }
 
+    /// Ids of the repositories persisted before this process started.
+    ///
+    /// # Returns
+    /// Every active repository on MySQL; empty in memory, where nothing
+    /// outlives the process.
+    pub async fn persisted_ids(&self) -> Vec<RepoId> {
+        match self {
+            Self::Memory(_) => Vec::new(),
+            Self::Mysql(s) => s.active_ids().await.unwrap_or_else(|e| {
+                eprintln!("gitvault: cannot list repositories: {e:?}");
+                Vec::new()
+            }),
+        }
+    }
+
     /// Inserts or replaces a row (tests and fixtures): `MemRepoStore::put`.
     /// On MySQL an existing row is updated and a new id goes through the
     /// port's `insert`, which needs an id from `allocate_id`; a failure is

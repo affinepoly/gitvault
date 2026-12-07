@@ -392,3 +392,27 @@ impl IssueDocuments for Full {
         Ok(self.collab.issues.list_issues(repo).await.map_err(err)?.iter().map(|i| i.id.0).collect())
     }
 }
+
+impl Full {
+    /// Rebuilds the in-memory issues index from the persisted issues and
+    /// pull requests (the outbox consumer only sees writes made since
+    /// start).
+    ///
+    /// # Note
+    /// Call once at startup, before serving. A repository that fails is
+    /// reported on stderr and skipped.
+    ///
+    /// # Returns
+    /// The number of repositories reindexed.
+    pub async fn reindex_search(&self) -> usize {
+        let indexer = gitvault_search::IssueIndexer { source: self, index: &self.collab.search };
+        let mut done = 0;
+        for repo in self.core.repos.persisted_ids().await {
+            match indexer.reindex_repository(repo).await {
+                Ok(()) => done += 1,
+                Err(e) => eprintln!("gitvault: search reindex of repository {}: {e}", repo.get()),
+            }
+        }
+        done
+    }
+}
