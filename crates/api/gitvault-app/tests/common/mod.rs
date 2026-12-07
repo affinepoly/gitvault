@@ -71,6 +71,12 @@ pub fn world() -> World {
 
 /// [`world`], with a hook to seed more state before the router is built.
 pub fn world_with(seed: impl FnOnce(&Full)) -> World {
+    world_at("https://gitvault.test", seed, |full| full)
+}
+
+/// [`world_with`] with the web base (clone URLs, LFS links) at `web_base`
+/// and a hook that configures `Full` before it is shared.
+pub fn world_at(web_base: &str, seed: impl FnOnce(&Full), configure: impl FnOnce(Full) -> Full) -> World {
     let tmp = tempfile::tempdir().unwrap();
     let locator = FlatLocator::new(tmp.path());
     let dir = locator.path_for(RepoId::new(REPO).unwrap());
@@ -110,7 +116,7 @@ pub fn world_with(seed: impl FnOnce(&Full)) -> World {
         AppConfig {
             api_base: API.into(),
             docs_base: DOCS.into(),
-            web_base: "https://gitvault.test".into(),
+            web_base: web_base.into(),
             avatars_base: "https://avatars.gitvault.test".into(),
         },
     )
@@ -170,7 +176,7 @@ pub fn world_with(seed: impl FnOnce(&Full)) -> World {
             app_token_expiration_enabled: false,
         })
         .unwrap();
-    let full = Full::new(core);
+    let full = configure(Full::new(core));
     seed(&full);
     let full = Arc::new(full);
     let app = gitvault_app::app(full.clone());
