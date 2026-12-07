@@ -75,6 +75,8 @@ impl Full {
             );
             protection.rulesets.inner =
                 crate::stores::AnyRulesets::Mysql(gitvault_store_mysql::repos::MysqlRulesetRows::new(pool.clone()));
+            protection.roles = mount::protection::RoleSource::mysql(pool.clone());
+            protection.rulesets.roles = protection.roles.clone();
         }
         Self {
             protection,

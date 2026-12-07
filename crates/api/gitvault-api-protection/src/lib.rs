@@ -305,6 +305,16 @@ pub trait ProtectionBackend: Send + Sync + 'static {
     fn settings(&self) -> &ProtectionSettings;
     /// Unix seconds.
     fn now(&self) -> i64;
+
+    /// The preset repository roles by id, for `RepositoryRole` bypass
+    /// actors.
+    ///
+    /// # Returns
+    /// The roles; by default the ids `gitvault-admin setup` assigns on a
+    /// fresh database ([`ruleset::RoleNames::system`]).
+    fn repository_roles(&self) -> ruleset::RoleNames {
+        ruleset::RoleNames::system()
+    }
 }
 
 /// Ruleset routes. Legacy operation ids in comments.

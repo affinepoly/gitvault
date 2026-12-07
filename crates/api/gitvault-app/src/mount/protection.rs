@@ -13,7 +13,7 @@ use std::sync::Arc;
 use axum::Router;
 
 use gitvault_api_protection::memory::{MemActors, MemPolicy, MemRuleSuites};
-use gitvault_api_protection::ruleset::{RulesetRecord, RulesetSource};
+use gitvault_api_protection::ruleset::{RoleNames, RulesetRecord, RulesetSource};
 use gitvault_api_protection::{ProtectionBackend, ProtectionSettings, RulesetWriter};
 use gitvault_core::ids::RepoId;
 use gitvault_core::ports::RulesetStore;
@@ -28,6 +28,8 @@ use crate::stores::{AnyProtections, AnyRulesets};
 pub struct Stores {
     pub protections: AnyProtections,
     pub rulesets: LinkedRulesets,
+    /// The preset repository roles, for `RepositoryRole` bypass actors.
+    pub roles: RoleSource,
     pub actors: MemActors,
     pub policy: MemPolicy,
     pub suites: MemRuleSuites,
@@ -41,7 +43,9 @@ impl Stores {
             rulesets: LinkedRulesets {
                 inner: AnyRulesets::default(),
                 core: core.clone(),
+                roles: RoleSource::default(),
             },
+            roles: RoleSource::default(),
             actors: MemActors::default(),
             policy: MemPolicy::default(),
             suites: MemRuleSuites::default(),
@@ -61,6 +65,56 @@ impl Stores {
 pub struct LinkedRulesets {
     pub inner: AnyRulesets,
     core: Arc<Core>,
+    /// Set with [`Stores::roles`] (see `Full::with_persistence`).
+    pub roles: RoleSource,
+}
+
+/// Where the preset repository roles come from: the `roles` table on
+/// MySQL, the ids `gitvault-admin setup` assigns otherwise.
+///
+/// # Note
+/// A MySQL database without preset roles (setup not run yet) reads as the
+/// ids setup would assign, so a bypass actor means the same role before
+/// and after setup on a fresh database. An unreadable table gives no roles:
+/// no `RepositoryRole` actor bypasses (fails closed).
+#[derive(Clone, Default)]
+pub struct RoleSource {
+    pool: Option<sqlx::MySqlPool>,
+}
+
+impl RoleSource {
+    /// The roles of a MySQL database.
+    ///
+    /// # Parameters:
+    /// - `pool`: the database holding `roles`.
+    ///
+    /// # Returns
+    /// The source.
+    pub fn mysql(pool: sqlx::MySqlPool) -> Self {
+        Self { pool: Some(pool) }
+    }
+
+    /// The preset roles by id.
+    ///
+    /// # Returns
+    /// The roles (see the type's note for the fallbacks).
+    pub async fn names(&self) -> RoleNames {
+        use gitvault_setup::RoleStore;
+        let Some(pool) = &self.pool else { return RoleNames::system() };
+        match (gitvault_setup::mysql::MysqlRoleStore { pool: pool.clone() }).preset_roles().await {
+            Ok(rows) if rows.is_empty() => RoleNames::system(),
+            Ok(rows) => RoleNames::new(rows.into_iter().map(|r| (r.id, r.name))),
+            Err(_) => RoleNames::default(),
+        }
+    }
+
+    /// The preset roles by id, from synchronous code.
+    ///
+    /// # Returns
+    /// The roles; none when the store cannot be waited for.
+    pub fn names_now(&self) -> RoleNames {
+        gitvault_api::stores::wait_now(self.names()).unwrap_or_default()
+    }
 }
 
 impl RulesetWriter for LinkedRulesets {
@@ -94,6 +148,7 @@ impl RulesetStore for LinkedRulesets {
         };
         let org = row.as_ref().and_then(|r| (r.owner_kind == AccountKind::Organization).then_some(r.owner_id));
         let name = row.as_ref().map(|r| r.name.clone()).unwrap_or_default();
+        let roles = self.roles.names().await;
         let rulesets = self
             .inner
             .candidates(repo, org)
@@ -103,7 +158,7 @@ impl RulesetStore for LinkedRulesets {
                 RulesetSource::Repository(_) => true,
                 RulesetSource::Organization(_) => r.applies_to_repo(repo, &name),
             })
-            .map(RulesetRecord::to_core)
+            .map(|r| r.to_core(&roles))
             .filter(|r| matches!(r.target, Target::Branch | Target::Tag))
             .collect();
         Ok(RepositoryRulesets { default_branch: row.map(|r| r.default_branch), rulesets })
@@ -145,6 +200,9 @@ impl ProtectionBackend for Full {
     }
     fn now(&self) -> i64 {
         Full::now(self)
+    }
+    fn repository_roles(&self) -> RoleNames {
+        self.protection.roles.names_now()
     }
 }
 

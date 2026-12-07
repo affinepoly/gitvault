@@ -537,6 +537,7 @@ pub fn review_policy(full: &Full, repo: RepoId, base_ref: &str) -> ReviewPolicyL
     };
     if !rulesets.is_empty() {
         let Some(row) = row else { return ReviewPolicyLookup::Unknown };
+        let roles = full.protection.roles.names_now();
         for rec in rulesets {
             let applies = match rec.source {
                 RulesetSource::Repository(r) => r == repo,
@@ -546,7 +547,7 @@ pub fn review_policy(full: &Full, repo: RepoId, base_ref: &str) -> ReviewPolicyL
             if !applies || rec.enforcement != Enforcement::Active {
                 continue;
             }
-            if !ruleset_matches(&rec.to_core(), &qualified, Some(&row.default_branch)) {
+            if !ruleset_matches(&rec.to_core(&roles), &qualified, Some(&row.default_branch)) {
                 continue;
             }
             for rule in rec.rules.iter().filter(|r| r.rule_type == "pull_request") {

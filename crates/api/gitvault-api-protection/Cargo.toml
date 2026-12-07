@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 gitvault-api = { path = "../gitvault-api" }
+gitvault-setup = { path = "../../core/gitvault-setup" }
 gitvault-core = { path = "../../core/gitvault-core" }
 gitvault-orgs = { path = "../../domain/gitvault-orgs" }
 axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio"] }

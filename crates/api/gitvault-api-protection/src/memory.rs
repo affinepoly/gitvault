@@ -140,7 +140,7 @@ impl RulesetStore for MemRulesetStore {
                 RulesetSource::Repository(id) => id == repo,
                 RulesetSource::Organization(o) => Some(o) == org && r.applies_to_repo(repo, &name),
             })
-            .map(RulesetRecord::to_core)
+            .map(|r| r.to_core(&crate::ruleset::RoleNames::system()))
             .filter(|r| matches!(r.target, Target::Branch | Target::Tag))
             .collect();
         ready(Ok(RepositoryRulesets { default_branch: info.map(|i| i.default_branch), rulesets }))

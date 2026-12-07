@@ -348,7 +348,7 @@ fn ruleset_body() -> Value {
         "enforcement": "active",
         "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
         "rules": [{"type": "deletion"}, {"type": "non_fast_forward"}],
-        "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]
+        "bypass_actors": [{"actor_id": 3, "actor_type": "RepositoryRole", "bypass_mode": "always"}]
     })
 }
 
@@ -360,7 +360,7 @@ async fn repo_ruleset_crud() {
     // serde_json sorts keys when parsing: check the raw order.
     assert!(body.starts_with(r#"{"id":1,"name":"main rules","target":"branch","source_type":"Repository","source":"octo/hello","enforcement":"active","conditions":{"ref_name":{"#), "{body}");
     assert!(body.contains(r#""rules":[{"type":"deletion"},{"type":"non_fast_forward"}],"node_id":"RRS_"#), "{body}");
-    assert!(body.contains(r#""bypass_actors":[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}],"current_user_can_bypass":"always","_links":{"self":{"href":"https://api.test/repos/octo/hello/rulesets/1"},"html":{"href":"https://gitvault.com/octo/hello/rules/1"}}}"#), "{body}");
+    assert!(body.contains(r#""bypass_actors":[{"actor_id":3,"actor_type":"RepositoryRole","bypass_mode":"always"}],"current_user_can_bypass":"always","_links":{"self":{"href":"https://api.test/repos/octo/hello/rulesets/1"},"html":{"href":"https://gitvault.com/octo/hello/rules/1"}}}"#), "{body}");
     // Enforcement follows.
     let core = b.rulesets.rulesets(RepoId::new(1).unwrap()).await.unwrap();
     assert_eq!(core.rulesets.len(), 1);

@@ -211,12 +211,16 @@ fn can_bypass<B: ProtectionBackend>(b: &B, s: &RepoScope, r: &RulesetRecord, use
     let can_write = allowed(api, &who, Action::ReadRefs, s.repo.id) && allowed(api, &who, Action::WriteRef, s.repo.id);
     let is_admin = allowed(api, &who, Action::ReadRefs, s.repo.id) && allowed(api, &who, Action::AdminRepo, s.repo.id);
     let org_admin = s.org.as_ref().is_some_and(|o| is_owner(o, Some(user)));
+    let roles = b.repository_roles();
     let mut modes: Vec<&str> = Vec::new();
     for a in &r.bypass_actors {
         let hit = match (a.actor_type.as_str(), a.actor_id) {
             ("User", Some(id)) => can_write && id == user,
-            ("RepositoryRole", Some(4)) => can_write || is_admin,
-            ("RepositoryRole", Some(2 | 5)) => is_admin,
+            ("RepositoryRole", Some(id)) => match roles.role(id) {
+                gitvault_core::rulesets::RepoRole::Write => can_write || is_admin,
+                gitvault_core::rulesets::RepoRole::Maintain | gitvault_core::rulesets::RepoRole::Admin => is_admin,
+                gitvault_core::rulesets::RepoRole::Custom(_) => false,
+            },
             ("OrganizationAdmin", _) => org_admin,
             _ => false,
         };
@@ -557,7 +561,7 @@ pub async fn branch_rules<B: ProtectionBackend>(State(b): St<B>, a: Authed, h: H
         let sets = load_repo_rulesets(&*b, &s, true, &all).await?;
         let mut items = Vec::new();
         for r in sets.iter().filter(|r| r.enforcement == Enforcement::Active) {
-            if ruleset_matches(&r.to_core(), &ref_name, Some(&s.repo.default_branch)) {
+            if ruleset_matches(&r.to_core(&b.repository_roles()), &ref_name, Some(&s.repo.default_branch)) {
                 let name = source_name(&s, r);
                 items.extend(r.rules.iter().map(|rule| views::rule_with_source(rule, r, &name)));
             }

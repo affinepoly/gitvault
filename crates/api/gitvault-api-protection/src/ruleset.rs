@@ -174,7 +174,11 @@ impl RulesetRecord {
 
     /// The core model enforcement reads. Rules this port cannot evaluate
     /// become `Rule::Unsupported` (they fail closed).
-    pub fn to_core(&self) -> Ruleset {
+    ///
+    /// # Parameters:
+    /// - `roles`: the preset repository roles, to read `RepositoryRole`
+    ///   bypass actors by their `roles` id.
+    pub fn to_core(&self, roles: &RoleNames) -> Ruleset {
         let target = match self.target.as_str() {
             "tag" => Target::Tag,
             "push" => Target::Push,
@@ -201,28 +205,93 @@ impl RulesetRecord {
                 Enforcement::Evaluate => RulesetEnforcement::Evaluate,
             },
             ref_name,
-            bypass_actors: self.bypass_actors.iter().map(core_bypass_actor).collect(),
+            bypass_actors: self.bypass_actors.iter().map(|a| core_bypass_actor(a, roles)).collect(),
             rules: self.rules.iter().map(core_rule).collect(),
         }
     }
 }
 
-/// Built-in repository role ids. Legacy reads them from the
-/// `repository_roles` rows with `owner_id IS NULL`; these are the published
-/// REST values (2 maintain, 4 write, 5 admin).
-fn core_role(id: u64) -> RepoRole {
-    match id {
-        2 => RepoRole::Maintain,
-        4 => RepoRole::Write,
-        5 => RepoRole::Admin,
-        other => RepoRole::Custom(other),
+/// The preset repository roles by `roles` id, which is what a
+/// `RepositoryRole` bypass actor's `actor_id` holds.
+///
+/// # Note
+/// Legacy resolves the id against the `roles` row
+/// (`RepositoryRole.find_by(owner_id: nil, id: actor_id)`,
+/// repository_role_bypass_actor.rb:46), so the ids are whatever
+/// `gitvault-admin setup` inserted: on a fresh database, `system_roles.yml`
+/// order ([`RoleNames::system`]). Ids that are not a preset role are
+/// custom (organization) roles.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RoleNames {
+    by_id: Vec<(u64, String)>,
+}
+
+impl RoleNames {
+    /// Roles from `(id, name)` pairs, as the `roles` table holds them.
+    ///
+    /// # Parameters:
+    /// - `pairs`: the preset roles.
+    ///
+    /// # Returns
+    /// The table.
+    pub fn new(pairs: impl IntoIterator<Item = (u64, String)>) -> Self {
+        Self { by_id: pairs.into_iter().collect() }
+    }
+
+    /// The ids `gitvault-admin setup` gives the preset roles on a fresh
+    /// database: `system_roles.yml` order, from 1.
+    ///
+    /// # Returns
+    /// The table (read 1, write 2, admin 3, triage 4, triage_plus 5,
+    /// maintain 6, ...).
+    pub fn system() -> Self {
+        Self::new(
+            gitvault_setup::system_roles::SYSTEM_ROLES.iter().enumerate().map(|(i, r)| (i as u64 + 1, r.name.to_owned())),
+        )
+    }
+
+    /// Whether the table is empty (no preset role is stored).
+    ///
+    /// # Returns
+    /// `true` when there is no role.
+    pub fn is_empty(&self) -> bool {
+        self.by_id.is_empty()
+    }
+
+    /// The id of a preset role.
+    ///
+    /// # Parameters:
+    /// - `name`: the role name, such as `admin`.
+    ///
+    /// # Returns
+    /// The id, or None when the table has no such role.
+    pub fn id_of(&self, name: &str) -> Option<u64> {
+        self.by_id.iter().find(|(_, n)| n == name).map(|(i, _)| *i)
+    }
+
+    /// The role a bypass actor id names.
+    ///
+    /// # Parameters:
+    /// - `id`: the `roles` id.
+    ///
+    /// # Returns
+    /// `Write`, `Maintain` or `Admin` for those preset roles, `Custom(id)`
+    /// for anything else (a custom role, or a preset role that cannot
+    /// bypass, which then matches nobody).
+    pub fn role(&self, id: u64) -> RepoRole {
+        match self.by_id.iter().find(|(i, _)| *i == id).map(|(_, n)| n.as_str()) {
+            Some("write") => RepoRole::Write,
+            Some("maintain") => RepoRole::Maintain,
+            Some("admin") => RepoRole::Admin,
+            _ => RepoRole::Custom(id),
+        }
     }
 }
 
-fn core_bypass_actor(a: &BypassActorRecord) -> BypassActor {
+fn core_bypass_actor(a: &BypassActorRecord, roles: &RoleNames) -> BypassActor {
     let kind = match (a.actor_type.as_str(), a.actor_id) {
         ("User", Some(id)) => BypassActorKind::User(id),
-        ("RepositoryRole", Some(id)) => BypassActorKind::RepositoryRole(core_role(id)),
+        ("RepositoryRole", Some(id)) => BypassActorKind::RepositoryRole(roles.role(id)),
         ("OrganizationAdmin", _) => BypassActorKind::OrganizationAdmin,
         _ => BypassActorKind::Unsupported,
     };
@@ -487,13 +556,13 @@ mod tests {
                 "enforcement": "active",
                 "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
                 "rules": [{"type": "deletion"}, {"type": "pull_request", "parameters": {"required_approving_review_count": 2}}],
-                "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole"}]
+                "bypass_actors": [{"actor_id": 3, "actor_type": "RepositoryRole"}]
             })),
             &PatchContext { supports_evaluate: false },
         )
         .unwrap();
         assert_eq!(r.name, "main");
-        let core = r.to_core();
+        let core = r.to_core(&RoleNames::system());
         assert_eq!(core.rules, vec![Rule::Deletion, Rule::PullRequest]);
         assert_eq!(core.ref_name.unwrap().include, vec!["~DEFAULT_BRANCH"]);
         assert_eq!(core.bypass_actors[0].kind, BypassActorKind::RepositoryRole(RepoRole::Admin));
