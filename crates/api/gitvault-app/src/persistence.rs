@@ -57,7 +57,7 @@ impl Domain {
         Domain::new("branch protections", true, true),
         Domain::new("rulesets", true, true),
         Domain::new("pull requests and reviews", true, true),
-        Domain::new("review comments", false, false),
+        Domain::new("review comments", true, true),
         Domain::new("commit comments", false, false),
         Domain::new("checks, statuses and deployments", false, false),
         Domain::new("apps and installations", false, false),
