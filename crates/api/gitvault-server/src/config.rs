@@ -37,7 +37,7 @@
 //! | `GITVAULT_DEV_SEED_PASSWORD_FILE` | no | none. With the development seed, a random password for the development user is written to this path (which must not exist yet), and the user gets the verified email `dev@example.invalid` |
 //!
 //! The secrets key ring, SMTP and webhook delivery settings are listed in
-//! `outbound.rs`.
+//! `outbound.rs`, the Pages build engine settings in `pages.rs`.
 //!
 //! The MySQL URL holds a password: it is read from the file or variable,
 //! kept in a [`Secret`] (redacted in `Debug`), and never echoed in errors or logs.
@@ -107,6 +107,8 @@ pub struct Config {
     pub dev_seed_password_file: Option<PathBuf>,
     /// Secrets key ring, SMTP and webhook delivery (`outbound.rs`).
     pub outbound: crate::outbound::OutboundConfig,
+    /// The Pages build engine (`pages.rs`).
+    pub pages: gitvault_app::mount::repo::pages_engine::PagesEngineSettings,
 }
 
 /// Settings of git over HTTP and SSH, and of LFS.
@@ -337,8 +339,10 @@ impl Config {
             }
         }
         let outbound = crate::outbound::OutboundConfig::from_lookup(&get, mysql_url.is_some()).map_err(|(v, p)| err(v, p))?;
+        let pages = crate::pages::PagesConfig::from_lookup(&get).map_err(|(v, p)| err(v, p))?;
         Ok(Self {
             outbound,
+            pages,
             secure_cookies,
             trust_client_ip_header,
             password_pepper_file,

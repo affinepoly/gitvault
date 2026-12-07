@@ -14,6 +14,7 @@
 mod config;
 mod dev_seed;
 mod outbound;
+mod pages;
 mod startup;
 
 use std::sync::Arc;
@@ -84,6 +85,7 @@ async fn main() {
         Full::with_persistence(core, &persistence)
             .with_git(git_config)
             .with_delivery(loaded.delivery.clone())
+            .with_pages(cfg.pages.clone())
             .with_signin(s)
             .map_err(|e| format!("mail: {e}"))?
             .with_sso(&loaded.sso)
@@ -130,8 +132,16 @@ async fn main() {
     } else {
         None
     };
+    // Development only: build Pages sites in this process.
+    let pages = cfg.pages.in_process.then(|| tokio::spawn(full.pages_build_worker("gitvault-server").run(gitvault_jobs::Shutdown::new())));
+    if cfg.pages.dev_serve {
+        eprintln!("gitvault-server: serving built Pages sites at /_pages/{{host}}/ (development only)");
+    }
     let result = serve(&cfg, full, writes).await;
     if let Some(task) = delivery {
+        task.abort();
+    }
+    if let Some(task) = pages {
         task.abort();
     }
     if let Some(task) = ssh {
