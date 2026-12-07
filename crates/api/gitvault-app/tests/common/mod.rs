@@ -74,6 +74,12 @@ pub fn world_with(seed: impl FnOnce(&Full)) -> World {
     world_at("https://gitvault.test", seed, |full| full)
 }
 
+/// [`world`], with a hook that may replace parts of the application (such
+/// as its web sign-in settings) before the router is built.
+pub fn world_prepared(prepare: impl FnOnce(Full) -> Full) -> World {
+    world_at("https://gitvault.test", |_| {}, prepare)
+}
+
 /// [`world_with`] with the web base (clone URLs, LFS links) at `web_base`
 /// and a hook that configures `Full` before it is shared.
 pub fn world_at(web_base: &str, seed: impl FnOnce(&Full), configure: impl FnOnce(Full) -> Full) -> World {

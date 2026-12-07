@@ -177,6 +177,9 @@ pub async fn authorize<B: OAuthBackend>(b: &B, headers: &HeaderMap, raw_q: Optio
                 .put("redirect_uri_specified", c.redirect_uri_specified)
                 .put("state", c.state)
                 .put("rate_limited", c.rate_limited)
+                .put("app_url", c.app_url)
+                .put("owner_login", c.owner_login.map(Value::from).unwrap_or(Value::Null))
+                .put("user_login", c.user_login.map(Value::from).unwrap_or(Value::Null))
                 .text(),
         ),
     }

@@ -149,7 +149,8 @@ async fn authorize_endpoint_decisions() {
         r.json(),
         json!({"decision": "consent", "client_id": OAPP, "app_name": "App", "github_app": false, "scopes": ["repo", "user"],
                "authorized_scopes": null, "redirect_uri": "https://app.example/cb", "redirect_uri_specified": false,
-               "state": "s", "rate_limited": false})
+               "state": "s", "rate_limited": false, "app_url": "https://app.example", "owner_login": null,
+               "user_login": "octocat"})
     );
     let r = send(&w, get("client_id=0123456789abcdef0123&redirect_uri=https%3A%2F%2Fevil.example%2F")).await;
     assert_eq!(r.json(), json!({"decision": "invalid_redirect_uri", "rejection_reason": null}));

@@ -119,13 +119,16 @@ fn code_flow_issues_token_once() {
 }
 
 #[test]
-fn wrong_secret_burns_the_code() {
+fn wrong_secret_leaves_the_code() {
     let (s, secret) = svc();
     let code = approve(&s, |_| {});
     let (_, b) = exchange(&s, code_params(&code, "wrong"));
     assert_eq!(fs(&b, "error"), "incorrect_client_credentials");
     assert_eq!(fs(&b, "error_description"), "The client_id and/or client_secret passed are incorrect.");
-    // access_for_code cleared the code before the secret check.
+    // The client authenticates before the code is looked up, so the code
+    // still works for the real client, once.
+    let (_, b) = exchange(&s, code_params(&code, &secret));
+    assert!(field(&b, "access_token").is_some(), "{b:?}");
     let (_, b) = exchange(&s, code_params(&code, &secret));
     assert_eq!(fs(&b, "error"), "bad_verification_code");
 }

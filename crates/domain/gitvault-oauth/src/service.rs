@@ -254,6 +254,12 @@ pub struct Consent {
     pub redirect_uri_specified: bool,
     pub state: Option<String>,
     pub rate_limited: bool,
+    /// The app's homepage, for the consent page.
+    pub app_url: String,
+    /// The app owner's login (`{app} by {owner}`), when known.
+    pub owner_login: Option<String>,
+    /// The signed-in user's login (`wants to access your {login} account`).
+    pub user_login: Option<String>,
 }
 
 /// The decision for an authorize request. The HTML is not rendered here.
@@ -645,6 +651,9 @@ where
             redirect_uri_specified: p.redirect_uri.is_some(),
             state: p.state.clone(),
             rate_limited: self.limits.at_limit(&self.authorize_key(user_id, client), AUTHORIZE_MAX_TRIES, self.now()),
+            app_url: client.url.clone(),
+            owner_login: self.users.login(client.owner_id),
+            user_login: self.users.login(user_id),
         }))
     }
 
@@ -867,15 +876,17 @@ where
             },
             Some(r) => Some(r.to_owned()),
         };
+        // The client authenticates before its code is looked at: a request
+        // without the right secret cannot burn a code it intercepted.
+        let secret_ok = self.secret_ok(client, p.client_secret.as_deref())?;
         // access_for_code: cleared on lookup, whatever happens next.
         let access = match present(&p.code) {
-            Some(code) => self
+            Some(code) if secret_ok => self
                 .store
                 .take_code(client.client, &model::hash(code))?
                 .filter(|a| !a.code_expired(self.now())),
-            None => None,
+            _ => None,
         };
-        let secret_ok = self.secret_ok(client, p.client_secret.as_deref())?;
         let success = self.config.success_url();
         let error = if !secret_ok {
             Some(self.incorrect_client_credentials())
