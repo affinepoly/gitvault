@@ -58,6 +58,18 @@ pub trait ReposBackend: Send + Sync + 'static {
     type Abilities: AbilityStore;
     type Accounts: AccountLookup;
 
+    /// Open issues and pull requests (`open_issues_count`), when the
+    /// deployment has an issue store.
+    ///
+    /// # Parameters:
+    /// - `_repo`: the repository.
+    ///
+    /// # Returns
+    /// The count; `None` (the default) leaves the body's 0.
+    fn open_issues_count(&self, _repo: RepoId) -> impl Future<Output = Option<u64>> + Send + '_ {
+        async { None }
+    }
+
     fn repos(&self) -> &Self::Store;
     fn authn(&self) -> &Self::Authn;
     fn authz(&self) -> &Self::Authz;

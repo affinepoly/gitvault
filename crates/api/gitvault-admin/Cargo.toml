@@ -11,6 +11,7 @@ gitvault-setup = { path = "../../core/gitvault-setup" }
 gitvault-users = { path = "../../domain/gitvault-users" }
 gitvault-orgs = { path = "../../domain/gitvault-orgs" }
 gitvault-auth = { path = "../../domain/gitvault-auth" }
+gitvault-signin = { path = "../../domain/gitvault-signin" }
 gitvault-repos = { path = "../../domain/gitvault-repos" }
 gitvault-store-mysql = { path = "../../adapters/gitvault-store-mysql" }
 gitvault-secrets = { path = "../../core/gitvault-secrets" }

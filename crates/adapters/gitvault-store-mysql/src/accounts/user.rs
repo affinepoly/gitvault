@@ -9,7 +9,7 @@
 //! | `User.enterprise_managed` | `users.business_id != 0` (read only, see gaps) |
 //! | `User.suspended_at` | `users.suspended_at` |
 //! | `User.spammy`, `.spammy_reason` | `users.spammy`, `users.spammy_reason` |
-//! | `User.site_admin` | `users.gh_role = 'staff'` (`has_staff_role?`; read only) |
+//! | `User.site_admin` | `users.gh_role = 'staff'` (`has_staff_role?`); `update_user` sets it, and clearing it removes only the staff role |
 //! | `User.employee` | not stored in `users` (team membership); always `false` |
 //! | `UserEmail` | `user_emails` row; `state` string ([`legacy::email_state`]) |
 //! | `UserEmail.roles` | `email_roles` rows (`role` string, [`legacy::email_role`]) |
@@ -378,6 +378,7 @@ impl MysqlUserStore {
         }
         let suspended = format!(
             "UPDATE users SET login = ?, display_login = ?, suspended_at = {}, spammy = ?, spammy_reason = ?, \
+             gh_role = CASE WHEN ? THEN 'staff' WHEN gh_role = 'staff' THEN NULL ELSE gh_role END, \
              updated_at = UTC_TIMESTAMP() WHERE id = ?",
             if user.suspended_at.is_some() { FROM_EPOCH } else { "NULL" }
         );
@@ -387,6 +388,7 @@ impl MysqlUserStore {
         }
         q.bind(user.spammy)
             .bind(&user.spammy_reason)
+            .bind(user.site_admin)
             .bind(user.id.0)
             .execute(&mut *tx)
             .await

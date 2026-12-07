@@ -109,6 +109,12 @@ impl IssueStore for AnyIssues {
             Self::Mysql(s) => s.list_issues(repo).await,
         }
     }
+    async fn open_issue_count(&self, repo: RepoId) -> Result<u64, IssueError> {
+        match self {
+            Self::Memory(s) => s.open_issue_count(repo).await,
+            Self::Mysql(s) => s.open_issue_count(repo).await,
+        }
+    }
     async fn delete_issue(&self, id: IssueId) -> Result<(), IssueError> {
         match self {
             Self::Memory(s) => s.delete_issue(id).await,

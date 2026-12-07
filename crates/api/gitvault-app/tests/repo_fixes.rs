@@ -307,3 +307,26 @@ async fn gets_revalidate_with_etags() {
     assert_eq!(anon.headers["cache-control"], "public, max-age=60, s-maxage=60");
     assert_eq!(anon.headers["vary"], "Accept");
 }
+
+/// `open_issues_count` counts open issues and pull requests (legacy
+/// `repository.open_issues_count`), not a constant 0.
+#[tokio::test]
+async fn open_issues_count_counts_open_issues() {
+    let w = world();
+    let before = w.send("GET", "/repos/octo/hello", None).await;
+    assert_eq!(before.status, StatusCode::OK, "{}", before.raw);
+    let base = before.body["open_issues_count"].as_u64().unwrap();
+    for title in ["One", "Two"] {
+        let r = w.send("POST", "/repos/octo/hello/issues", Some(json!({ "title": title }))).await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    }
+    let two = w.send("GET", "/repos/octo/hello", None).await;
+    assert_eq!(two.body["open_issues_count"].as_u64(), Some(base + 2));
+    assert_eq!(two.body["open_issues"], two.body["open_issues_count"]);
+
+    let number = w.send("GET", "/repos/octo/hello/issues?per_page=1", None).await.body[0]["number"].as_u64().unwrap();
+    let r = w.send("PATCH", &format!("/repos/octo/hello/issues/{number}"), Some(json!({"state": "closed"}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    let after = w.send("GET", "/repos/octo/hello", None).await;
+    assert_eq!(after.body["open_issues_count"].as_u64(), Some(base + 1));
+}

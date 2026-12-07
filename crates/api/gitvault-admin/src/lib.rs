@@ -28,6 +28,7 @@ use gitvault_setup::{
     dev, migrate, run_setup, DevAuthorization, MigrationStore, OauthAppStore, OrgAccountCreator, Ports,
     ProductUuidStore, ResetAuthorization, RoleStore, SetupConfig, SetupError, UserRowThenOrg,
 };
+use gitvault_signin::{HashCost, MemSignInStore, PasswordHasher, SignInStore};
 use gitvault_users::{MemUserStore, UserStore};
 
 use config::Config;
@@ -81,7 +82,7 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
 }
 
 /// Every store a command may touch.
-pub struct Stores<'a, U, O, C, A, R, B, M, T: ?Sized, P> {
+pub struct Stores<'a, U, O, C, A, R, B, M, T: ?Sized, P, S> {
     pub users: &'a U,
     pub orgs: &'a O,
     pub org_creator: &'a C,
@@ -91,6 +92,8 @@ pub struct Stores<'a, U, O, C, A, R, B, M, T: ?Sized, P> {
     pub migrations: &'a M,
     pub tokens: &'a T,
     pub repos: &'a P,
+    /// Password hashes, for the one-time password of `create-admin`.
+    pub signin: &'a S,
 }
 
 fn io(e: std::io::Error) -> SetupError {
@@ -98,10 +101,10 @@ fn io(e: std::io::Error) -> SetupError {
 }
 
 /// Runs one command. Guards (`--reset`, `--dev`) are checked before any write.
-pub async fn execute<U, O, C, A, R, B, M, T, P>(
+pub async fn execute<U, O, C, A, R, B, M, T, P, S>(
     cmd: &Command,
     cfg: &Config,
-    s: &Stores<'_, U, O, C, A, R, B, M, T, P>,
+    s: &Stores<'_, U, O, C, A, R, B, M, T, P, S>,
     out: &mut dyn Write,
 ) -> Result<(), SetupError>
 where
@@ -114,6 +117,7 @@ where
     M: MigrationStore,
     T: TokenStore + ?Sized,
     P: RepoStore,
+    S: SignInStore,
 {
     let now = gitvault_setup::now();
     match cmd {
@@ -134,6 +138,20 @@ where
             let admin = InitialAdmin { login: login.clone(), email: email.clone() };
             let r = accounts::ensure_admin(s.users, &policy, &admin).await?;
             writeln!(out, "{r}").map_err(io)?;
+            let user = s
+                .users
+                .find_by_login(login)
+                .await?
+                .ok_or_else(|| SetupError::Invalid(format!("admin @{login}: not found after creation")))?;
+            let initial = InitialPassword::new(cfg.password_pepper.as_ref().map(|p| p.expose().to_vec()));
+            match initial.issue(s.signin, user.id.0).await? {
+                Some(password) => writeln!(
+                    out,
+                    "\none-time password for @{login} (shown once, it is not stored; change it after signing in):\n{password}"
+                )
+                .map_err(io)?,
+                None => writeln!(out, "@{login} already has a password; it was left unchanged").map_err(io)?,
+            }
         }
         Command::Setup { reset, dev: want_dev } => {
             let reset_auth = if *reset { Some(ResetAuthorization::check(true, cfg.environment)?) } else { None };
@@ -181,6 +199,50 @@ where
     Ok(())
 }
 
+/// The first password of a new admin, so an install without email can sign in.
+///
+/// # Note
+/// It is set only when the user has no password yet: running `create-admin`
+/// again never replaces a password the admin chose.
+pub struct InitialPassword {
+    hasher: PasswordHasher,
+}
+
+impl InitialPassword {
+    /// A setter that hashes like the server.
+    ///
+    /// # Parameters:
+    /// - `pepper`: the server's password pepper, if it uses one.
+    ///
+    /// # Returns
+    /// The setter.
+    pub fn new(pepper: Option<Vec<u8>>) -> Self {
+        Self { hasher: PasswordHasher::new(HashCost::default(), pepper) }
+    }
+
+    /// Sets a random password for `user` unless one is already stored.
+    ///
+    /// # Parameters:
+    /// - `store`: the sign-in store the server reads.
+    /// - `user`: the user id.
+    ///
+    /// # Returns
+    /// The new password, to show once; `None` when the user already had one.
+    ///
+    /// # Errors
+    /// When the store cannot be read or written, or hashing fails.
+    pub async fn issue<S: SignInStore>(&self, store: &S, user: u64) -> Result<Option<String>, SetupError> {
+        if store.password_hash(user).await?.is_some() {
+            return Ok(None);
+        }
+        let password = gitvault_signin::secret::SecretToken::generate().raw;
+        let hash = self.hasher.hash(&password).ok_or_else(|| SetupError::Invalid("password could not be hashed".into()))?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        store.set_password_hash(user, &hash, now).await?;
+        Ok(Some(password))
+    }
+}
+
 /// In-memory stores: nothing persists past the process.
 #[derive(Default)]
 pub struct MemoryBackend {
@@ -192,6 +254,7 @@ pub struct MemoryBackend {
     pub migrations: MemMigrations,
     pub tokens: MemTokenStore,
     pub repos: MemRepoStore,
+    pub signin: MemSignInStore,
 }
 
 impl MemoryBackend {
@@ -207,6 +270,7 @@ impl MemoryBackend {
             migrations: &self.migrations,
             tokens: &self.tokens,
             repos: &self.repos,
+            signin: &self.signin,
         };
         execute(cmd, cfg, &stores, out).await
     }
@@ -229,6 +293,7 @@ pub async fn execute_mysql(cmd: &Command, cfg: &Config, url: &str, out: &mut dyn
     let apps = MysqlOauthAppStore { pool: pool.clone() };
     let roles = MysqlRoleStore { pool: pool.clone() };
     let migrations = MysqlMigrations::single(pool.clone());
+    let signin = gitvault_store_mysql::MysqlSignInStore::new(pool.clone());
     let tokens = MysqlTokenStore::new(CredentialPools::single(pool.clone()), tokio::runtime::Handle::current());
     let repos = gitvault_store_mysql::repos::MysqlRepoStore::new(gitvault_store_mysql::repos::Pools {
         repositories: pool.clone(),
@@ -247,6 +312,7 @@ pub async fn execute_mysql(cmd: &Command, cfg: &Config, url: &str, out: &mut dyn
         migrations: &migrations,
         tokens: &tokens,
         repos: &repos,
+        signin: &signin,
     };
     execute(cmd, cfg, &stores, out).await
 }

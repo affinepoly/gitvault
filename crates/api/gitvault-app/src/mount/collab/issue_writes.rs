@@ -170,6 +170,9 @@ impl IssueStore for OutboxIssues {
     async fn list_issues(&self, repo: RepoId) -> Result<Vec<Issue>, IssueError> {
         self.inner.list_issues(repo).await
     }
+    async fn open_issue_count(&self, repo: RepoId) -> Result<u64, IssueError> {
+        self.inner.open_issue_count(repo).await
+    }
     async fn delete_issue(&self, id: IssueId) -> Result<(), IssueError> {
         let before = self.inner.issue_by_id(id).await?;
         self.inner.delete_issue(id).await?;

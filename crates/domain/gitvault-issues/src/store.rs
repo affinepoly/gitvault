@@ -53,6 +53,27 @@ pub trait IssueStore: Send + Sync {
 
     /// Issues and PR-backing issues of a repository, by number.
     fn list_issues<'a>(&'a self, repo: RepoId) -> impl Future<Output = Result<Vec<Issue>, IssueError>> + Send + 'a;
+    /// Open issues and pull requests of a repository: legacy
+    /// `open_issues_count`, which counts both.
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository.
+    ///
+    /// # Note
+    /// The default counts [`IssueStore::list_issues`]; stores with a query
+    /// language override it with a count.
+    ///
+    /// # Returns
+    /// The number of open issues and pull requests.
+    ///
+    /// # Errors
+    /// When the store cannot be read.
+    fn open_issue_count<'a>(&'a self, repo: RepoId) -> impl Future<Output = Result<u64, IssueError>> + Send + 'a {
+        async move {
+            let issues = self.list_issues(repo).await?;
+            Ok(issues.iter().filter(|i| i.state == crate::issue::IssueState::Open).count() as u64)
+        }
+    }
 
     /// Deletes an issue (never a PR's backing issue) and its pin and sub-issue edges.
     fn delete_issue<'a>(&'a self, id: IssueId) -> impl Future<Output = Result<(), IssueError>> + Send + 'a;

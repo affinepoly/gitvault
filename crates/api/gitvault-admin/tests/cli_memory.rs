@@ -101,3 +101,51 @@ fn production_config_without_mysql_is_refused() {
     let t = tempfile::tempdir().unwrap();
     assert_eq!(cfg("production", t.path(), &[]).unwrap_err().variable, "GITVAULT_MYSQL_URL");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn create_admin_prints_a_one_time_password_that_verifies_with_the_pepper() {
+    use gitvault_signin::password::Verification;
+    use gitvault_signin::{HashCost, PasswordHasher, SignInStore};
+    use std::os::unix::fs::PermissionsExt;
+
+    let t = tempfile::tempdir().unwrap();
+    let pepper_file = t.path().join("pepper");
+    std::fs::write(&pepper_file, "a-pepper-of-at-least-16-bytes\n").unwrap();
+    std::fs::set_permissions(&pepper_file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let c = cfg("development", t.path(), &[("GITVAULT_PASSWORD_PEPPER_FILE", pepper_file.to_str().unwrap())]).unwrap();
+    let b = MemoryBackend::default();
+    run(&b, "setup", &c).await.unwrap();
+
+    let out = run(&b, "create-admin dana dana@example.com", &c).await.unwrap();
+    let password = out.lines().last().unwrap().trim().to_owned();
+    assert!(out.contains("one-time password for @dana"));
+    assert_eq!(out.matches(&password).count(), 1, "the password is printed exactly once");
+
+    let dana = b.users.find_by_login("dana").await.unwrap().unwrap();
+    let stored = b.signin.password_hash(dana.id.0).await.unwrap().expect("a password hash is stored");
+    assert!(!stored.contains(&password), "only the hash is stored");
+    let peppered = PasswordHasher::new(HashCost::default(), Some(b"a-pepper-of-at-least-16-bytes".to_vec()));
+    assert!(matches!(peppered.verify(&password, &stored), Verification::Match { .. }));
+    let unpeppered = PasswordHasher::new(HashCost::default(), None);
+    assert!(matches!(unpeppered.verify(&password, &stored), Verification::Mismatch));
+
+    // A second run never replaces the password.
+    let again = run(&b, "create-admin dana dana@example.com", &c).await.unwrap();
+    assert!(again.contains("already has a password"));
+    assert_eq!(b.signin.password_hash(dana.id.0).await.unwrap().unwrap(), stored);
+}
+
+#[test]
+fn pepper_file_open_to_others_or_short_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let f = t.path().join("pepper");
+    std::fs::write(&f, "a-pepper-of-at-least-16-bytes").unwrap();
+    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let e = cfg("development", t.path(), &[("GITVAULT_PASSWORD_PEPPER_FILE", f.to_str().unwrap())]).unwrap_err();
+    assert_eq!(e.variable, "GITVAULT_PASSWORD_PEPPER_FILE");
+    std::fs::write(&f, "short").unwrap();
+    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let e = cfg("development", t.path(), &[("GITVAULT_PASSWORD_PEPPER_FILE", f.to_str().unwrap())]).unwrap_err();
+    assert!(e.problem.contains("16 bytes"));
+}

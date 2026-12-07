@@ -64,6 +64,9 @@ async fn full_body<B: ReposBackend>(b: &B, repo: &Repository, opts: HashOptions)
     };
     let mut h = full_repository_hash(cfg, repo, parent.as_ref(), source.as_ref(), opts);
     apply_settings(&mut h, &b.repo_settings(repo.id).await, opts.show_merge_settings);
+    if let Some(n) = b.open_issues_count(repo.id).await {
+        h.set("open_issues_count", n).set("open_issues", n);
+    }
     Ok(json_response(StatusCode::OK, &h))
 }
 

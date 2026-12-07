@@ -71,9 +71,28 @@ GITVAULT_IN_PROCESS_DELIVERY=true \
 - At startup the server logs which data is stored in MySQL and which is still kept in memory.
 - Every setting is described in [`crates/api/gitvault-server/src/config.rs`](../crates/api/gitvault-server/src/config.rs).
 
-### First sign-in
+### First admin
 
-GitVault 0.1 cannot send email yet, so an account created with `gitvault-admin create-admin` has no way to set its password. For evaluation, start the server **once** with the development seed on the empty database:
+Create the first site admin. `create-admin` prints a one-time password for the new account; sign in with it, then change it under **Settings → Password and authentication**:
+
+```sh
+GITVAULT_ENV=production \
+GITVAULT_MYSQL_URL_FILE=/etc/gitvault/mysql.url \
+GITVAULT_MYSQL_CA_FILE=/etc/gitvault/mysql-ca.pem \
+GITVAULT_GIT_ROOT=/var/lib/gitvault/repos \
+  gitvault-admin create-admin alice alice@example.com
+```
+
+- If the server uses `GITVAULT_PASSWORD_PEPPER_FILE`, set it for `gitvault-admin` too, or the password will not verify.
+- Running it again never replaces a password the account already has.
+
+### Email
+
+To send account mail (password reset, verification), configure SMTP on the server: `GITVAULT_SMTP_HOST`, `GITVAULT_SMTP_PORT`, `GITVAULT_SMTP_FROM`, and if needed `GITVAULT_SMTP_USERNAME` with `GITVAULT_SMTP_PASSWORD_FILE`. `GITVAULT_SMTP_SECURITY` chooses `starttls` (the default) or `tls`; plaintext needs `GITVAULT_SMTP_ALLOW_PLAINTEXT=true`. The settings are described in [`crates/api/gitvault-server/src/outbound.rs`](../crates/api/gitvault-server/src/outbound.rs).
+
+### Trying it out with sample data
+
+For evaluation, you can instead start the server **once** on the empty database with the development seed:
 
 ```sh
 GITVAULT_ENV=development \
@@ -82,7 +101,7 @@ GITVAULT_DEV_SEED_PASSWORD_FILE=/var/lib/gitvault/dev-password \
   gitvault-server   # plus the settings above
 ```
 
-This creates the user `dev` (with a sample organization and repository), and writes its password and an API token to those files, which must not exist beforehand. On later starts, leave the two seed settings out. Account sign-up and first-admin setup without the seed come in a later release.
+This creates the user `dev` with a sample organization and repository, and writes its password and an API token to those files, which must not exist beforehand. On later starts, leave the two seed settings out.
 
 ## 3. Serve the web interface
 

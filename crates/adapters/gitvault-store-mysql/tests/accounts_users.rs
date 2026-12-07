@@ -210,3 +210,29 @@ async fn concurrent_email_writes_keep_invariants() {
     assert!(es.iter().filter(|e| e.is_primary()).count() <= 1);
     assert!(es.iter().filter(|e| e.is_backup()).count() <= 1);
 }
+
+/// `site_admin` round-trips through `users.gh_role = 'staff'`; clearing it
+/// removes only the staff role, never another `gh_role`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
+async fn site_admin_is_persisted_as_the_staff_role() {
+    let (pool, s) = fresh().await;
+    let mut u = s.create_user(&new_user("admin")).await.unwrap();
+    assert!(!u.site_admin);
+    u.site_admin = true;
+    s.update_user(&u).await.unwrap();
+    assert!(s.get(u.id).await.unwrap().unwrap().site_admin);
+    let role: Option<String> = sqlx::query_scalar("SELECT gh_role FROM users WHERE id = ?").bind(u.id.0).fetch_one(&pool).await.unwrap();
+    assert_eq!(role.as_deref(), Some("staff"));
+
+    u.site_admin = false;
+    s.update_user(&u).await.unwrap();
+    assert!(!s.get(u.id).await.unwrap().unwrap().site_admin);
+
+    // Another role is left alone by an update that does not make the user staff.
+    exec(&pool, &format!("UPDATE users SET gh_role = 'biz' WHERE id = {}", u.id.0)).await;
+    let other = s.get(u.id).await.unwrap().unwrap();
+    s.update_user(&other).await.unwrap();
+    let role: Option<String> = sqlx::query_scalar("SELECT gh_role FROM users WHERE id = ?").bind(u.id.0).fetch_one(&pool).await.unwrap();
+    assert_eq!(role.as_deref(), Some("biz"));
+}

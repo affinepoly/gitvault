@@ -1138,6 +1138,17 @@ impl IssueStore for MysqlIssueStore {
         }
     }
 
+    fn open_issue_count<'a>(&'a self, repo: RepoId) -> impl Future<Output = Result<u64, IssueError>> + Send + 'a {
+        async move {
+            let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM issues WHERE repository_id = ? AND state = 'open'")
+                .bind(repo.get())
+                .fetch_one(&self.pool)
+                .await
+                .map_err(se("issues"))?;
+            Ok(u64::try_from(n).unwrap_or(0))
+        }
+    }
+
     fn delete_issue<'a>(&'a self, issue: IssueId) -> impl Future<Output = Result<(), IssueError>> + Send + 'a {
         self.delete_issue_impl(issue)
     }

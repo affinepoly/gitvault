@@ -4,7 +4,7 @@ GitVault is a code hosting platform: repositories, issues, pull requests with re
 
 ![A merged pull request in the GitVault web interface](docs/images/pull-request.png)
 
-> **Status:** pre-release ([v0.1.0](https://github.com/affinepoly/gitvault/releases/tag/v0.1.0)), for evaluation and testing. On MySQL most data survives restarts; a few domains (apps, gists, Actions runs, code scanning results) are still kept in memory. Git clone, fetch and push work over HTTP and SSH, with Git LFS. See the [changelog](CHANGELOG.md) for known limitations and the [roadmap](docs/roadmap/remaining-work.md) for what comes next.
+> **Status:** pre-release ([v0.1.1](https://github.com/affinepoly/gitvault/releases/tag/v0.1.1)), for evaluation and testing. On MySQL most data survives restarts; a few domains (apps, gists, Actions runs, code scanning results) are still kept in memory. Git clone, fetch and push work over HTTP and SSH, with Git LFS. See the [changelog](CHANGELOG.md) for known limitations and the [roadmap](docs/roadmap/remaining-work.md) for what comes next.
 
 ## Install a release
 

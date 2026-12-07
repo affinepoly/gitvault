@@ -43,6 +43,58 @@ impl fmt::Debug for Secret {
     }
 }
 
+/// The server-side password pepper (`GITVAULT_PASSWORD_PEPPER_FILE`). `Debug`
+/// redacts it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Pepper(Vec<u8>);
+
+impl Pepper {
+    /// Reads the pepper file with the server's rules: not readable by group or
+    /// others, surrounding whitespace dropped, at least 16 bytes.
+    ///
+    /// # Parameters:
+    /// - `path`: the file named by `GITVAULT_PASSWORD_PEPPER_FILE`.
+    ///
+    /// # Note
+    /// The same bytes must reach the server, or passwords hashed here do not
+    /// verify at sign-in.
+    ///
+    /// # Returns
+    /// The pepper bytes.
+    ///
+    /// # Errors
+    /// When the file is missing, too open, or shorter than 16 bytes. The content
+    /// is never echoed.
+    pub fn read(path: &str) -> Result<Self, ConfigError> {
+        use std::os::unix::fs::PermissionsExt;
+        const VAR: &str = "GITVAULT_PASSWORD_PEPPER_FILE";
+        let meta = std::fs::metadata(path).map_err(|e| err(VAR, format!("cannot read {path}: {}", e.kind())))?;
+        if meta.permissions().mode() & 0o077 != 0 {
+            return Err(err(VAR, "must not be readable by group or others"));
+        }
+        let raw = std::fs::read(path).map_err(|e| err(VAR, format!("cannot read {path}: {}", e.kind())))?;
+        let pepper = raw.trim_ascii().to_vec();
+        if pepper.len() < 16 {
+            return Err(err(VAR, "must hold at least 16 bytes"));
+        }
+        Ok(Self(pepper))
+    }
+
+    /// The pepper bytes.
+    ///
+    /// # Returns
+    /// The bytes, for the password hasher only.
+    pub fn expose(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Pepper {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Pepper([REDACTED])")
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub environment: Environment,
@@ -53,6 +105,9 @@ pub struct Config {
     pub initial_admins: Vec<InitialAdmin>,
     pub staff_user: bool,
     pub gist: Option<GistConfig>,
+    /// The password pepper, when the server uses one (`create-admin` hashes
+    /// the one-time password with it).
+    pub password_pepper: Option<Pepper>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -159,7 +214,9 @@ impl Config {
             }
         };
 
-        Ok(Self { environment, mode, git_root, schemas_dir, mysql_url, initial_admins, staff_user, gist })
+        let password_pepper = get("GITVAULT_PASSWORD_PEPPER_FILE").map(|p| Pepper::read(&p)).transpose()?;
+
+        Ok(Self { environment, mode, git_root, schemas_dir, mysql_url, initial_admins, staff_user, gist, password_pepper })
     }
 }
 

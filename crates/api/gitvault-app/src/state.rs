@@ -334,6 +334,10 @@ impl ReposBackend for Full {
     async fn repo_settings(&self, repo: RepoId) -> gitvault_repos::RepoSettings {
         self.core.repo_settings.get(repo).await.unwrap_or_default()
     }
+    async fn open_issues_count(&self, repo: RepoId) -> Option<u64> {
+        use gitvault_issues::IssueStore as _;
+        self.collab.issues.open_issue_count(repo).await.ok()
+    }
     /// Turning discussions on seeds the initial categories
     /// (`discussions_were_enabled`); see `mount::collab::discussions`.
     async fn save_repo_settings(
