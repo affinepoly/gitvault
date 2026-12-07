@@ -440,6 +440,25 @@ impl<A: OutboxHandler + Sync, B: OutboxHandler + Sync> Handlers for (A, B) {
     }
 }
 
+#[allow(clippy::manual_async_fn)]
+impl<A: OutboxHandler + Sync, B: OutboxHandler + Sync, C: OutboxHandler + Sync> Handlers for (A, B, C) {
+    fn dispatch<'a>(&'a self, record: &'a OutboxRecord) -> impl Future<Output = Vec<(&'static str, HandlerError)>> + Send + 'a {
+        async move {
+            let mut out = Vec::new();
+            if let Err(e) = self.0.handle(record).await {
+                out.push((self.0.name(), e));
+            }
+            if let Err(e) = self.1.handle(record).await {
+                out.push((self.1.name(), e));
+            }
+            if let Err(e) = self.2.handle(record).await {
+                out.push((self.2.name(), e));
+            }
+            out
+        }
+    }
+}
+
 /// Result of one relay pass.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RelayReport {
