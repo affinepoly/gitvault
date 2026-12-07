@@ -62,18 +62,32 @@ fn valid(context: &str, state: CommitState) -> ValidStatus {
     }
 }
 
-/// Retries a store call on deadlock, as a caller would for a retryable error.
+/// Retries a store call on deadlock, as a caller would for a retryable
+/// error, with a growing, jittered pause. Without it the retries take the
+/// `SELECT ... FOR UPDATE` gap locks back to back and an insert waiting for
+/// its insert-intention lock behind them can starve.
 async fn retry<T, F, Fut>(mut f: F) -> Result<T, StorageError>
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<T, StorageError>>,
 {
+    let mut attempt = 0;
     loop {
         match f().await {
-            Err(StorageError::Deadlock) => continue,
+            Err(StorageError::Deadlock) => {
+                attempt += 1;
+                backoff(attempt).await;
+            }
             other => return other,
         }
     }
+}
+
+/// Sleeps up to `5ms * 2^attempt` (capped at 320ms), jittered.
+async fn backoff(attempt: u32) {
+    let cap = 5u64 << attempt.min(6);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+    tokio::time::sleep(std::time::Duration::from_millis(1 + u64::from(nanos) % cap)).await;
 }
 
 #[tokio::test]
@@ -311,9 +325,13 @@ async fn concurrent_successes_leave_exactly_one_active() {
     for id in ids.clone() {
         let store = store.clone();
         handles.push(tokio::spawn(async move {
+            let mut attempt = 0;
             loop {
                 match create_deployment_status(&store, repo(), id, new_status("success"), 500).await {
-                    Err(gitvault_checks::ChecksError::Storage(StorageError::Deadlock)) => continue,
+                    Err(gitvault_checks::ChecksError::Storage(StorageError::Deadlock)) => {
+                        attempt += 1;
+                        backoff(attempt).await;
+                    }
                     other => return other,
                 }
             }
