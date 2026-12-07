@@ -26,6 +26,7 @@
 
 pub mod actor;
 pub mod avatars;
+pub mod completion;
 pub mod headers;
 pub mod hooks;
 pub mod identity;

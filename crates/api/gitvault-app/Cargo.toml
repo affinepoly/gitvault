@@ -103,7 +103,7 @@ gitvault-git-transport = { path = "../../adapters/gitvault-git-transport" }
 gitvault-web-signin = { path = "../gitvault-web-signin" }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "process", "io-util"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "process", "io-util", "time"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 tempfile = "3"

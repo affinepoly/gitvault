@@ -77,6 +77,8 @@ fn build(full: Arc<Full>, write_exempt: fn(&Method, &str) -> bool) -> Router {
         // Git and LFS clients never reach the API middleware.
         .layer(axum::middleware::from_fn_with_state(git, mount::git::GitHost::dispatch))
         .layer(axum::middleware::map_response_with_state(tls, headers::add))
+        // Outermost: a write is not cancelled by the client going away.
+        .layer(axum::middleware::from_fn(crate::completion::RunToCompletion::layer))
 }
 
 /// Every route, with state applied; [`app`] adds the middleware.
