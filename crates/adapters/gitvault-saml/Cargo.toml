@@ -1,0 +1,32 @@
+[package]
+name = "gitvault-saml"
+description = "SAML 2.0 service provider: AuthnRequests, SP metadata, and Response verification with libxmlsec1 (feature `xmlsec`)."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[features]
+default = []
+# XML signature verification through libxmlsec1 (OpenSSL backend). Needs the
+# system packages libxmlsec1-dev, libxml2-dev and pkg-config to build, and
+# libxmlsec1-openssl at run time.
+xmlsec = ["dep:cc", "dep:pkg-config"]
+
+[dependencies]
+gitvault-sso = { path = "../../domain/gitvault-sso" }
+roxmltree = "0.20"
+base64 = "0.22"
+flate2 = "1"
+pem = "3"
+url = "2"
+
+[build-dependencies]
+cc = { version = "1", optional = true }
+pkg-config = { version = "0.3", optional = true }
+
+[dev-dependencies]
+rcgen = "0.14"
+rsa = "0.10"
+tokio = { version = "1", features = ["macros", "rt"] }

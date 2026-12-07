@@ -420,6 +420,7 @@ mod tests {
     fn assertion(start: &SamlStart, id: &str) -> VerifiedAssertion {
         VerifiedAssertion {
             name_id: "octo@idp".into(),
+            name_id_format: None,
             attributes: UserData::default(),
             session_expires_at: None,
             assertion_id: id.into(),
