@@ -242,6 +242,7 @@ fn v6_blocked(ip: Ipv6Addr, allow_loopback: bool) -> bool {
         || (s[0] & 0xffc0) == 0xfe80 // link local
         || (s[0] & 0xffc0) == 0xfec0 // site local (deprecated)
         || (s[0] == 0x2001 && s[1] == 0x0db8) // documentation
+        || s[..4] == [0x0100, 0, 0, 0] // discard-only, 100::/64
         || (s[0] == 0x0064 && s[1] == 0xff9b) // NAT64 can reach private v4
         // Tunnels that embed an IPv4 address, which may be a private one:
         || s[0] == 0x2002 // 6to4, 2002::/16
@@ -340,6 +341,7 @@ mod tests {
             "::10.0.0.1", // IPv4-compatible
             "::127.0.0.1",
             "::8.8.8.8",
+            "100::1", // discard-only
         ] {
             let ip: IpAddr = a.parse().unwrap();
             assert!(check_resolved_addr(ip, false).is_err(), "{a}");

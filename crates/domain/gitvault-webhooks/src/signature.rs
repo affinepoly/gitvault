@@ -7,66 +7,104 @@
 //! the receivers in the vendored `advisory-db` `webhooks_controller.rb:48-58`,
 //! which compute `"sha1=" + OpenSSL::HMAC.hexdigest("sha1", secret, raw_post)`).
 //! Both headers are sent only when the hook has a non-empty secret.
+//!
+//! The HMACs come from `ring` (no hand-rolled construction), and
+//! verification compares in constant time.
 
-use sha1::Sha1;
-use sha2::{Digest, Sha256};
+use ring::hmac;
 
 pub const SIGNATURE_SHA1_HEADER: &str = "X-Hub-Signature";
 pub const SIGNATURE_SHA256_HEADER: &str = "X-Hub-Signature-256";
 
-const BLOCK: usize = 64; // block size of both SHA-1 and SHA-256
+/// HMAC signatures of request bodies.
+pub struct Signer;
 
-fn hmac<D: Digest>(key: &[u8], msg: &[u8]) -> Vec<u8> {
-    let mut k = [0u8; BLOCK];
-    if key.len() > BLOCK {
-        let h = D::digest(key);
-        k[..h.len()].copy_from_slice(&h);
-    } else {
-        k[..key.len()].copy_from_slice(key);
+impl Signer {
+    /// `sha1=<hex HMAC-SHA1(secret, body)>`.
+    ///
+    /// # Parameters:
+    /// - `secret`: the hook secret.
+    /// - `body`: the exact request body.
+    ///
+    /// # Returns
+    /// The header value.
+    pub fn sha1(secret: &[u8], body: &[u8]) -> String {
+        let key = hmac::Key::new(hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, secret);
+        format!("sha1={}", hex::encode(hmac::sign(&key, body)))
     }
-    let mut inner = D::new();
-    inner.update(k.map(|b| b ^ 0x36));
-    inner.update(msg);
-    let inner = inner.finalize();
-    let mut outer = D::new();
-    outer.update(k.map(|b| b ^ 0x5c));
-    outer.update(&inner);
-    outer.finalize().to_vec()
+
+    /// `sha256=<hex HMAC-SHA256(secret, body)>`.
+    ///
+    /// # Parameters:
+    /// - `secret`: the hook secret.
+    /// - `body`: the exact request body.
+    ///
+    /// # Returns
+    /// The header value.
+    pub fn sha256(secret: &[u8], body: &[u8]) -> String {
+        let key = hmac::Key::new(hmac::HMAC_SHA256, secret);
+        format!("sha256={}", hex::encode(hmac::sign(&key, body)))
+    }
+
+    /// Signature headers for a body, empty when there is no secret.
+    ///
+    /// # Parameters:
+    /// - `secret`: the hook secret, if any.
+    /// - `body`: the exact request body.
+    ///
+    /// # Returns
+    /// `X-Hub-Signature` and `X-Hub-Signature-256`, or nothing.
+    pub fn headers(secret: Option<&str>, body: &[u8]) -> Vec<(String, String)> {
+        match secret.filter(|s| !s.is_empty()) {
+            None => Vec::new(),
+            Some(s) => vec![
+                (SIGNATURE_SHA1_HEADER.to_string(), Self::sha1(s.as_bytes(), body)),
+                (SIGNATURE_SHA256_HEADER.to_string(), Self::sha256(s.as_bytes(), body)),
+            ],
+        }
+    }
+
+    /// Checks a received `X-Hub-Signature-256` value the way a receiver
+    /// does: recompute the HMAC and compare in constant time.
+    ///
+    /// # Parameters:
+    /// - `secret`: the shared secret.
+    /// - `body`: the exact body received.
+    /// - `header`: the header value (`sha256=<hex>`).
+    ///
+    /// # Returns
+    /// Whether the signature is valid.
+    pub fn verify_sha256(secret: &[u8], body: &[u8], header: &str) -> bool {
+        let Some(tag) = header.strip_prefix("sha256=").and_then(|h| hex::decode(h).ok()) else { return false };
+        hmac::verify(&hmac::Key::new(hmac::HMAC_SHA256, secret), body, &tag).is_ok()
+    }
 }
 
-/// `sha1=<hex HMAC-SHA1(secret, body)>`.
+/// [`Signer::sha1`].
 pub fn sha1_signature(secret: &[u8], body: &[u8]) -> String {
-    format!("sha1={}", hex::encode(hmac::<Sha1>(secret, body)))
+    Signer::sha1(secret, body)
 }
 
-/// `sha256=<hex HMAC-SHA256(secret, body)>`.
+/// [`Signer::sha256`].
 pub fn sha256_signature(secret: &[u8], body: &[u8]) -> String {
-    format!("sha256={}", hex::encode(hmac::<Sha256>(secret, body)))
+    Signer::sha256(secret, body)
 }
 
-/// Signature headers for a body, empty when there is no secret.
+/// [`Signer::headers`].
 pub fn signature_headers(secret: Option<&str>, body: &[u8]) -> Vec<(String, String)> {
-    match secret.filter(|s| !s.is_empty()) {
-        None => Vec::new(),
-        Some(s) => vec![
-            (SIGNATURE_SHA1_HEADER.to_string(), sha1_signature(s.as_bytes(), body)),
-            (SIGNATURE_SHA256_HEADER.to_string(), sha256_signature(s.as_bytes(), body)),
-        ],
-    }
+    Signer::headers(secret, body)
 }
 
-/// Constant-time check of a received `sha256=` header, for receivers and tests.
+/// [`Signer::verify_sha256`].
 pub fn verify_sha256(secret: &[u8], body: &[u8], header: &str) -> bool {
-    let expected = sha256_signature(secret, body);
-    expected.len() == header.len()
-        && expected.bytes().zip(header.bytes()).fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0
+    Signer::verify_sha256(secret, body, header)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    // RFC 2104 / RFC 4231 test case 2 ("Jefe").
+    // RFC 2202 / RFC 4231 test case 2 ("Jefe").
     #[test]
     fn rfc_vectors() {
         let body = b"what do ya want for nothing?";
@@ -94,6 +132,11 @@ mod tests {
             sha256_signature(&key, b"Test Using Larger Than Block-Size Key - Hash Key First"),
             "sha256=60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
         );
+        // RFC 2202 test case 6: 80-byte key.
+        assert_eq!(
+            sha1_signature(&[0xaa; 80], b"Test Using Larger Than Block-Size Key - Hash Key First"),
+            "sha1=aa4ae5e15272d00e95705637ce8a3b55ed402112"
+        );
     }
 
     #[test]
@@ -104,5 +147,7 @@ mod tests {
         assert_eq!(h.len(), 2);
         assert!(verify_sha256(b"s", b"x", &h[1].1));
         assert!(!verify_sha256(b"t", b"x", &h[1].1));
+        assert!(!verify_sha256(b"s", b"x", "sha256=zz"));
+        assert!(!verify_sha256(b"s", b"x", &h[0].1));
     }
 }
