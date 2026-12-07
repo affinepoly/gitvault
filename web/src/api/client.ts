@@ -167,6 +167,8 @@ export interface ClientOptions {
   fetch?: FetchLike;
   onRateLimit?: (r: RateLimit) => void;
   onUnauthorized?: (e: ApiError) => void;
+  /** A 403 carrying `X-GitVault-SSO: required; url=...`: the organization needs single sign-on first. */
+  onSsoRequired?: (header: string) => void;
   /** Reuse successful non-immutable responses for this long (default 0). */
   cacheTtlMs?: number;
 }
@@ -180,6 +182,7 @@ export class Client {
   fetchImpl: FetchLike;
   onRateLimit: (r: RateLimit) => void;
   onUnauthorized: (e: ApiError) => void;
+  onSsoRequired: (header: string) => void;
   /** How long non-immutable responses are reused; 0 disables reuse (in-flight requests are still shared). */
   cacheTtlMs: number;
   private cache = new Map<string, { at: number; done: boolean; immutable: boolean; value: Promise<{ data: unknown; headers: Headers }> }>();
@@ -191,6 +194,7 @@ export class Client {
     this.fetchImpl = opts.fetch ?? ((input, init) => fetch(input, init));
     this.onRateLimit = opts.onRateLimit ?? (() => {});
     this.onUnauthorized = opts.onUnauthorized ?? (() => {});
+    this.onSsoRequired = opts.onSsoRequired ?? (() => {});
     this.cacheTtlMs = opts.cacheTtlMs ?? 0;
   }
 
@@ -243,6 +247,12 @@ export class Client {
     return csrf ? { 'Scoped-CSRF-Token': csrf } : {};
   }
 
+  /** Report a 403 that asks for single sign-on (the `X-GitVault-SSO` header) to `onSsoRequired`. */
+  checkSso(res: Response): void {
+    const h = res.status === 403 ? res.headers.get('X-GitVault-SSO') : null;
+    if (h && /^\s*required\b/i.test(h)) this.onSsoRequired(h);
+  }
+
   /** Drop cached responses (call when the token changes). */
   clearCache(): void {
     this.cache.clear();
@@ -262,6 +272,7 @@ export class Client {
     if (!res.ok) {
       const err = errorFromBody(res.status, text);
       if (res.status === 401) this.onUnauthorized(err);
+      this.checkSso(res);
       throw err;
     }
     return { data: parseResource<T>(res.status, text), headers: res.headers };

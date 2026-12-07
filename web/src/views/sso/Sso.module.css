@@ -1,0 +1,71 @@
+/*
+ * The single sign-on pages (legacy `org-sso`, `sso-title`, `sso-recovery-callout`), on the sign-in
+ * page frame (../signin/Auth.module.css) with tokens; the legacy classes are not in @primer/css 22.
+ */
+.Lead {
+  margin: 0 0 var(--base-size-16);
+  color: var(--fgColor-muted);
+  text-align: center;
+}
+
+/* "By authorizing, owners of … will be able to see …" under the panel. */
+.Scopes {
+  display: flex;
+  gap: var(--base-size-12);
+  margin-top: var(--base-size-24);
+  font-size: var(--text-body-size-medium);
+  color: var(--fgColor-muted);
+}
+
+.ScopesIcon {
+  flex: none;
+  margin-top: var(--base-size-4);
+}
+
+.CalloutIcon {
+  margin-right: var(--base-size-4);
+  vertical-align: text-bottom;
+  color: var(--fgColor-muted);
+}
+
+/* orgs/security_settings: the SAML panel. */
+.Info {
+  display: flex;
+  gap: var(--base-size-12);
+  align-items: flex-start;
+  margin: 0;
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+}
+
+.InfoIcon {
+  flex: none;
+  margin-top: 2px;
+}
+
+.Certificate {
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-small);
+}
+
+.Methods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--base-size-8);
+  align-items: center;
+  padding-bottom: var(--base-size-8);
+  margin: var(--base-size-16) 0 var(--base-size-8);
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.Codes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--base-size-4) var(--base-size-24);
+  padding: 0;
+  margin: 0;
+  font-family: var(--fontStack-monospace);
+  list-style: none;
+}

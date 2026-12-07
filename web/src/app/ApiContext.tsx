@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { useNavigate } from 'react-router-dom';
 import { ApiError, Client, type RateLimit, type User } from '../api';
 import { signin } from '../api/signin';
+import { ssoRequiredPath } from '../api/sso';
 import { session } from '../session';
 import { loginPath } from './navigation';
 
@@ -44,6 +45,11 @@ export function ApiProvider({ children }: { children: ReactNode }) {
         onRateLimit: setRateLimit,
         // Reuse responses for a short while so moving between views does not refetch the same data.
         cacheTtlMs: 30_000,
+        // An organization that requires single sign-on: its SSO page, then back here.
+        onSsoRequired(header) {
+          const to = ssoRequiredPath(header, `${window.location.pathname}${window.location.search}`);
+          if (to && window.location.pathname !== to.split('?')[0]) void navRef.current(to);
+        },
         onUnauthorized(e) {
           api.clearCache();
           session.clear();

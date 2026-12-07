@@ -16,6 +16,10 @@ const OAuthAuthorize = page('OAuthAuthorize');
 const SessionsPage = page('SessionsPage');
 const SessionPage = page('SessionPage');
 const TwoFactorSettings = page('TwoFactorSettings');
+const ssoPage = lazyPages(() => import('../views/sso/sso-pages'));
+const SsoPrompt = ssoPage('SsoPrompt');
+const SsoRecover = ssoPage('SsoRecover');
+const OrgSecuritySettings = ssoPage('OrgSecuritySettings');
 
 /**
  * Route table of the app (browser paths, as the legacy web routes). Feature folders export their own `RouteObject[]` and are
@@ -36,6 +40,12 @@ export const appRoutes: RouteObject[] = [
   { path: '/settings/security', element: <TwoFactorSettings /> },
   { path: '/settings/two_factor_authentication', element: <TwoFactorSettings /> },
   { path: '/signin', element: <Navigate to="/login" replace /> },
+  // Organization and enterprise single sign-on (crates/api/gitvault-web-sso).
+  { path: '/orgs/:org/sso', element: <SsoPrompt /> },
+  { path: '/orgs/:org/sso/recover', element: <SsoRecover /> },
+  { path: '/enterprises/:id/sso', element: <SsoPrompt /> },
+  { path: '/enterprises/:id/sso/recover', element: <SsoRecover /> },
+  { path: '/organizations/:org/settings/security', element: <OrgSecuritySettings /> },
   // Old `#/repo/{id}/{tab}?…` links (the hash is moved to the path on load).
   { path: '/repo/:id/:tab?', element: <LegacyRepoRedirect /> },
   ...repoRoutes,

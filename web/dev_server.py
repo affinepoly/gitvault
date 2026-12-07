@@ -30,6 +30,13 @@ restarting the server. URLs of other schemes on the same authority
 (`git://172.17.0.5:8137/dev/hello.git`, `ssh://git@172.17.0.5:8137/...`) get the
 browser's host and port too (see `rewrite_origins`).
 
+Single sign-on (gitvault-web-sso) steps the browser takes outside the app are forwarded
+unchanged too (see `is_sso_path`): the form post that starts a sign-in
+(`/orgs/{org}/saml/initiate`, `/enterprises/{id}/saml/initiate`, `.../oidc/initiate`), the
+identity provider's post back (`.../saml/consume`, `/auth/oidc/callback`) and the SP metadata
+(`.../saml/metadata`). Their redirects and HTML pages go to the browser as they are; the SSO
+pages themselves (`/orgs/{org}/sso`) are app routes.
+
 Static files are gzip-compressed when the client accepts it (compressed once
 and kept in memory), hashed files under /assets/ are cached for a year,
 index.html is always revalidated, and connections are kept alive.
@@ -68,6 +75,8 @@ GIT_PATH = re.compile(
     r"^/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(?:info/refs|git-upload-pack|git-receive-pack|info/lfs(?:/[^?#]*)?)$")
 GIT_FORWARD_REQ = ("Authorization", "Accept", "Accept-Encoding", "Content-Type", "Content-Encoding",
                    "Git-Protocol", "User-Agent")
+SSO_PATH = re.compile(
+    r"^/(?:(?:orgs|enterprises)/[^/?#]+/(?:saml/(?:initiate|consume|metadata)|oidc/initiate)|auth/oidc/callback)$")
 HOP_BY_HOP = {"connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade",
               "proxy-authorization", "proxy-authenticate", "content-length"}
 GIT_TIMEOUT = 600  # seconds without progress before a git request is given up
@@ -134,6 +143,27 @@ def is_git_path(path):
     return bool(GIT_PATH.match(path)) and not path.startswith(PROXIED)
 
 
+def is_sso_path(path):
+    """Whether `path` (query allowed) is a single sign-on step forwarded unchanged to the backend.
+
+    >>> is_sso_path("/orgs/acme/saml/consume")
+    True
+    >>> is_sso_path("/enterprises/7/oidc/initiate")
+    True
+    >>> is_sso_path("/auth/oidc/callback?x=1")
+    True
+    >>> is_sso_path("/orgs/acme/saml/metadata")
+    True
+    >>> is_sso_path("/orgs/acme/sso")
+    False
+    >>> is_sso_path("/orgs/acme/saml/recover")
+    False
+    >>> is_sso_path("/orgs/a/b/saml/consume")
+    False
+    """
+    return bool(SSO_PATH.match(path.split("?", 1)[0].split("#", 1)[0]))
+
+
 def read_chunked(rfile):
     r"""Yields the data of a chunked request body from `rfile`.
 
@@ -193,7 +223,7 @@ def spa_fallback(path, accept, is_file):
     False
     """
     path = path.split("?", 1)[0].split("#", 1)[0]
-    if is_file or path.startswith(PROXIED) or path.startswith("/assets/") or is_git_path(path):
+    if is_file or path.startswith(PROXIED) or path.startswith("/assets/") or is_git_path(path) or is_sso_path(path):
         return False
     last = path.rsplit("/", 1)[-1]
     return "." not in last or "text/html" in (accept or "")
@@ -247,7 +277,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         if is_git_path(self.path):
             return self.proxy_git()
-        if self.path.startswith(PROXIED):
+        if self.path.startswith(PROXIED) or is_sso_path(self.path):
             return self.proxy()
         self.route_to_index()
         if self.serve_static():
@@ -256,7 +286,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def end_headers(self):
         # Caching for responses produced by SimpleHTTPRequestHandler itself.
-        if not self.path.startswith(PROXIED) and not getattr(self, "_cache_sent", False):
+        if not self.path.startswith(PROXIED) and not is_sso_path(self.path) and not getattr(self, "_cache_sent", False):
             self.send_header("Cache-Control", self.cache_policy())
         super().end_headers()
 
@@ -306,7 +336,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def _write(self):
         if is_git_path(self.path):
             return self.proxy_git()
-        if self.path.startswith("/api/"):
+        if self.path.startswith("/api/") or is_sso_path(self.path):
             return self.proxy()
         self.send_error(405)
 

@@ -40,6 +40,7 @@ export async function send<T = undefined>(api: Client, method: 'POST' | 'PUT' | 
   if (!res.ok) {
     const err = errorFromBody(res.status, text);
     if (res.status === 401) api.onUnauthorized(err);
+    api.checkSso(res);
     throw err;
   }
   api.clearCache();
@@ -86,6 +87,7 @@ export async function request<T>(client: Client, method: string, path: string, b
   if (!res.ok) {
     const err = errorFromBody(res.status, text);
     if (res.status === 401) client.onUnauthorized(err);
+    client.checkSso(res);
     throw err;
   }
   if (method !== 'GET') client.clearCache();
