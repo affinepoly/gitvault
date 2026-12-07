@@ -6,8 +6,9 @@
 //! `actions_engine_runners`, `actions_engine_runner_labels`,
 //! `actions_engine_runner_groups`, `actions_engine_sessions`,
 //! `actions_engine_credentials` (digest primary key, never the token),
-//! `actions_engine_approvals` and `actions_engine_keys` (the OIDC signing
-//! key, sealed with the secrets keyring). Saves are compare-and-swap on
+//! `actions_engine_approvals` and `actions_engine_keys` (name, sealed: the OIDC
+//! signing key and the secrets decryption keys, sealed with the secrets
+//! keyring). Saves are compare-and-swap on
 //! the `version` column: `UPDATE ... WHERE id = ? AND version = ?`.
 
 use std::collections::BTreeMap;
@@ -425,9 +426,11 @@ pub trait EngineStore: Send + Sync {
     /// The store's failure.
     fn approvals(&self, run_id: u64) -> impl Future<Output = Result<Vec<ApprovalRecord>, StorageError>> + Send + '_;
 
-    /// The sealed OIDC signing key, storing `candidate` when there is none.
+    /// A sealed key (the OIDC signing key, a secrets decryption key),
+    /// storing `candidate` when the name has none.
     ///
     /// # Parameters:
+    /// - `name`: the key's name (`oidc`, `secrets:<owner>`).
     /// - `candidate`: a freshly sealed key, used only if none is stored.
     ///
     /// # Returns
@@ -435,7 +438,7 @@ pub trait EngineStore: Send + Sync {
     ///
     /// # Errors
     /// The store's failure.
-    fn signing_key(&self, candidate: Vec<u8>) -> impl Future<Output = Result<Vec<u8>, StorageError>> + Send + '_;
+    fn sealed_key(&self, name: String, candidate: Vec<u8>) -> impl Future<Output = Result<Vec<u8>, StorageError>> + Send + '_;
 }
 
 #[derive(Default)]
@@ -450,7 +453,7 @@ struct Tables {
     sessions: BTreeMap<String, SessionRecord>,
     credentials: BTreeMap<String, CredentialRecord>,
     approvals: Vec<ApprovalRecord>,
-    signing_key: Option<Vec<u8>>,
+    keys: BTreeMap<String, Vec<u8>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -700,7 +703,7 @@ impl EngineStore for MemEngineStore {
         ready(Ok(self.with(|t| t.approvals.iter().filter(|a| a.run_id == run_id).cloned().collect())))
     }
 
-    fn signing_key(&self, candidate: Vec<u8>) -> impl Future<Output = Result<Vec<u8>, StorageError>> + Send + '_ {
-        ready(Ok(self.with(|t| t.signing_key.get_or_insert(candidate).clone())))
+    fn sealed_key(&self, name: String, candidate: Vec<u8>) -> impl Future<Output = Result<Vec<u8>, StorageError>> + Send + '_ {
+        ready(Ok(self.with(|t| t.keys.entry(name).or_insert(candidate).clone())))
     }
 }

@@ -293,7 +293,7 @@ impl<S: EngineStore, L: LogStore> Engine<S, L> {
                     .codec
                     .encode(field, &base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &fresh))
                     .map_err(EngineError::Storage)?;
-                let stored = self.store.signing_key(sealed).await?;
+                let stored = self.store.sealed_key("oidc".into(), sealed).await?;
                 let opened = self.codec.decode(field, &stored).map_err(EngineError::Storage)?;
                 let pkcs8 = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, opened)
                     .map_err(|_| EngineError::Internal("sealed signing key is malformed".into()))?;

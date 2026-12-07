@@ -33,6 +33,7 @@ pub mod oidc;
 pub mod planner;
 pub mod runners;
 pub mod runs;
+pub mod secrets;
 pub mod logs;
 pub mod model;
 pub mod ports;
