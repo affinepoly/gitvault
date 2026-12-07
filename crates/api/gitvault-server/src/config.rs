@@ -29,6 +29,7 @@
 //! | `GITVAULT_SSH_PUBLIC_HOST` | no | the web base's host with the `GITVAULT_SSH_BIND` port: the `host[:port]` rendered in `ssh_url` (`git@host:owner/name.git` on port 22, `ssh://git@host:port/owner/name.git` otherwise) |
 //! | `GITVAULT_LFS_ROOT` | no | none: Git LFS answers that it is disabled. An existing directory where LFS objects are stored |
 //! | `GITVAULT_LFS_TOKEN_SECRET_FILE` | no | a random key per process (LFS links and SSH LFS grants then stop working on restart and do not work across replicas). A file of at least 32 bytes, mode 0600, read at startup; its content is never printed |
+//! | `GITVAULT_CODE_SCANNING_ROOT` | no | none: uploaded SARIF files are kept in memory. An existing directory where uploaded SARIF files (gzip) are stored. Nothing in them is ever fetched or used as a path |
 //! | `GITVAULT_LFS_MAX_OBJECT_BYTES` | no | `5368709120` (5 GiB): the largest LFS object accepted |
 //!
 //! | `GITVAULT_SECURE_COOKIES` | no | `true` on an `https://` web base, `false` on `http://`. Session and CSRF cookies are `Secure` and `__Host-` prefixed when true. `false` is refused on an `https://` web base; it exists only for plain-HTTP development, where browsers drop `Secure` cookies |
@@ -110,6 +111,8 @@ pub struct Config {
     pub outbound: crate::outbound::OutboundConfig,
     /// The Pages build engine (`pages.rs`).
     pub pages: gitvault_app::mount::repo::pages_engine::PagesEngineSettings,
+    /// `GITVAULT_CODE_SCANNING_ROOT`.
+    pub code_scanning_root: Option<PathBuf>,
 }
 
 /// Settings of git over HTTP and SSH, and of LFS.
@@ -341,9 +344,14 @@ impl Config {
         }
         let outbound = crate::outbound::OutboundConfig::from_lookup(&get, mysql_url.is_some()).map_err(|(v, p)| err(v, p))?;
         let pages = crate::pages::PagesConfig::from_lookup(&get).map_err(|(v, p)| err(v, p))?;
+        let code_scanning_root = get("GITVAULT_CODE_SCANNING_ROOT").map(PathBuf::from);
+        if code_scanning_root.as_ref().is_some_and(|d| !d.is_dir()) {
+            return Err(err("GITVAULT_CODE_SCANNING_ROOT", "is not a directory"));
+        }
         Ok(Self {
             outbound,
             pages,
+            code_scanning_root,
             secure_cookies,
             trust_client_ip_header,
             password_pepper_file,
@@ -586,6 +594,9 @@ mod tests {
         assert_eq!(with(&[("GITVAULT_GIT_MAX_CONCURRENT", "0")]).unwrap_err().variable, "GITVAULT_GIT_MAX_CONCURRENT");
         assert_eq!(with(&[("GITVAULT_LFS_ROOT", "/definitely/not/here")]).unwrap_err().variable, "GITVAULT_LFS_ROOT");
         assert_eq!(with(&[("GITVAULT_LFS_ROOT", &root)]).unwrap().git.lfs_root, Some(PathBuf::from(&root)));
+        assert_eq!(with(&[]).unwrap().code_scanning_root, None);
+        assert_eq!(with(&[("GITVAULT_CODE_SCANNING_ROOT", "/definitely/not/here")]).unwrap_err().variable, "GITVAULT_CODE_SCANNING_ROOT");
+        assert_eq!(with(&[("GITVAULT_CODE_SCANNING_ROOT", &root)]).unwrap().code_scanning_root, Some(PathBuf::from(&root)));
     }
 
     #[test]

@@ -88,6 +88,7 @@ async fn main() {
             .with_git(git_config)
             .with_delivery(loaded.delivery.clone())
             .with_pages(cfg.pages.clone())
+            .with_code_scanning(cfg.code_scanning_root.clone())
             .with_signin(s)
             .map_err(|e| format!("mail: {e}"))?
             .with_sso(&loaded.sso)
@@ -139,7 +140,10 @@ async fn main() {
     if cfg.pages.dev_serve {
         eprintln!("gitvault-server: serving built Pages sites at /_pages/{{host}}/ (development only)");
     }
+    // The code scanning store is in memory, so uploads are processed here.
+    let code_scanning = tokio::spawn(full.code_scanning_worker("gitvault-server").run(gitvault_jobs::Shutdown::new()));
     let result = serve(&cfg, full, writes).await;
+    code_scanning.abort();
     if let Some(task) = delivery {
         task.abort();
     }
