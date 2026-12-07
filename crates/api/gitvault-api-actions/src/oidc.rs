@@ -20,11 +20,15 @@ use gitvault_api::response::ApiError;
 use gitvault_audit::AuditEvent;
 use gitvault_core::auth::account;
 
-use crate::access::{empty, json, Req, DEFAULT_FORBID, READ_ACTIONS, WRITE_SETTINGS};
+use crate::access::{empty, json, Need, Req, DEFAULT_FORBID, READ_ACTIONS};
 use crate::body::{self, Json};
 use crate::reply::Reply;
 use crate::scope::{Audit, OrgNeed, OrgScope, RepoScope};
 use crate::ActionsBackend;
+
+/// Changing a repository's subject template: administration (users need
+/// admin, tokens `administration: write`), with the endpoint's message.
+const WRITE_TEMPLATE: Need = Need { action: gitvault_core::auth::Action::EditRepo, forbid_message: DEFAULT_FORBID };
 
 /// `:read_org_oidc_sub_template` (O:5-9), default forbid message.
 const READ_ORG: OrgNeed = OrgNeed { scope: &account::READ_ORG_ACTIONS_ADMINISTRATION, forbid_message: DEFAULT_FORBID };
@@ -77,7 +81,7 @@ impl OidcApi {
     /// The response.
     pub async fn put_repo<B: ActionsBackend>(State(b): State<Arc<B>>, r: Req) -> Response {
         Reply::run(b.config(), async {
-            let mut s = RepoScope::enter(&*b, &r, WRITE_SETTINGS).await?;
+            let mut s = RepoScope::enter(&*b, &r, WRITE_TEMPLATE).await?;
             let data = body::object(&r.body)?;
             let use_default = Json::req_bool(&data, "use_default")?;
             let keys = Json::opt_str_list(&data, "include_claim_keys")?;
