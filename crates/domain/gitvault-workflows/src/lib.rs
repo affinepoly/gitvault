@@ -9,16 +9,20 @@
 #![deny(missing_docs)]
 
 mod error;
+mod expr;
 mod glob;
 mod limits;
+mod matrix;
 mod permissions;
 mod triggers;
 mod value;
 mod yaml;
 
 pub use error::WorkflowError;
+pub use expr::{ExprContext, Expression, ExpressionString, JobStatus, Segment};
 pub use glob::{Pattern, PatternList};
 pub use limits::Limits;
+pub use matrix::{MatrixCombo, Strategy};
 pub use permissions::{PermissionLevel, Permissions, SCOPES as PERMISSION_SCOPES};
 pub use triggers::{
     DispatchInput, InputType, PullRequestFilter, PushFilter, TriggerDef, TriggerEvent, Triggers,
