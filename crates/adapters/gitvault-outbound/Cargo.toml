@@ -1,0 +1,27 @@
+[package]
+name = "gitvault-outbound"
+description = "Outbound network adapters: the SSRF-safe HTTP/HTTPS webhook sender, DNS, and the SMTP mail sender."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-webhooks = { path = "../../domain/gitvault-webhooks" }
+gitvault-signin = { path = "../../domain/gitvault-signin" }
+tokio = { version = "1", features = ["net", "io-util", "time", "rt"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = { version = "1", features = ["std"] }
+webpki-roots = "1"
+url = "2"
+base64 = "0.22"
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "ring", "webpki-roots"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
+rcgen = "0.14"
+gitvault-jobs = { path = "../../core/gitvault-jobs" }
+serde_json = "1"
+ring = "0.17"
