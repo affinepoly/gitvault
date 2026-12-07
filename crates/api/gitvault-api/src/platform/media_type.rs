@@ -15,6 +15,10 @@ use axum::response::Response;
 use super::{headers, Platform};
 use crate::response::ApiError;
 
+/// `ReleaseAsset::DOWNLOAD_CONTENT_TYPE`, the one non-API type a route
+/// (release asset download) accepts.
+const OCTET_STREAM: &str = "application/octet-stream";
+
 /// `Api::MediaType::V3`, the default semantic version.
 pub const V3: &str = "v3";
 /// `Api::MediaType::V4`, the GraphQL default.
@@ -224,6 +228,39 @@ impl AcceptedMediaTypes {
         self.types.iter().any(MediaType::is_api)
     }
 
+    /// Whether a release asset download may skip the 415.
+    ///
+    /// Legacy `repository_releases.rb` overrides
+    /// `ensure_acceptable_media_types!` to run in `control_access`, after
+    /// `allow_media ReleaseAsset::DOWNLOAD_CONTENT_TYPE` (RR:322) added
+    /// `application/octet-stream` to the acceptable types of
+    /// repos/get-release-asset. The handler then serves the bytes.
+    ///
+    /// # Parameters:
+    /// - `method`: the request method.
+    /// - `path`: the request path.
+    ///
+    /// # Returns
+    /// True for a GET or HEAD on `/repos/{owner}/{repo}/releases/assets/{id}`
+    /// or `/repositories/{id}/releases/assets/{id}` whose Accept names
+    /// `application/octet-stream`.
+    pub fn allows_asset_download(&self, method: &axum::http::Method, path: &str) -> bool {
+        if method != axum::http::Method::GET && method != axum::http::Method::HEAD {
+            return false;
+        }
+        let segs: Vec<&str> = path.trim_matches('/').split('/').collect();
+        let asset_route = match segs.as_slice() {
+            ["repos", _, _, "releases", "assets", id] | ["repositories", _, "releases", "assets", id] => !id.is_empty(),
+            _ => false,
+        };
+        asset_route
+            && self
+                .raw
+                .iter()
+                .flat_map(|v| v.split(','))
+                .any(|m| m.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case(OCTET_STREAM))
+    }
+
     /// `to_http_header`, the `X-GitVault-Media-Type` value.
     pub fn to_http_header(&self) -> String {
         self.types
@@ -255,7 +292,7 @@ pub async fn negotiate(State(p): State<Arc<Platform>>, mut req: Request, next: N
     let medias = AcceptedMediaTypes::parse(&accept, req.uri().path());
     let media_header = HeaderValue::from_str(&medias.to_http_header()).ok();
 
-    if !medias.acceptable() {
+    if !medias.acceptable() && !medias.allows_asset_download(req.method(), req.uri().path()) {
         // Legacy has no API media type to report here; the 415 body is the
         // only signal.
         let entries: Vec<&str> = medias.raw.iter().map(|s| s.trim()).collect();
@@ -303,6 +340,19 @@ pub async fn enforce_content_type(mut req: Request, next: Next) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn octet_stream_is_acceptable_only_for_release_asset_downloads() {
+        use axum::http::Method;
+        let a = AcceptedMediaTypes::parse("application/octet-stream", "/x");
+        assert!(!a.acceptable());
+        assert!(a.allows_asset_download(&Method::GET, "/repos/o/r/releases/assets/7"));
+        assert!(a.allows_asset_download(&Method::GET, "/repositories/3/releases/assets/7"));
+        assert!(!a.allows_asset_download(&Method::GET, "/repos/o/r/releases/7"));
+        assert!(!a.allows_asset_download(&Method::DELETE, "/repos/o/r/releases/assets/7"));
+        let json = AcceptedMediaTypes::parse("text/html", "/x");
+        assert!(!json.allows_asset_download(&Method::GET, "/repos/o/r/releases/assets/7"));
+    }
 
     #[test]
     fn parses_vendor_types() {
