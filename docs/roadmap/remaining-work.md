@@ -110,7 +110,7 @@ Unserved routes by area, from `unserved.tsv`:
 | Internal service APIs | ~150 | port only those the Rust services need; each needs caller authentication that signs method, path and body |
 | Organization administration (settings, custom roles, custom properties, teams, org hooks) | ~90 | |
 | Security products (code scanning, secret scanning, Dependabot, advisories, dismissal requests) | ~85 | `gitvault-api-security` needs a legacy-exact credential mapping first |
-| Environments | 24 | new domain crate |
+| Environments | 0 | served: `gitvault-environments` + `gitvault-api-environments` (in memory; the MySQL adapter is pending) |
 | Pages, repository hooks, source imports | ~40 | |
 | Copilot, Codespaces, agents | ~130 | out of scope |
 

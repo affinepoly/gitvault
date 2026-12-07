@@ -40,6 +40,7 @@ Domain logic ported from legacy packages, each with ports and in-memory adapters
 | `gitvault-pulls` | pull requests, mergeability, merging, reviews |
 | `gitvault-notify` | subscriptions, recipients, mentions, notification threads |
 | `gitvault-actions` | workflow runs and jobs, workflows, secrets, variables, runners, retention, policies |
+| `gitvault-environments` | deployment environments, protection rules (reviewers, wait timer, branch and tag policies, custom apps) |
 | `gitvault-billing` | plans, seats, entitlements |
 | `gitvault-search` | search query language, permission filtering, index documents, result paging |
 | `gitvault-security` | code/secret/dependency alert lifecycle, enablement, push-protection bypass |
