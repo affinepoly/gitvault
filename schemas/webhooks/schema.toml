@@ -5,6 +5,6 @@ owner = "webhooks"
 keyspace = "hooks"
 sharding_key = "none"   # legacy keyspace is unsharded (db/topology, db/vschema)
 source = "db/structure.sql"
-# The first three are legacy tables (verbatim DDL); the last three are new,
-# designed for the rewrite (see 0001_baseline.sql).
-tables = ["hooks", "hook_config_attributes", "hook_event_subscriptions", "hook_deliveries", "processed_events", "outbox_dead_letters"]
+# The first three are legacy tables (verbatim DDL); the others are new,
+# designed for the rewrite (see 0001_baseline.sql and 0002_delivery_jobs.sql).
+tables = ["hooks", "hook_config_attributes", "hook_event_subscriptions", "hook_deliveries", "processed_events", "outbox_dead_letters", "hook_delivery_jobs"]

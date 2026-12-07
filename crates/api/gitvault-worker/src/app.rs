@@ -8,6 +8,10 @@ use gitvault_core::ports::{RefStore, Transactional};
 use gitvault_core::StorageError;
 use gitvault_jobs::reconcile::{HistoryLookup, ReconcileReport, ReconcileStore, Reconciler, RefLog};
 use gitvault_jobs::{AttemptStore, Clock, LeaseStore, OutboxWorker, Shutdown, TickReport};
+use gitvault_webhooks::consumer::DeliveryLog;
+use gitvault_webhooks::delivery::{HttpSender, Resolver};
+use gitvault_webhooks::queue::DeliveryQueue;
+use gitvault_webhooks::worker::{DeliveryTick, DeliveryWorker, HookLookup};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -59,11 +63,43 @@ where
     }
 }
 
+impl<Q, H, L, S, R, C> Service for Arc<DeliveryWorker<Q, H, L, S, R, C>>
+where
+    Q: DeliveryQueue + 'static,
+    H: HookLookup + 'static,
+    L: DeliveryLog + Send + Sync + 'static,
+    S: HttpSender + Send + Sync + 'static,
+    R: Resolver + Send + Sync + 'static,
+    C: Clock + 'static,
+{
+    type Report = DeliveryTick;
+    fn once<'a>(&'a self, shutdown: &'a Shutdown) -> impl Future<Output = Result<DeliveryTick, StorageError>> + 'a {
+        self.drain(shutdown)
+    }
+    fn forever(&self, shutdown: Shutdown) -> impl Future<Output = ()> + '_ {
+        self.clone().run(shutdown)
+    }
+}
+
+/// A service slot that is not configured (for `None` arguments of [`run`]).
+pub struct Idle;
+
+impl Service for Idle {
+    type Report = DeliveryTick;
+    fn once<'a>(&'a self, _shutdown: &'a Shutdown) -> impl Future<Output = Result<DeliveryTick, StorageError>> + 'a {
+        std::future::ready(Ok(DeliveryTick::default()))
+    }
+    fn forever(&self, _shutdown: Shutdown) -> impl Future<Output = ()> + '_ {
+        std::future::ready(())
+    }
+}
+
 /// What a `--once` run did.
 #[derive(Debug)]
-pub struct Summary<A, B> {
+pub struct Summary<A, B, D = DeliveryTick> {
     pub outbox: Option<A>,
     pub reconcile: Option<B>,
+    pub delivery: Option<D>,
 }
 
 async fn maybe_once<X: Service>(s: Option<&X>, shutdown: &Shutdown) -> Result<Option<X::Report>, StorageError> {
@@ -79,23 +115,30 @@ async fn maybe_forever<X: Service>(s: Option<&X>, shutdown: Shutdown) {
     }
 }
 
-/// Runs both services side by side. In `Forever` mode this returns after
-/// `shutdown` is triggered and both services have finished their in-flight
-/// work; the summary is then empty.
-pub async fn run<A: Service, B: Service>(
+/// Runs the services side by side. In `Forever` mode this returns after
+/// `shutdown` is triggered and every service has finished its in-flight
+/// work; the summary is then empty. In `Once` mode the delivery worker
+/// runs after the relay, so deliveries the relay queued are sent too.
+pub async fn run<A: Service, B: Service, D: Service>(
     outbox: Option<&A>,
     reconcile: Option<&B>,
+    delivery: Option<&D>,
     mode: Mode,
     shutdown: &Shutdown,
-) -> Result<Summary<A::Report, B::Report>, StorageError> {
+) -> Result<Summary<A::Report, B::Report, D::Report>, StorageError> {
     match mode {
         Mode::Once => {
             let (a, b) = tokio::join!(maybe_once(outbox, shutdown), maybe_once(reconcile, shutdown));
-            Ok(Summary { outbox: a?, reconcile: b? })
+            let d = maybe_once(delivery, shutdown).await;
+            Ok(Summary { outbox: a?, reconcile: b?, delivery: d? })
         }
         Mode::Forever => {
-            tokio::join!(maybe_forever(outbox, shutdown.clone()), maybe_forever(reconcile, shutdown.clone()));
-            Ok(Summary { outbox: None, reconcile: None })
+            tokio::join!(
+                maybe_forever(outbox, shutdown.clone()),
+                maybe_forever(reconcile, shutdown.clone()),
+                maybe_forever(delivery, shutdown.clone())
+            );
+            Ok(Summary { outbox: None, reconcile: None, delivery: None })
         }
     }
 }
@@ -114,6 +157,16 @@ pub fn describe(summary: &Summary<TickReport, ReconcileReport>) -> String {
     }
     if let Some(r) = &summary.reconcile {
         parts.push(format!("reconcile: repaired={} retried={} dead={}", r.repaired.len(), r.retried.len(), r.dead.len()));
+    }
+    if let Some(d) = &summary.delivery {
+        use gitvault_webhooks::worker::JobOutcome::*;
+        parts.push(format!(
+            "deliveries: succeeded={} retried={} failed={} skipped={}",
+            d.count(Succeeded),
+            d.count(Retried),
+            d.count(Failed),
+            d.count(Skipped)
+        ));
     }
     parts.join("; ")
 }

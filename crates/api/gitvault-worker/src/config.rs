@@ -12,7 +12,10 @@
 //! | `GITVAULT_WORKER_ID` | no | `<HOSTNAME>:<pid>` |
 //! | `GITVAULT_GIT_ROOT` | with `reconcile` | (an existing directory of `<repo_id>.git` bare repositories) |
 //! | `GITVAULT_WEB_BASE` | with `webhooks` | (`http(s)://host`, for payload URLs) |
-//! | `GITVAULT_WEBHOOKS_HTTP_ONLY` | with `webhooks` | must be `true`: this build delivers to `http://` URLs only |
+//! | `GITVAULT_WEBHOOKS_CA_FILE` | no | (extra PEM roots trusted for `https://` hooks, besides the Mozilla roots) |
+//! | `GITVAULT_WEBHOOKS_TIMEOUT_SECS` | no | `10` (one delivery attempt, connect to last byte) |
+//! | `GITVAULT_WEBHOOKS_MAX_ATTEMPTS` | no | `5` (attempts per delivery, retries back off from 10 s to 10 min) |
+//! | `GITVAULT_WEBHOOKS_BATCH` | no | `16` (deliveries claimed and sent concurrently per pass) |
 //! | `GITVAULT_WEBHOOKS_ALLOW_LOOPBACK` | no | `false` |
 //! | `GITVAULT_SECRETS_KEYRING` | with `webhooks` | (key directory or file, owner-only mode; see `gitvault_secrets::keyring`) |
 //! | `GITVAULT_SECRETS_ACCEPT_PLAINTEXT` | no | `false` (read unencrypted secret values until `gitvault-admin secrets reencrypt` has run) |
@@ -68,6 +71,14 @@ pub struct Config {
     pub git_root: Option<PathBuf>,
     pub web_base: Option<String>,
     pub allow_loopback: bool,
+    /// `GITVAULT_WEBHOOKS_CA_FILE`.
+    pub webhooks_ca_file: Option<PathBuf>,
+    /// `GITVAULT_WEBHOOKS_TIMEOUT_SECS`.
+    pub webhooks_timeout: Duration,
+    /// `GITVAULT_WEBHOOKS_MAX_ATTEMPTS`.
+    pub webhooks_max_attempts: u32,
+    /// `GITVAULT_WEBHOOKS_BATCH`.
+    pub webhooks_batch: usize,
     /// `GITVAULT_SECRETS_KEYRING`: where the keys for secrets at rest are.
     pub secrets_keyring: Option<PathBuf>,
     /// `GITVAULT_SECRETS_ACCEPT_PLAINTEXT`.
@@ -206,12 +217,10 @@ impl Config {
             None if consumers.webhooks => return Err(err("GITVAULT_WEB_BASE", "is required by the webhooks consumer")),
             None => None,
         };
-        if consumers.webhooks && !boolean("GITVAULT_WEBHOOKS_HTTP_ONLY", get("GITVAULT_WEBHOOKS_HTTP_ONLY"))? {
-            return Err(err(
-                "GITVAULT_WEBHOOKS_HTTP_ONLY",
-                "must be true: this build has no TLS client, so https:// hooks would record failed deliveries",
-            ));
-        }
+        let webhooks_ca_file = match get("GITVAULT_WEBHOOKS_CA_FILE").map(PathBuf::from) {
+            Some(p) if !p.is_file() => return Err(err("GITVAULT_WEBHOOKS_CA_FILE", "is not a file")),
+            other => other,
+        };
         let allow_loopback = boolean("GITVAULT_WEBHOOKS_ALLOW_LOOPBACK", get("GITVAULT_WEBHOOKS_ALLOW_LOOPBACK"))?;
         let secrets_keyring = get("GITVAULT_SECRETS_KEYRING").map(PathBuf::from);
         if consumers.webhooks && secrets_keyring.is_none() {
@@ -227,6 +236,8 @@ impl Config {
         }
         let max_attempts = n("GITVAULT_WORKER_MAX_ATTEMPTS", 8)?;
         let pool_size = n("GITVAULT_WORKER_POOL_SIZE", 10)?;
+        let webhooks_max_attempts = u32::try_from(n("GITVAULT_WEBHOOKS_MAX_ATTEMPTS", 5)?)
+            .map_err(|_| err("GITVAULT_WEBHOOKS_MAX_ATTEMPTS", "is too large"))?;
         Ok(Self {
             mysql_url,
             hooks_mysql_url,
@@ -236,6 +247,10 @@ impl Config {
             git_root,
             web_base,
             allow_loopback,
+            webhooks_ca_file,
+            webhooks_timeout: Duration::from_secs(n("GITVAULT_WEBHOOKS_TIMEOUT_SECS", 10)?),
+            webhooks_max_attempts,
+            webhooks_batch: n("GITVAULT_WEBHOOKS_BATCH", 16)? as usize,
             secrets_keyring,
             secrets_accept_plaintext,
             batch: n("GITVAULT_WORKER_BATCH", 100)? as usize,
@@ -272,7 +287,6 @@ mod tests {
             ("GITVAULT_MYSQL_URL", URL.into()),
             ("GITVAULT_GIT_ROOT", tmp()),
             ("GITVAULT_WEB_BASE", "https://gitvault.example".into()),
-            ("GITVAULT_WEBHOOKS_HTTP_ONLY", "true".into()),
             ("GITVAULT_SECRETS_KEYRING", tmp()),
         ]
     }
@@ -315,8 +329,8 @@ mod tests {
         assert_eq!(e.variable, "GITVAULT_GIT_ROOT");
         let e = load(&[("GITVAULT_MYSQL_URL", URL), ("GITVAULT_WORKER_CONSUMERS", "webhooks")]).unwrap_err();
         assert_eq!(e.variable, "GITVAULT_WEB_BASE");
-        let e = with(&[("GITVAULT_WEBHOOKS_HTTP_ONLY", "false")]).unwrap_err();
-        assert_eq!(e.variable, "GITVAULT_WEBHOOKS_HTTP_ONLY");
+        let e = with(&[("GITVAULT_SECRETS_KEYRING", "")]).unwrap_err();
+        assert_eq!(e.variable, "GITVAULT_SECRETS_KEYRING");
         // Only the reconciler: no web base or webhook settings needed.
         let c = load(&[("GITVAULT_MYSQL_URL", URL), ("GITVAULT_WORKER_CONSUMERS", "reconcile"), ("GITVAULT_GIT_ROOT", &tmp())])
             .unwrap();
@@ -335,6 +349,9 @@ mod tests {
             ("GITVAULT_WEBHOOKS_ALLOW_LOOPBACK", "yes"),
             ("GITVAULT_WEB_BASE", "gitvault.example"),
             ("GITVAULT_GIT_ROOT", "/definitely/not/here"),
+            ("GITVAULT_WEBHOOKS_CA_FILE", "/definitely/not/here.pem"),
+            ("GITVAULT_WEBHOOKS_MAX_ATTEMPTS", "0"),
+            ("GITVAULT_SECRETS_ACCEPT_PLAINTEXT", "maybe"),
         ] {
             assert!(with(&[(var, value)]).is_err(), "{var}={value} accepted");
         }

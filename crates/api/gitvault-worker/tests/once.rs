@@ -124,7 +124,7 @@ async fn once_drains_the_outbox_and_repairs_history_from_the_reflog() {
     ));
 
     let sd = Shutdown::new();
-    let summary = app::run(Some(&worker), Some(&reconciler), Mode::Once, &sd).await.unwrap();
+    let summary = app::run(Some(&worker), Some(&reconciler), None::<&app::Idle>, Mode::Once, &sd).await.unwrap();
     let o = summary.outbox.as_ref().unwrap();
     let mut published = o.published.clone();
     published.sort();
@@ -164,7 +164,7 @@ async fn forever_mode_returns_after_shutdown() {
                 Shared<MemHistory>,
                 SystemClock,
             >;
-            app::run::<_, NoReconciler>(Some(&w), None, Mode::Forever, &sd).await.unwrap();
+            app::run::<_, NoReconciler, app::Idle>(Some(&w), None, None, Mode::Forever, &sd).await.unwrap();
         })
     };
     let id = outbox.append(env(1));

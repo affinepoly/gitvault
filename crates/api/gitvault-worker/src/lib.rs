@@ -6,10 +6,15 @@
 //! - the outbox relay (`gitvault_jobs::OutboxWorker`) dispatching to the
 //!   webhooks consumer (`gitvault_webhooks::consumer::OutboxConsumer`) and,
 //!   once its ports have production adapters, the notifications consumer
-//!   ([`adapters::NotifyHandler`]);
+//!   ([`adapters::NotifyHandler`]); the webhooks consumer only queues
+//!   deliveries;
+//! - the webhook delivery worker (`gitvault_webhooks::worker::DeliveryWorker`)
+//!   over the MySQL queue ([`delivery::MysqlDeliveryQueue`]), sending with
+//!   `gitvault_outbound::HttpsSender`;
 //! - the ref history reconciler (`gitvault_jobs::reconcile::Reconciler`).
 
 pub mod adapters;
 pub mod app;
 pub mod config;
+pub mod delivery;
 pub mod reflog;

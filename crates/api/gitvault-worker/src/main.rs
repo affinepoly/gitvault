@@ -1,4 +1,7 @@
-//! `gitvault-worker [--once]`: the outbox relay and the reconciler.
+//! `gitvault-worker [--once]`: the outbox relay, the webhook delivery
+//! worker and the reconciler. Several workers may run at once: the relay
+//! leases partitions, the delivery worker leases queued deliveries, and the
+//! reconciler leases its queue rows.
 //!
 //! Settings come from the environment (`config.rs`). `--once` works until
 //! nothing more can run now (rows backing off stay), prints a summary line
@@ -24,21 +27,24 @@ use gitvault_store_mysql::repos::MysqlRepoStore;
 use gitvault_store_mysql::webhooks::{MysqlDeadLetters, MysqlDeliveryLog, MysqlHookStore, MysqlProcessedLog};
 use gitvault_webhooks::consumer::{DerivedGuids, OutboxConsumer};
 use gitvault_webhooks::delivery::DeliveryPolicy;
-use gitvault_worker::adapters::{DnsResolver, MysqlRepoContext, NotifyHandler, PlainHttpSender};
+use gitvault_outbound::{HttpsSender, SystemResolver};
+use gitvault_webhooks::worker::{DeliveryMetrics, DeliveryWorker, DeliveryWorkerConfig};
+use gitvault_worker::adapters::{MysqlRepoContext, NotifyHandler};
+use gitvault_worker::delivery::{MysqlDeliveryQueue, MysqlHooks};
 use gitvault_worker::app::{self, Mode};
 use gitvault_worker::config::{Config, Secret};
 use gitvault_worker::reflog::FileRefLog;
 use sqlx::mysql::MySqlPoolOptions;
 use sqlx::MySqlPool;
 
-type Webhooks = OutboxConsumer<
-    MysqlHookStore<Arc<AeadCodec>>,
-    MysqlRepoContext,
-    DerivedGuids,
+type Webhooks = OutboxConsumer<MysqlHookStore<Arc<AeadCodec>>, MysqlRepoContext, DerivedGuids, Arc<MysqlDeliveryQueue>, MysqlProcessedLog>;
+type Deliverer = DeliveryWorker<
+    Arc<MysqlDeliveryQueue>,
+    MysqlHooks<Arc<AeadCodec>>,
     MysqlDeliveryLog,
-    MysqlProcessedLog,
-    PlainHttpSender,
-    DnsResolver,
+    HttpsSender,
+    SystemResolver,
+    SystemClock,
 >;
 /// The notify handler's port types are placeholders: the config refuses
 /// `notify` until production `Directory` and `Outgoing` adapters exist, so
@@ -72,7 +78,7 @@ fn retry(cfg: &Config) -> RetryPolicy {
     RetryPolicy { base: cfg.backoff_base, cap: cfg.backoff_cap, max_attempts: cfg.max_attempts }
 }
 
-fn relay(cfg: &Config, main: &MySqlPool, hooks: &MySqlPool, repos: &MySqlPool, codec: &Arc<AeadCodec>) -> Relay {
+fn relay(cfg: &Config, main: &MySqlPool, hooks: &MySqlPool, repos: &MySqlPool, codec: &Arc<AeadCodec>, queue: &Arc<MysqlDeliveryQueue>) -> Relay {
     let webhooks = cfg.consumers.webhooks.then(|| {
         let context = MysqlRepoContext {
             repos: MysqlRepoStore::new(Pools {
@@ -86,14 +92,11 @@ fn relay(cfg: &Config, main: &MySqlPool, hooks: &MySqlPool, repos: &MySqlPool, c
             base_url: cfg.web_base.clone().unwrap_or_default(),
         };
         Shared::new(OutboxConsumer {
-            hooks: MysqlHookStore::with_codec(hooks.clone(), codec.clone()),
+            hooks: MysqlHookStore::with_codec(hooks.clone(), codec.clone()).with_users(repos.clone()),
             context,
             guids: DerivedGuids,
-            log: MysqlDeliveryLog::new(hooks.clone()),
+            queue: queue.clone(),
             processed: MysqlProcessedLog::new(hooks.clone()),
-            sender: PlainHttpSender,
-            resolver: DnsResolver,
-            policy: DeliveryPolicy { allow_loopback: cfg.allow_loopback, ..DeliveryPolicy::default() },
         })
     });
     let mut wc = WorkerConfig::new(cfg.worker_id.clone());
@@ -111,6 +114,31 @@ fn relay(cfg: &Config, main: &MySqlPool, hooks: &MySqlPool, repos: &MySqlPool, c
         SystemClock,
         wc,
     )
+}
+
+fn deliverer(cfg: &Config, hooks: &MySqlPool, repos: &MySqlPool, codec: &Arc<AeadCodec>, queue: &Arc<MysqlDeliveryQueue>) -> Result<Deliverer, String> {
+    let roots = match &cfg.webhooks_ca_file {
+        Some(p) => Some(std::fs::read(p).map_err(|e| format!("GITVAULT_WEBHOOKS_CA_FILE: {}", e.kind()))?),
+        None => None,
+    };
+    let sender = HttpsSender::new(roots.as_deref()).map_err(|e| format!("GITVAULT_WEBHOOKS_CA_FILE: {e}"))?;
+    let mut config = DeliveryWorkerConfig::new(cfg.worker_id.clone());
+    config.batch = cfg.webhooks_batch;
+    config.retry.max_attempts = cfg.webhooks_max_attempts;
+    config.lease = cfg.lease_ttl.max(cfg.webhooks_timeout * 3);
+    config.poll_interval = cfg.poll_interval;
+    config.shutdown_grace = cfg.shutdown_grace;
+    Ok(DeliveryWorker {
+        queue: queue.clone(),
+        hooks: MysqlHooks(MysqlHookStore::with_codec(hooks.clone(), codec.clone()).with_users(repos.clone())),
+        log: MysqlDeliveryLog::new(hooks.clone()),
+        sender,
+        resolver: SystemResolver,
+        clock: SystemClock,
+        policy: DeliveryPolicy { allow_loopback: cfg.allow_loopback, timeout: cfg.webhooks_timeout, ..DeliveryPolicy::default() },
+        config,
+        metrics: DeliveryMetrics::default(),
+    })
 }
 
 fn repairer(cfg: &Config, main: &MySqlPool, root: &std::path::Path) -> Repairer {
@@ -198,8 +226,17 @@ async fn main() -> ExitCode {
     };
     let plaintext = if cfg.secrets_accept_plaintext { PlaintextReads::Accept } else { PlaintextReads::Refuse };
     let codec = Arc::new(AeadCodec::new(keyring, plaintext));
+    let queue = Arc::new(MysqlDeliveryQueue::new(hooks_pool.clone()));
     let outbox = (cfg.consumers.webhooks || cfg.consumers.notify)
-        .then(|| Arc::new(relay(&cfg, &main_pool, &hooks_pool, &repos_pool, &codec)));
+        .then(|| Arc::new(relay(&cfg, &main_pool, &hooks_pool, &repos_pool, &codec, &queue)));
+    let delivery = match cfg.consumers.webhooks.then(|| deliverer(&cfg, &hooks_pool, &repos_pool, &codec, &queue)) {
+        Some(Ok(d)) => Some(Arc::new(d)),
+        Some(Err(e)) => {
+            eprintln!("gitvault-worker: invalid configuration: {e}");
+            return ExitCode::from(2);
+        }
+        None => None,
+    };
     let reconciler = match (&cfg.git_root, cfg.consumers.reconcile) {
         (Some(root), true) => {
             let r = repairer(&cfg, &main_pool, root);
@@ -224,7 +261,7 @@ async fn main() -> ExitCode {
     if mode == Mode::Forever {
         tokio::spawn(signals(shutdown.clone()));
     }
-    match app::run(outbox.as_ref(), reconciler.as_ref(), mode, &shutdown).await {
+    match app::run(outbox.as_ref(), reconciler.as_ref(), delivery.as_ref(), mode, &shutdown).await {
         Ok(summary) => {
             if mode == Mode::Once {
                 println!("{}", app::describe(&summary));
