@@ -13,6 +13,7 @@
 
 mod config;
 mod dev_seed;
+mod outbound;
 mod startup;
 
 use std::sync::Arc;
@@ -72,9 +73,20 @@ async fn main() {
             std::process::exit(2);
         }
     };
-    let full = match signin_settings(&cfg)
-        .and_then(|s| Full::with_persistence(core, &persistence).with_git(git_config).with_signin(s).map_err(|e| format!("GITVAULT_DEV_MAIL_DIR: {e}")))
-    {
+    let loaded = match cfg.outbound.load() {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("gitvault-server: invalid configuration: {e}");
+            std::process::exit(2);
+        }
+    };
+    let full = match signin_settings(&cfg, &loaded).and_then(|s| {
+        Full::with_persistence(core, &persistence)
+            .with_git(git_config)
+            .with_delivery(loaded.delivery.clone())
+            .with_signin(s)
+            .map_err(|e| format!("mail: {e}"))
+    }) {
         Ok(f) => Arc::new(f),
         Err(e) => {
             eprintln!("gitvault-server: invalid configuration: {e}");
@@ -99,7 +111,22 @@ async fn main() {
             std::process::exit(2);
         }
     };
+    // Development only: deliver webhooks from this process.
+    let delivery = if loaded.delivery.in_process {
+        match full.delivery_worker("gitvault-server") {
+            Ok(w) => Some(tokio::spawn(w.run(gitvault_jobs::Shutdown::new()))),
+            Err(e) => {
+                eprintln!("gitvault-server: invalid configuration: GITVAULT_WEBHOOKS_CA_FILE: {e}");
+                std::process::exit(2);
+            }
+        }
+    } else {
+        None
+    };
     let result = serve(&cfg, full, writes).await;
+    if let Some(task) = delivery {
+        task.abort();
+    }
     if let Some(task) = ssh {
         task.abort();
     }
@@ -202,8 +229,10 @@ fn app_config(cfg: &Config) -> AppConfig {
 }
 
 /// Web sign-in settings; reads the pepper file (never printed).
-fn signin_settings(cfg: &Config) -> Result<SignInSettings, String> {
+fn signin_settings(cfg: &Config, loaded: &outbound::Outbound) -> Result<SignInSettings, String> {
     let mut s = SignInSettings::for_web_base(&cfg.web_base);
+    s.codec = loaded.codec.clone();
+    s.smtp = loaded.smtp.clone();
     s.secure_cookies = cfg.secure_cookies;
     s.trust_client_ip_header = cfg.trust_client_ip_header;
     s.mail_dir = cfg.dev_mail_dir.clone();
@@ -269,7 +298,11 @@ async fn serve(cfg: &Config, state: Arc<Full>, writes: bool) -> std::io::Result<
             (true, true) => "enabled",
         },
         if cfg.secure_cookies { "secure" } else { "NOT SECURE (plain-HTTP development)" },
-        cfg.dev_mail_dir.as_ref().map_or("in memory".into(), |d| d.display().to_string()),
+        match (&cfg.outbound.smtp, &cfg.dev_mail_dir) {
+            (Some(s), _) => format!("smtp {}:{} ({:?})", s.host, s.port, s.security),
+            (None, Some(d)) => d.display().to_string(),
+            (None, None) => "in memory".into(),
+        },
     );
     let router = gitvault_app::app(state);
     axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>())

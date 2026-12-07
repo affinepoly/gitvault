@@ -36,6 +36,9 @@
 //! | `GITVAULT_DEV_MAIL_DIR` | no | none: mail (password reset links, notices) is kept in memory and never sent. When set, each message is written to a mode-0600 `.eml` file in this directory. Development only |
 //! | `GITVAULT_DEV_SEED_PASSWORD_FILE` | no | none. With the development seed, a random password for the development user is written to this path (which must not exist yet), and the user gets the verified email `dev@example.invalid` |
 //!
+//! The secrets key ring, SMTP and webhook delivery settings are listed in
+//! `outbound.rs`.
+//!
 //! The MySQL URL holds a password: it is read from the file or variable,
 //! kept in a [`Secret`] (redacted in `Debug`), and never echoed in errors or logs.
 //! `GITVAULT_LFS_TOKEN_SECRET_FILE` and `GITVAULT_PASSWORD_PEPPER_FILE` name
@@ -102,6 +105,8 @@ pub struct Config {
     pub dev_mail_dir: Option<PathBuf>,
     /// `GITVAULT_DEV_SEED_PASSWORD_FILE`.
     pub dev_seed_password_file: Option<PathBuf>,
+    /// Secrets key ring, SMTP and webhook delivery (`outbound.rs`).
+    pub outbound: crate::outbound::OutboundConfig,
 }
 
 /// Settings of git over HTTP and SSH, and of LFS.
@@ -331,7 +336,9 @@ impl Config {
                 return Err(err("GITVAULT_DEV_SEED_PASSWORD_FILE", "already exists; remove it or pick a new path"));
             }
         }
+        let outbound = crate::outbound::OutboundConfig::from_lookup(&get, mysql_url.is_some()).map_err(|(v, p)| err(v, p))?;
         Ok(Self {
+            outbound,
             secure_cookies,
             trust_client_ip_header,
             password_pepper_file,
@@ -601,7 +608,12 @@ mod tests {
 
     fn with(extra: &[(&str, &str)]) -> Result<Config, ConfigError> {
         let root = tmp();
-        let mut pairs = vec![("GITVAULT_API_BASE", "https://x.test"), ("GITVAULT_GIT_ROOT", root.as_str())];
+        // The key ring is only checked for existence here (read at startup).
+        let mut pairs = vec![
+            ("GITVAULT_API_BASE", "https://x.test"),
+            ("GITVAULT_GIT_ROOT", root.as_str()),
+            ("GITVAULT_SECRETS_KEYRING", root.as_str()),
+        ];
         pairs.extend_from_slice(extra);
         load(&pairs)
     }
