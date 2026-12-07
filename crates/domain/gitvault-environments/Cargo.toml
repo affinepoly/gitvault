@@ -1,0 +1,13 @@
+[package]
+name = "gitvault-environments"
+description = "Deployment environments: protection rules (required reviewers, wait timer, branch and tag policies, custom rules) and their validation."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }

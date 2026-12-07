@@ -1747,6 +1747,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitvault-environments"
+version = "0.1.0"
+dependencies = [
+ "gitvault-core",
+ "tokio",
+]
+
+[[package]]
 name = "gitvault-fuzz"
 version = "0.1.0"
 dependencies = [
