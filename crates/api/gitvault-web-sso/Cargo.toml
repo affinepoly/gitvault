@@ -1,0 +1,22 @@
+[package]
+name = "gitvault-web-sso"
+description = "Organization and enterprise single sign-on on the web paths: SAML initiate, ACS and metadata, OIDC initiate and callback, the SSO status for prompts, recovery codes and the provider settings."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-secrets = { path = "../../core/gitvault-secrets" }
+gitvault-orgs = { path = "../../domain/gitvault-orgs" }
+gitvault-signin = { path = "../../domain/gitvault-signin" }
+gitvault-sso = { path = "../../domain/gitvault-sso" }
+gitvault-saml = { path = "../../adapters/gitvault-saml" }
+gitvault-web-signin = { path = "../gitvault-web-signin" }
+axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio"] }
+serde_json = "1"
+url = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
