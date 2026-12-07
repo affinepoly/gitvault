@@ -12,6 +12,13 @@ PATCH and DELETE, with the request body). `/avatars/*` (GET, HEAD) is forwarded
 unchanged: on an IP or localhost base the API renders avatar URLs as
 `{web base}/avatars/u/{id}`. Standard library only.
 
+Git smart HTTP and Git LFS (`/{owner}/{repo}.git/info/refs`,
+`.../git-upload-pack`, `.../git-receive-pack`, `.../info/lfs/...`, `.git`
+optional; see `is_git_path`) are forwarded unchanged and streamed both ways:
+request bodies (with a Content-Length or chunked, as git sends large pushes)
+and responses are relayed in chunks, never held whole, and bodies are not
+rewritten. These paths never fall back to index.html.
+
 `--public-base URL` (repeatable, or `GITVAULT_PUBLIC_BASE`, comma-separated):
 the origin(s) gitvault-server puts in absolute URLs (its GITVAULT_API_BASE and
 GITVAULT_WEB_BASE). In proxied JSON/text bodies and in `Link` and `Location`
@@ -33,11 +40,13 @@ with index.html (`Cache-Control: no-cache`), so deep links and reloads work.
 import argparse
 import email.utils
 import gzip
+import http.client
 import http.server
 import os
 import re
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -50,6 +59,14 @@ MAX_BODY = 64 * 1024 * 1024  # request bodies forwarded to the API
 COMPRESSIBLE = {".js", ".css", ".html", ".svg", ".json", ".map", ".txt", ".webmanifest"}
 REWRITE_HEADERS = {"link", "location"}
 SAFE_HOST = re.compile(r"^[A-Za-z0-9.-]+(:[0-9]{1,5})?$|^\[[0-9A-Fa-f:.]+\](:[0-9]{1,5})?$")
+GIT_PATH = re.compile(
+    r"^/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(?:info/refs|git-upload-pack|git-receive-pack|info/lfs(?:/[^?#]*)?)$")
+GIT_FORWARD_REQ = ("Authorization", "Accept", "Accept-Encoding", "Content-Type", "Content-Encoding",
+                   "Git-Protocol", "User-Agent")
+HOP_BY_HOP = {"connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade",
+              "proxy-authorization", "proxy-authenticate", "content-length"}
+GIT_TIMEOUT = 600  # seconds without progress before a git request is given up
+GIT_CHUNK = 64 * 1024
 _gz_cache = {}  # (path, mtime_ns, size) -> gzip bytes
 _gz_lock = threading.Lock()
 
@@ -92,6 +109,66 @@ def rewrite_origins(text, bases, origin):
     return re.sub(other_pat, lambda m: m.group(1) + authority, text)
 
 
+def is_git_path(path):
+    """Whether `path` (query allowed) is git smart HTTP or Git LFS, forwarded to the backend.
+
+    >>> is_git_path("/dev/hello.git/info/refs?service=git-upload-pack")
+    True
+    >>> is_git_path("/dev/hello/git-receive-pack")
+    True
+    >>> is_git_path("/dev/hello.git/info/lfs/objects/batch")
+    True
+    >>> is_git_path("/dev/hello/pull/3")
+    False
+    >>> is_git_path("/dev/hello/info/refs/x")
+    False
+    >>> is_git_path("/api/info/refs")
+    False
+    """
+    path = path.split("?", 1)[0].split("#", 1)[0]
+    return bool(GIT_PATH.match(path)) and not path.startswith(PROXIED)
+
+
+def read_chunked(rfile):
+    r"""Yields the data of a chunked request body from `rfile`.
+
+    >>> import io
+    >>> b"".join(read_chunked(io.BytesIO(b"3\r\nabc\r\n2;x=1\r\nde\r\n0\r\n\r\n")))
+    b'abcde'
+    """
+    while True:
+        line = rfile.readline(1024)
+        if not line:
+            raise ValueError("truncated chunked body")
+        size = int(line.split(b";", 1)[0].strip(), 16)
+        if size == 0:
+            while rfile.readline(1024) not in (b"\r\n", b"\n", b""):
+                pass  # trailers
+            return
+        while size:
+            data = rfile.read(min(size, GIT_CHUNK))
+            if not data:
+                raise ValueError("truncated chunked body")
+            size -= len(data)
+            yield data
+        rfile.readline(4)
+
+
+def read_exact(rfile, length):
+    """Yields `length` bytes of `rfile` in chunks.
+
+    >>> import io
+    >>> list(read_exact(io.BytesIO(b"abcdef"), 4))
+    [b'abcd']
+    """
+    while length:
+        data = rfile.read(min(length, GIT_CHUNK))
+        if not data:
+            raise ValueError("truncated body")
+        length -= len(data)
+        yield data
+
+
 def spa_fallback(path, accept, is_file):
     """Whether a GET for `path` should get index.html (an app route, not a file).
 
@@ -107,9 +184,11 @@ def spa_fallback(path, accept, is_file):
     False
     >>> spa_fallback("/favicon.svg", "*/*", True)
     False
+    >>> spa_fallback("/dev/hello.git/info/refs", "text/html", False)
+    False
     """
     path = path.split("?", 1)[0].split("#", 1)[0]
-    if is_file or path.startswith(PROXIED) or path.startswith("/assets/"):
+    if is_file or path.startswith(PROXIED) or path.startswith("/assets/") or is_git_path(path):
         return False
     last = path.rsplit("/", 1)[-1]
     return "." not in last or "text/html" in (accept or "")
@@ -161,6 +240,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.path = "/index.html"
 
     def do_GET(self):
+        if is_git_path(self.path):
+            return self.proxy_git()
         if self.path.startswith(PROXIED):
             return self.proxy()
         self.route_to_index()
@@ -210,12 +291,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return True
 
     def do_HEAD(self):
+        if is_git_path(self.path):
+            return self.proxy_git()
         if self.path.startswith(PROXIED):
             return self.proxy()
         self.route_to_index()
         return super().do_HEAD()
 
     def _write(self):
+        if is_git_path(self.path):
+            return self.proxy_git()
         if self.path.startswith("/api/"):
             return self.proxy()
         self.send_error(405)
@@ -267,6 +352,68 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(body)
 
 
+    def proxy_git(self):
+        """Forwards a git or LFS request unchanged, streaming both bodies."""
+        self._cache_sent = True  # the backend sets its own caching headers
+        up = urllib.parse.urlsplit(self.upstream)
+        conn_cls = http.client.HTTPSConnection if up.scheme == "https" else http.client.HTTPConnection
+        conn = conn_cls(up.hostname, up.port, timeout=GIT_TIMEOUT)
+        headers = {h: self.headers[h] for h in GIT_FORWARD_REQ if self.headers.get(h)}
+        chunked = "chunked" in (self.headers.get("Transfer-Encoding") or "").lower()
+        length = self.headers.get("Content-Length")
+        body = None
+        if chunked:
+            body = read_chunked(self.rfile)
+        elif length:
+            if not length.isdigit():
+                self.send_error(400)
+                return
+            headers["Content-Length"] = length
+            body = read_exact(self.rfile, int(length))
+        try:
+            conn.request(self.command, self.path, body=body, headers=headers, encode_chunked=chunked)
+            resp = conn.getresponse()
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            conn.close()
+            self.close_connection = True
+            msg = ("Dev proxy could not reach %s: %s\n" % (self.upstream, e)).encode()
+            self.send_response(502)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(msg)))
+            self.end_headers()
+            self.wfile.write(msg)
+            return
+        try:
+            self.send_response(resp.status)
+            for k, v in resp.getheaders():
+                if k.lower() not in HOP_BY_HOP and k.lower() not in ("server", "date"):
+                    self.send_header(k, v)
+            no_body = self.command == "HEAD" or resp.status in (204, 304)
+            known = resp.getheader("Content-Length")
+            if no_body:
+                self.send_header("Content-Length", known or "0")
+            elif known is not None:
+                self.send_header("Content-Length", known)
+            else:
+                self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            if no_body:
+                return
+            while True:
+                data = resp.read1(GIT_CHUNK)
+                if not data:
+                    break
+                if known is None:
+                    self.wfile.write(b"%x\r\n%s\r\n" % (len(data), data))
+                else:
+                    self.wfile.write(data)
+            if known is None:
+                self.wfile.write(b"0\r\n\r\n")
+        except (OSError, http.client.HTTPException):
+            self.close_connection = True
+        finally:
+            conn.close()
+
     def browser_origin(self):
         """The origin the browser used, when it differs from a public base; else None."""
         host = self.headers.get("Host", "")
@@ -303,7 +450,7 @@ def main():
         Handler.base_re_bytes = re.compile(http_pat.encode())
         Handler.other_re_bytes = re.compile(other_pat.encode())
     srv = http.server.ThreadingHTTPServer((a.host, a.port), Handler)
-    print(f"GitVault web on http://{a.host}:{a.port}  serving {Handler.root}  (proxy /api, /avatars -> {Handler.upstream})")
+    print(f"GitVault web on http://{a.host}:{a.port}  serving {Handler.root}  (proxy /api, /avatars, git and LFS -> {Handler.upstream})")
     if Handler.root != DIST:
         print("note: dist/ not built; run `npm run build` (or use `npm run dev`)")
     srv.serve_forever()
