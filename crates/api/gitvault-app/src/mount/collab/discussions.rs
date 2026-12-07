@@ -64,7 +64,7 @@ impl DiscussionsBackend for Full {
             return None;
         }
         // `discussions_on?`: the repository setting `repos/update` writes.
-        let enabled = self.core.repo_settings.get(id).has_discussions;
+        let enabled = self.core.repo_settings.get(id).await.is_ok_and(|s| s.has_discussions);
         Some(DiscussionRepo {
             id,
             full_name: r.name_with_owner(),

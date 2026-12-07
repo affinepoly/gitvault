@@ -7,11 +7,13 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-default = ["accounts", "checks", "credentials", "issues", "jobs", "notify", "pulls", "releases", "repos", "review_comments", "signin", "sso", "webhooks"]
+default = ["accounts", "checks", "commit_comments", "credentials", "issues", "jobs", "notify", "pages", "pulls", "lfs", "releases", "repo_admin", "repos", "review_comments", "signin", "sso", "webhooks"]
 # AbilityStore (authz), OrgStore (orgs), UserStore (users).
 accounts = ["dep:gitvault-authz", "dep:gitvault-orgs", "dep:gitvault-users"]
 # StatusStore, CheckStore, DeploymentStore.
 checks = ["dep:gitvault-checks"]
+# CommitCommentStore and CommitCommentReactionStore.
+commit_comments = ["dep:gitvault-commit-comments", "dep:gitvault-timeline"]
 # gitvault-auth TokenStore, gitvault-apps AppStore and installation TokenStore.
 credentials = ["dep:gitvault-auth", "dep:gitvault-apps", "dep:flate2", "dep:serde_json"]
 # IssueStore and the timeline stores.
@@ -31,7 +33,10 @@ repos = ["dep:gitvault-repos", "dep:serde_json", "dep:base64"]
 # SignInStore (web sessions, two-factor, password resets, attempt counters).
 signin = ["dep:gitvault-signin"]
 # SSO sign-in: pending requests, the assertion replay cache, recovery codes, OIDC providers.
-sso = ["dep:gitvault-sso"]
+sso = ["dep:gitvault-sso", "dep:serde_json"]
+lfs = []
+pages = ["dep:gitvault-pages"]
+repo_admin = ["dep:gitvault-repo-admin"]
 # HookStore, DeliveryLog, ProcessedEvents, ProcessedLog, DeadLetters.
 webhooks = ["dep:gitvault-webhooks", "dep:gitvault-secrets", "dep:serde_json"]
 
@@ -44,11 +49,14 @@ gitvault-apps = { path = "../../domain/gitvault-apps", optional = true }
 gitvault-auth = { path = "../../domain/gitvault-auth", optional = true }
 gitvault-authz = { path = "../../domain/gitvault-authz", optional = true }
 gitvault-checks = { path = "../../domain/gitvault-checks", optional = true }
+gitvault-commit-comments = { path = "../../domain/gitvault-commit-comments", optional = true }
 gitvault-issues = { path = "../../domain/gitvault-issues", optional = true }
 gitvault-jobs = { path = "../../core/gitvault-jobs", optional = true }
 gitvault-notify = { path = "../../domain/gitvault-notify", optional = true }
 gitvault-orgs = { path = "../../domain/gitvault-orgs", optional = true }
+gitvault-pages = { path = "../../domain/gitvault-pages", optional = true }
 gitvault-pulls = { path = "../../domain/gitvault-pulls", optional = true }
+gitvault-repo-admin = { path = "../../domain/gitvault-repo-admin", optional = true }
 gitvault-repos = { path = "../../domain/gitvault-repos", optional = true }
 gitvault-secrets = { path = "../../core/gitvault-secrets", optional = true }
 gitvault-signin = { path = "../../domain/gitvault-signin", optional = true }
@@ -79,6 +87,10 @@ required-features = ["accounts"]
 [[test]]
 name = "checks"
 required-features = ["checks"]
+
+[[test]]
+name = "commit_comments"
+required-features = ["commit_comments"]
 
 [[test]]
 name = "credentials"
@@ -130,3 +142,15 @@ name = "tls"
 [[test]]
 name = "releases"
 required-features = ["releases"]
+
+[[test]]
+name = "sso_saml"
+required-features = ["sso"]
+
+[[test]]
+name = "repo_admin"
+required-features = ["repo_admin", "lfs"]
+
+[[test]]
+name = "pages"
+required-features = ["pages"]

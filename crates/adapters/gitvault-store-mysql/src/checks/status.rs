@@ -171,6 +171,31 @@ impl MysqlStatusStore {
         })
     }
 
+    /// Every status of a sha, newest first (`Statuses.domain.list_for_sha`).
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository.
+    /// - `sha`: the commit.
+    ///
+    /// # Returns
+    /// The statuses, highest id first.
+    ///
+    /// # Errors
+    /// The query's storage error, or bad legacy data.
+    pub async fn for_sha(&self, repo: RepoId, sha: &Oid) -> Result<Vec<CommitStatus>, StorageError> {
+        let sql = format!(
+            "SELECT {} FROM statuses WHERE repository_id = ? AND sha = ? ORDER BY id DESC",
+            select_columns()
+        );
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(repo.get())
+            .bind(sha.as_str())
+            .fetch_all(&self.pool)
+            .await
+            .map_err(se(T))?;
+        rows.iter().map(|r| status_from_row(decode(r)?)).collect()
+    }
+
     /// Legacy `MAX(id) ... GROUP BY sha, context`, then the rows in id order
     /// (packages/statuses domain.rb:555-567).
     async fn current_impl(

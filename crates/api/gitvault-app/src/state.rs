@@ -71,7 +71,10 @@ impl Full {
     /// The application state.
     pub fn with_persistence(core: Core, persistence: &crate::persistence::Persistence) -> Self {
         let core = Arc::new(core);
-        let people = mount::people::Stores::new(&core);
+        let mut people = mount::people::Stores::new(&core);
+        if let Some(pool) = persistence.pool() {
+            people.sso.sso = crate::stores::AnySso::Mysql(gitvault_store_mysql::sso::MysqlSsoStore::new(pool.clone()));
+        }
         let mut protection = mount::protection::Stores::new(&core);
         if let Some(pool) = persistence.pool() {
             protection.protections = crate::stores::AnyProtections::Mysql(
@@ -104,14 +107,24 @@ impl Full {
             repo: {
                 let mut repo = mount::repo::Stores::new(&core);
                 if let Some(pool) = persistence.pool() {
+                    repo.repo_admin = mount::repo::repo_admin::Stores::mysql(&core, pool);
+                    repo.pages = mount::repo::pages::Stores::mysql(&core, pool);
                     repo.webhooks = mount::repo::webhooks::Stores::mysql(pool, persistence.codec());
+                    repo.checks = mount::repo::checks::Stores::mysql(pool);
                     repo.release_assets.assets = mount::repo::release_assets::AppAssets::Mysql(
                         gitvault_store_mysql::releases::MysqlAssetStore::new(pool.clone()),
                     );
                 }
                 repo
             },
-            git: mount::git::Stores::new(&core, mount::git::GitConfig::default()),
+            git: {
+                let mut git = mount::git::Stores::new(&core, mount::git::GitConfig::default());
+                if let Some(pool) = persistence.pool() {
+                    git.lfs.objects = crate::stores::AnyLfsObjects::Mysql(gitvault_store_mysql::lfs::MysqlLfs::new(pool.clone()));
+                    git.lfs.locks = crate::stores::AnyLfsLocks::Mysql(gitvault_store_mysql::lfs::MysqlLfs::new(pool.clone()));
+                }
+                git
+            },
             people,
             core,
         }
@@ -128,7 +141,12 @@ impl Full {
             self.repo.release_assets.blobs =
                 mount::repo::release_assets::AppBlobs::Local(gitvault_blobs::LocalFsBlobStore::new(root));
         }
+        // The LFS metadata stores (in memory or MySQL) are kept.
+        let objects = std::mem::take(&mut self.git.lfs.objects);
+        let locks = std::mem::take(&mut self.git.lfs.locks);
         self.git = mount::git::Stores::new(&self.core, cfg);
+        self.git.lfs.objects = objects;
+        self.git.lfs.locks = locks;
         self
     }
 
@@ -314,7 +332,7 @@ impl ReposBackend for Full {
         <Core as ReposBackend>::branch_exists(&self.core, repo, name).await
     }
     async fn repo_settings(&self, repo: RepoId) -> gitvault_repos::RepoSettings {
-        self.core.repo_settings.get(repo)
+        self.core.repo_settings.get(repo).await.unwrap_or_default()
     }
     /// Turning discussions on seeds the initial categories
     /// (`discussions_were_enabled`); see `mount::collab::discussions`.
@@ -327,8 +345,7 @@ impl ReposBackend for Full {
         if after.has_discussions && !before.has_discussions {
             self.collab.discussions.enable(repo, Full::now(self)).await.map_err(|e| format!("{e:?}"))?;
         }
-        self.core.repo_settings.put(repo, after.clone());
-        Ok(())
+        self.core.repo_settings.put(repo, before, after).await.map_err(|e| format!("{e:?}"))
     }
     async fn linear_history_required(&self, repo: RepoId) -> bool {
         use gitvault_core::ports::ProtectionStore;

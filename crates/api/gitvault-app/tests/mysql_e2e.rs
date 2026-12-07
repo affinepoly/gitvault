@@ -969,3 +969,226 @@ async fn releases_and_assets_survive_a_rebuild() {
     let (_, list) = d.send("GET", RELEASES, t, None).await;
     assert_eq!(list, json!([]));
 }
+
+/// Commit comments on MySQL: a comment on a commit, an inline one and a
+/// reaction read back on a rebuilt instance; an edit and a delete survive
+/// rebuilds too.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
+async fn commit_comments_survive_a_rebuild() {
+    {
+        let pool = common::connect().await;
+        let files = schema_files();
+        let refs: Vec<&str> = files.iter().map(String::as_str).collect();
+        common::reset(&pool, &refs).await;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    const COMMENTS: &str = "/repos/octo/hello/comments";
+
+    let a = Instance::build(root).await;
+    let token = seed_octo_hello(&a, root).await;
+    let t = Some(token.as_str());
+    let (s, commit) = a.send("GET", "/repos/octo/hello/commits/main", t, None).await;
+    assert_eq!(s, StatusCode::OK, "{commit}");
+    let sha = commit["sha"].as_str().unwrap().to_owned();
+    let on_commit = format!("/repos/octo/hello/commits/{sha}/comments");
+    let (s, c) = a.send("POST", &on_commit, t, Some(json!({"body": "Nice commit"}))).await;
+    assert_eq!(s, StatusCode::CREATED, "{c}");
+    let id = c["id"].as_u64().unwrap();
+    let (s, r) = a.send("POST", &format!("{COMMENTS}/{id}/reactions"), t, Some(json!({"content": "heart"}))).await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+    let (_, list) = a.send("GET", COMMENTS, t, None).await;
+    assert_eq!(names(&json!({"c": list}), "c", "body"), ["Nice commit"], "read back at once: {list}");
+    drop(a);
+
+    let b = Instance::build(root).await;
+    let (s, list) = b.send("GET", &on_commit, t, None).await;
+    assert_eq!(s, StatusCode::OK, "{list}");
+    assert_eq!(names(&json!({"c": list}), "c", "body"), ["Nice commit"], "{list}");
+    assert_eq!(list[0]["commit_id"], sha.as_str(), "{list}");
+    assert_eq!(list[0]["reactions"]["heart"], 1, "{list}");
+    let (_, reactions) = b.send("GET", &format!("{COMMENTS}/{id}/reactions"), t, None).await;
+    assert_eq!(names(&json!({"r": reactions}), "r", "content"), ["heart"], "{reactions}");
+    let (s, e) = b.send("PATCH", &format!("{COMMENTS}/{id}"), t, Some(json!({"body": "Nice commit, edited"}))).await;
+    assert_eq!(s, StatusCode::OK, "{e}");
+    drop(b);
+
+    let c = Instance::build(root).await;
+    let (_, got) = c.send("GET", &format!("{COMMENTS}/{id}"), t, None).await;
+    assert_eq!(got["body"], "Nice commit, edited", "{got}");
+    let (s, _) = c.send("DELETE", &format!("{COMMENTS}/{id}"), t, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    drop(c);
+
+    let d = Instance::build(root).await;
+    let (s, _) = d.send("GET", &format!("{COMMENTS}/{id}"), t, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (_, list) = d.send("GET", COMMENTS, t, None).await;
+    assert_eq!(list, json!([]));
+}
+
+/// Commit statuses and deployments on MySQL: a status, a deployment and
+/// its status read back on a rebuilt instance; a deleted deployment stays
+/// deleted.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
+async fn statuses_and_deployments_survive_a_rebuild() {
+    {
+        let pool = common::connect().await;
+        let files = schema_files();
+        let refs: Vec<&str> = files.iter().map(String::as_str).collect();
+        common::reset(&pool, &refs).await;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    const DEPLOYMENTS: &str = "/repos/octo/hello/deployments";
+
+    let a = Instance::build(root).await;
+    let token = seed_octo_hello(&a, root).await;
+    let t = Some(token.as_str());
+    let (_, commit) = a.send("GET", "/repos/octo/hello/commits/main", t, None).await;
+    let sha = commit["sha"].as_str().unwrap().to_owned();
+    let (s, st) = a
+        .send("POST", &format!("/repos/octo/hello/statuses/{sha}"), t, Some(json!({"state": "success", "context": "ci"})))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{st}");
+    let (s, d) = a
+        .send("POST", DEPLOYMENTS, t, Some(json!({"ref": "main", "environment": "staging", "required_contexts": []})))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{d}");
+    let id = d["id"].as_u64().unwrap();
+    let (s, ds) = a.send("POST", &format!("{DEPLOYMENTS}/{id}/statuses"), t, Some(json!({"state": "success"}))).await;
+    assert_eq!(s, StatusCode::CREATED, "{ds}");
+    drop(a);
+
+    let b = Instance::build(root).await;
+    let (s, combined) = b.send("GET", &format!("/repos/octo/hello/commits/{sha}/status"), t, None).await;
+    assert_eq!(s, StatusCode::OK, "{combined}");
+    assert_eq!(combined["state"], "success", "{combined}");
+    assert_eq!(names(&combined, "statuses", "context"), ["ci"], "{combined}");
+    let (_, list) = b.send("GET", DEPLOYMENTS, t, None).await;
+    assert_eq!(list.as_array().map(Vec::len), Some(1), "{list}");
+    assert_eq!(list[0]["environment"], "staging", "{list}");
+    let (_, statuses) = b.send("GET", &format!("{DEPLOYMENTS}/{id}/statuses"), t, None).await;
+    assert_eq!(names(&json!({"s": statuses}), "s", "state"), ["success"], "{statuses}");
+    // A successful deployment must be made inactive before it is deleted.
+    let (s, ds) = b.send("POST", &format!("{DEPLOYMENTS}/{id}/statuses"), t, Some(json!({"state": "inactive"}))).await;
+    assert_eq!(s, StatusCode::CREATED, "{ds}");
+    let (s, body) = b.send("DELETE", &format!("{DEPLOYMENTS}/{id}"), t, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{body}");
+    drop(b);
+
+    let c = Instance::build(root).await;
+    let (s, _) = c.send("GET", &format!("{DEPLOYMENTS}/{id}"), t, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (_, list) = c.send("GET", DEPLOYMENTS, t, None).await;
+    assert_eq!(list, json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
+async fn repo_settings_and_admin_survive_a_rebuild() {
+    {
+        let pool = common::connect().await;
+        let files = schema_files();
+        let refs: Vec<&str> = files.iter().map(String::as_str).collect();
+        common::reset(&pool, &refs).await;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    const REPO: &str = "/repos/octo/hello";
+    const KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+
+    let a = Instance::build(root).await;
+    let token = seed_octo_hello(&a, root).await;
+    let t = Some(token.as_str());
+    let (s, r) = a
+        .send(
+            "PATCH",
+            REPO,
+            t,
+            Some(json!({"allow_merge_commit": false, "allow_auto_merge": true, "delete_branch_on_merge": true,
+                        "squash_merge_commit_title": "PR_TITLE", "squash_merge_commit_message": "BLANK"})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let (s, r) = a.send("PUT", "/user/starred/octo/hello", t, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{r}");
+    let (s, r) = a.send("PUT", &format!("{REPO}/topics"), t, Some(json!({"names": ["rust", "mysql"]}))).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let (s, link) = a
+        .send("POST", &format!("{REPO}/autolinks"), t, Some(json!({"key_prefix": "TICKET-", "url_template": "https://t.example.com/<num>"})))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{link}");
+    let (s, key) = a.send("POST", &format!("{REPO}/keys"), t, Some(json!({"title": "deploy", "key": KEY}))).await;
+    assert_eq!(s, StatusCode::CREATED, "{key}");
+    drop(a);
+
+    let b = Instance::build(root).await;
+    let (_, r) = b.send("GET", REPO, t, None).await;
+    assert_eq!(r["allow_merge_commit"], false, "{r}");
+    assert_eq!(r["allow_auto_merge"], true, "{r}");
+    assert_eq!(r["delete_branch_on_merge"], true, "{r}");
+    assert_eq!(r["squash_merge_commit_title"], "PR_TITLE", "{r}");
+    assert_eq!(r["squash_merge_commit_message"], "BLANK", "{r}");
+    assert_eq!(r["stargazers_count"], 1, "{r}");
+    let (s, _) = b.send("GET", "/user/starred/octo/hello", t, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, topics) = b.send("GET", &format!("{REPO}/topics"), t, None).await;
+    assert_eq!(topics["names"], json!(["rust", "mysql"]), "{topics}");
+    let (_, links) = b.send("GET", &format!("{REPO}/autolinks"), t, None).await;
+    assert_eq!(names(&json!({"l": links}), "l", "key_prefix"), ["TICKET-"], "{links}");
+    let (_, keys) = b.send("GET", &format!("{REPO}/keys"), t, None).await;
+    assert_eq!(names(&json!({"k": keys}), "k", "title"), ["deploy"], "{keys}");
+    let (s, r) = b.send("PATCH", REPO, t, Some(json!({"allow_merge_commit": true}))).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let (s, _) = b.send("DELETE", "/user/starred/octo/hello", t, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _) = b.send("DELETE", &format!("{REPO}/keys/{}", key["id"]), t, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    drop(b);
+
+    let c = Instance::build(root).await;
+    let (_, r) = c.send("GET", REPO, t, None).await;
+    assert_eq!(r["allow_merge_commit"], true, "{r}");
+    assert_eq!(r["stargazers_count"], 0, "{r}");
+    let (_, keys) = c.send("GET", &format!("{REPO}/keys"), t, None).await;
+    assert_eq!(keys, json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
+async fn pages_site_survives_a_rebuild() {
+    {
+        let pool = common::connect().await;
+        let files = schema_files();
+        let refs: Vec<&str> = files.iter().map(String::as_str).collect();
+        common::reset(&pool, &refs).await;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    const PAGES: &str = "/repos/octo/hello/pages";
+
+    let a = Instance::build(root).await;
+    let token = seed_octo_hello(&a, root).await;
+    let t = Some(token.as_str());
+    let (s, site) = a.send("POST", PAGES, t, Some(json!({"source": {"branch": "main", "path": "/"}}))).await;
+    assert_eq!(s, StatusCode::CREATED, "{site}");
+    let (s, r) = a.send("POST", &format!("{PAGES}/builds"), t, None).await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+    drop(a);
+
+    let b = Instance::build(root).await;
+    let (s, got) = b.send("GET", PAGES, t, None).await;
+    assert_eq!(s, StatusCode::OK, "{got}");
+    assert_eq!(got["source"]["branch"], "main", "{got}");
+    assert_eq!(got["build_type"], site["build_type"], "{got}");
+    let (s, body) = b.send("DELETE", PAGES, t, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{body}");
+    drop(b);
+
+    let c = Instance::build(root).await;
+    let (s, _) = c.send("GET", PAGES, t, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}

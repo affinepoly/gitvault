@@ -38,7 +38,9 @@ use gitvault_git_ssh::{KeyOwner, RegisteredKey, SshBackend};
 use gitvault_git_transport::GitTransport;
 use gitvault_keys::ports::PublicKeyStore;
 use gitvault_lfs::token::SshSubject;
-use gitvault_lfs::{LfsBackend, LfsQuota, LfsRepo, LfsSettings, MemLfsObjects, MemLocks, SshAuthentication, Sku};
+use gitvault_lfs::{LfsBackend, LfsQuota, LfsRepo, LfsSettings, SshAuthentication, Sku};
+
+use crate::stores::{AnyLfsLocks, AnyLfsObjects};
 use gitvault_repo_admin::deploy_key::DeployKeyStore;
 use gitvault_repos::store::{AccountLookup as _, RepoStore as _};
 
@@ -72,9 +74,9 @@ impl Default for GitConfig {
 /// The LFS stores.
 pub struct LfsStores {
     /// Object rows (`media_blobs`), per repository network.
-    pub objects: MemLfsObjects,
+    pub objects: AnyLfsObjects,
     /// File locks (Git LFS locking API).
-    pub locks: MemLocks,
+    pub locks: AnyLfsLocks,
     /// Object contents on disk.
     pub blobs: LocalFsBlobStore,
     /// URLs, the token key and the global switch.
@@ -130,8 +132,8 @@ impl Stores {
             guards: GitGuards::new(settings.max_concurrent),
             settings,
             lfs: LfsStores {
-                objects: MemLfsObjects::default(),
-                locks: MemLocks::default(),
+                objects: AnyLfsObjects::default(),
+                locks: AnyLfsLocks::default(),
                 blobs: LocalFsBlobStore::new(cfg.lfs_root.unwrap_or_default()),
                 settings: lfs,
                 quota: SizeLimit(cfg.lfs_max_object_bytes),
@@ -341,8 +343,8 @@ impl SshBackend for Full {
 impl LfsBackend for Full {
     type Authz = gitvault_api::app::AppAuthz;
     type Authn = <Full as gitvault_api::Backend>::Authn;
-    type Objects = MemLfsObjects;
-    type Locks = MemLocks;
+    type Objects = AnyLfsObjects;
+    type Locks = AnyLfsLocks;
     type Blobs = LocalFsBlobStore;
     type Quota = SizeLimit;
 
@@ -352,10 +354,10 @@ impl LfsBackend for Full {
     fn authn(&self) -> &Self::Authn {
         gitvault_api::Backend::authn(self)
     }
-    fn objects(&self) -> &MemLfsObjects {
+    fn objects(&self) -> &AnyLfsObjects {
         &self.git.lfs.objects
     }
-    fn locks(&self) -> &MemLocks {
+    fn locks(&self) -> &AnyLfsLocks {
         &self.git.lfs.locks
     }
     fn blobs(&self) -> &LocalFsBlobStore {

@@ -35,7 +35,6 @@ use gitvault_secrets::AeadCodec;
 use gitvault_sso::assertion::{AssertionVerifier, FailClosedVerifier};
 use gitvault_sso::ids::ProviderTarget;
 use gitvault_sso::login::{LoginStateStore, MemLoginStateStore, PendingSsoRequest, SsoLogin};
-use gitvault_sso::memory::MemSso;
 use gitvault_sso::oidc::{MemOidcProviders, OidcClient, OidcProvider, OidcProviderStore};
 use gitvault_sso::recovery::{MemRecoveryCodes, RecoveryCodeStore};
 use gitvault_store_mysql::sso::MysqlSsoLogin;
@@ -219,14 +218,14 @@ impl WebSsoMount {
 }
 
 impl WebSsoBackend for Full {
-    type Sso = MemSso;
+    type Sso = crate::stores::AnySso;
     type Login = AnySsoLogin;
     type OidcProviders = AnySsoLogin;
     type Http = IdpClient;
     type Recovery = AnySsoLogin;
     type Codec = AeadCodec;
 
-    fn sso(&self) -> &MemSso {
+    fn sso(&self) -> &crate::stores::AnySso {
         &self.people.sso.sso
     }
     fn sso_login(&self) -> &SsoLogin<AnySsoLogin> {

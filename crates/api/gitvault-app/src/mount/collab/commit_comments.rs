@@ -12,7 +12,6 @@
 //! classic writes (the crate's `ReadRefs` passes any classic token on a
 //! public repository).
 
-use gitvault_commit_comments::memory::MemCommitComments;
 use gitvault_commit_comments::model::WriteFacts;
 use gitvault_api_commit_comments::{CommentLookups, CommitCommentSettings, CommitCommentsBackend, CommitResolver, WriteKind};
 use gitvault_timeline::association::AuthorAssociation;
@@ -82,14 +81,14 @@ impl CommentLookups for Full {
 
 impl CommitCommentsBackend for Full {
     type Api = Full;
-    type Comments = MemCommitComments;
+    type Comments = crate::stores::AnyCommitComments;
     type Commits = Full;
     type Lookups = Full;
 
     fn api(&self) -> &Full {
         self
     }
-    fn comments(&self) -> &MemCommitComments {
+    fn comments(&self) -> &crate::stores::AnyCommitComments {
         &self.collab.commit_comments
     }
     fn commits(&self) -> &Full {

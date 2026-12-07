@@ -39,7 +39,10 @@ use gitvault_api::repos::ReposBackend;
 use gitvault_repo_admin::events::{AdminEvent, AdminEvents};
 use gitvault_repo_admin::fork::{ForkCloner, ForkFacts};
 use gitvault_repo_admin::invitation::{Collaborators, InvitePermission, InviteFacts};
-use gitvault_repo_admin::memory::{MemAutolinks, MemDeployKeys, MemInvitations, MemKeyScreen, MemStars, MemTopics};
+use gitvault_repo_admin::memory::MemKeyScreen;
+use sqlx::MySqlPool;
+
+use crate::stores::{AnyAutolinks, AnyDeployKeys, AnyInvitations, AnyStars, AnyTopics};
 use gitvault_repo_admin::transfer::{TransferExecutor, TransferFacts};
 use gitvault_api_repo_admin::handlers::{autolinks, forks, invitations, keys, stars, topics, transfer};
 use gitvault_api_repo_admin::memory::MemNetwork;
@@ -54,13 +57,13 @@ use crate::state::{Core, Full};
 
 pub struct Stores {
     pub network: MemNetwork,
-    pub keys: MemDeployKeys,
+    pub keys: AnyDeployKeys,
     pub key_screen: MemKeyScreen,
-    pub autolinks: MemAutolinks,
-    pub topics: MemTopics,
-    pub invitations: MemInvitations,
+    pub autolinks: AnyAutolinks,
+    pub topics: AnyTopics,
+    pub invitations: AnyInvitations,
     pub collaborators: CoreCollaborators,
-    pub stars: MemStars,
+    pub stars: AnyStars,
     pub settings: AdminSettings,
 }
 
@@ -68,14 +71,35 @@ impl Stores {
     pub fn new(core: &Arc<Core>) -> Self {
         Self {
             network: MemNetwork::default(),
-            keys: MemDeployKeys::default(),
+            keys: AnyDeployKeys::default(),
             key_screen: MemKeyScreen::default(),
-            autolinks: MemAutolinks::default(),
-            topics: MemTopics::default(),
-            invitations: MemInvitations::default(),
+            autolinks: AnyAutolinks::default(),
+            topics: AnyTopics::default(),
+            invitations: AnyInvitations::default(),
             collaborators: CoreCollaborators(core.clone()),
-            stars: MemStars::default(),
+            stars: AnyStars::default(),
             settings: AdminSettings::default(),
+        }
+    }
+
+    /// Deploy keys, stars, topics, autolinks and invitations in MySQL
+    /// (`store-mysql::repo_admin`); the rest as [`Stores::new`].
+    ///
+    /// # Parameters:
+    /// - `core`: the core state.
+    /// - `pool`: the database.
+    ///
+    /// # Returns
+    /// The stores.
+    pub fn mysql(core: &Arc<Core>, pool: &MySqlPool) -> Self {
+        use gitvault_store_mysql::repo_admin::{MysqlAutolinks, MysqlDeployKeys, MysqlInvitations, MysqlStars, MysqlTopics};
+        Self {
+            keys: AnyDeployKeys::Mysql(MysqlDeployKeys::new(pool.clone())),
+            autolinks: AnyAutolinks::Mysql(MysqlAutolinks::new(pool.clone())),
+            topics: AnyTopics::Mysql(MysqlTopics::new(pool.clone())),
+            invitations: AnyInvitations::Mysql(MysqlInvitations::new(pool.clone())),
+            stars: AnyStars::Mysql(MysqlStars::new(pool.clone())),
+            ..Self::new(core)
         }
     }
 }
@@ -465,13 +489,13 @@ impl RepoAdminBackend for Full {
     type Repos = AnyRepos;
     type Accounts = AnyAccounts;
     type Network = MemNetwork;
-    type Keys = MemDeployKeys;
+    type Keys = AnyDeployKeys;
     type KeyScreen = MemKeyScreen;
-    type Autolinks = MemAutolinks;
-    type Topics = MemTopics;
-    type Invitations = MemInvitations;
+    type Autolinks = AnyAutolinks;
+    type Topics = AnyTopics;
+    type Invitations = AnyInvitations;
     type Collaborators = CoreCollaborators;
-    type Stars = MemStars;
+    type Stars = AnyStars;
     type Cloner = Full;
     type Transfers = Full;
     type Events = NoEvents;
@@ -490,25 +514,25 @@ impl RepoAdminBackend for Full {
     fn network(&self) -> &MemNetwork {
         &self.repo.repo_admin.network
     }
-    fn keys(&self) -> &MemDeployKeys {
+    fn keys(&self) -> &AnyDeployKeys {
         &self.repo.repo_admin.keys
     }
     fn key_screen(&self) -> &MemKeyScreen {
         &self.repo.repo_admin.key_screen
     }
-    fn autolinks(&self) -> &MemAutolinks {
+    fn autolinks(&self) -> &AnyAutolinks {
         &self.repo.repo_admin.autolinks
     }
-    fn topics(&self) -> &MemTopics {
+    fn topics(&self) -> &AnyTopics {
         &self.repo.repo_admin.topics
     }
-    fn invitations(&self) -> &MemInvitations {
+    fn invitations(&self) -> &AnyInvitations {
         &self.repo.repo_admin.invitations
     }
     fn collaborators(&self) -> &CoreCollaborators {
         &self.repo.repo_admin.collaborators
     }
-    fn stars(&self) -> &MemStars {
+    fn stars(&self) -> &AnyStars {
         &self.repo.repo_admin.stars
     }
     fn cloner(&self) -> &Full {

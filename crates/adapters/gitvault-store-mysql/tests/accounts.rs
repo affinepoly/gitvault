@@ -191,6 +191,14 @@ async fn ability_store_reads_legacy_rows() {
     assert_eq!(s.parent_team(PARENT_TEAM).unwrap(), None);
     assert_eq!(s.org_base_permission(ORG).unwrap(), None);
     assert_eq!(s.org_base_permission(ORG + 1).unwrap(), Some(RepoRole::Read));
+    // Writes: `read` (the cleared value) deletes the org's entry.
+    s.set_org_base_permission_async(ORG + 1, Some(RepoRole::Admin)).await.unwrap();
+    assert_eq!(s.org_base_permission(ORG + 1).unwrap(), Some(RepoRole::Admin));
+    s.set_org_base_permission_async(ORG + 1, None).await.unwrap();
+    assert_eq!(s.org_base_permission(ORG + 1).unwrap(), None);
+    s.set_org_base_permission_async(ORG + 1, Some(RepoRole::Read)).await.unwrap();
+    assert_eq!(s.org_base_permission(ORG + 1).unwrap(), Some(RepoRole::Read));
+    assert!(s.set_org_base_permission_async(ORG + 1, Some(RepoRole::Triage)).await.is_err());
 
     let c = s.custom_role(50).unwrap().unwrap();
     assert_eq!((c.org, c.base), (ORG, RepoRole::Write));

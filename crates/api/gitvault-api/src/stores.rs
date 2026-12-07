@@ -364,15 +364,14 @@ impl AnyAbilities {
     }
 
     /// The org's base repository permission. On MySQL that is the
-    /// `default_repository_permission` configuration entry, which this
-    /// adapter does not write yet.
+    /// organization's `default_repository_permission` configuration entry.
     pub fn try_set_org_base_permission(&self, org: u64, role: Option<RepoRole>) -> Result<(), StorageError> {
         match self {
             Self::Memory(s) => {
                 s.set_org_base_permission(org, role);
                 Ok(())
             }
-            Self::Mysql(_) => Err(StorageError::Other("org base permission is not written on MySQL yet".into())),
+            Self::Mysql(s) => self.write("set_org_base_permission", s.set_org_base_permission_async(org, role)),
         }
     }
 }
@@ -574,6 +573,62 @@ impl AnyReconcile {
 impl ReconcileQueue for AnyReconcile {
     async fn enqueue<'a>(&'a self, cmd: &'a UpdateRef) {
         delegate!(self, s => s.enqueue(cmd).await)
+    }
+}
+
+/// Repository settings legacy keeps in configuration entries (discussions,
+/// merge settings): in memory, or `configuration_entries`.
+pub enum AnyRepoSettings {
+    Memory(gitvault_repos::MemRepoSettings),
+    Mysql(gitvault_store_mysql::repos::MysqlRepoSettings),
+}
+
+impl Default for AnyRepoSettings {
+    fn default() -> Self {
+        Self::Memory(gitvault_repos::MemRepoSettings::default())
+    }
+}
+
+impl AnyRepoSettings {
+    /// The repository's settings.
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository.
+    ///
+    /// # Returns
+    /// The settings; legacy's defaults when none are stored.
+    ///
+    /// # Errors
+    /// A storage error from the MySQL reads.
+    pub async fn get(&self, repo: RepoId) -> Result<gitvault_repos::RepoSettings, StorageError> {
+        match self {
+            Self::Memory(m) => Ok(m.get(repo)),
+            Self::Mysql(s) => s.get(repo).await,
+        }
+    }
+
+    /// Stores the settings.
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository.
+    /// - `before`: the settings the change was computed from.
+    /// - `after`: the new settings.
+    ///
+    /// # Errors
+    /// A storage error from the MySQL writes.
+    pub async fn put(
+        &self,
+        repo: RepoId,
+        before: &gitvault_repos::RepoSettings,
+        after: &gitvault_repos::RepoSettings,
+    ) -> Result<(), StorageError> {
+        match self {
+            Self::Memory(m) => {
+                m.put(repo, after.clone());
+                Ok(())
+            }
+            Self::Mysql(s) => s.put(repo, before, after).await,
+        }
     }
 }
 

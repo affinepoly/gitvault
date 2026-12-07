@@ -286,6 +286,65 @@ impl MysqlDeploymentStore {
         load_deployment(&mut conn, repo, id, false).await
     }
 
+    /// `repo.deployments`, newest first.
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository.
+    ///
+    /// # Returns
+    /// The deployments, highest id first.
+    ///
+    /// # Errors
+    /// The query's storage error, or bad legacy data.
+    pub async fn list(&self, repo: RepoId) -> Result<Vec<Deployment>, StorageError> {
+        let ids: Vec<u64> = sqlx::query_scalar("SELECT id FROM deployments WHERE repository_id = ? ORDER BY id DESC")
+            .bind(repo.get())
+            .fetch_all(&self.pool)
+            .await
+            .map_err(se(DEPLOYMENTS))?;
+        let mut conn = self.pool.acquire().await.map_err(se(DEPLOYMENTS))?;
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(d) = load_deployment(&mut conn, repo, id, false).await? {
+                out.push(d);
+            }
+        }
+        Ok(out)
+    }
+
+    /// `deployment.destroy!`: the deployment and its statuses, in one
+    /// transaction.
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository.
+    /// - `id`: the deployment.
+    ///
+    /// # Returns
+    /// Whether a deployment was removed.
+    ///
+    /// # Errors
+    /// The query's storage error.
+    pub async fn delete(&self, repo: RepoId, id: u64) -> Result<bool, StorageError> {
+        let mut tx = begin(&self.pool, DEPLOYMENTS).await?;
+        let removed = sqlx::query("DELETE FROM deployments WHERE id = ? AND repository_id = ?")
+            .bind(id)
+            .bind(repo.get())
+            .execute(&mut *tx)
+            .await
+            .map_err(se(DEPLOYMENTS))?
+            .rows_affected()
+            == 1;
+        if removed {
+            sqlx::query("DELETE FROM deployment_statuses WHERE deployment_id = ?")
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .map_err(se(STATUSES))?;
+        }
+        tx.commit().await.map_err(se(DEPLOYMENTS))?;
+        Ok(removed)
+    }
+
     async fn statuses_impl(&self, repo: RepoId, deployment_id: u64) -> Result<Vec<DeploymentStatus>, StorageError> {
         // Joined so a status is only returned for a deployment in `repo`.
         let sql = format!(

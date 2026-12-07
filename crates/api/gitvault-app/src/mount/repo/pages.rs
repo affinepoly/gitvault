@@ -6,7 +6,8 @@
 //! public, and credentials need `pages` (plus `administration: write` for
 //! the admin routes).
 //!
-//! - Sites and builds live in memory ([`MemPagesStore`]); the facts come
+//! - Sites, builds and deployment records are in memory, or in MySQL
+//!   ([`crate::stores::AnyPagesStore`]); the facts come
 //!   from the core repository and account rows ([`PagesRepoFacts`] for
 //!   [`Full`]).
 //! - The site's branch and files are read from the core git adapter
@@ -53,9 +54,11 @@ use gitvault_pages::domain_name::SimpleDomainNames;
 use gitvault_pages::files::GitPagesFiles;
 use gitvault_pages::health::HealthOutcome;
 use gitvault_pages::engine::consumer::QueueingBuilder;
-use gitvault_pages::engine::queue::MemBuildQueue;
-use gitvault_pages::engine::statuses::{EngineDeployer, MemDeploymentStatuses};
-use gitvault_pages::memory::{MemCertificates, MemPagesStore, MemProtectedDomains};
+use gitvault_pages::engine::statuses::EngineDeployer;
+use gitvault_pages::memory::{MemCertificates, MemProtectedDomains};
+use sqlx::MySqlPool;
+
+use crate::stores::{AnyBuildQueue, AnyDeploymentStatuses, AnyPagesStore};
 use gitvault_pages::policy::RepoPagesFacts;
 use gitvault_pages::ports::*;
 use gitvault_pages::settings::{PagesFlags, PagesSettings};
@@ -67,7 +70,7 @@ use super::pages_engine::EngineStores;
 use crate::state::{Core, Full, Git};
 
 pub struct Stores {
-    pub store: Arc<MemPagesStore>,
+    pub store: Arc<AnyPagesStore>,
     pub certificates: MemCertificates,
     pub domains: MemProtectedDomains,
     pub names: SimpleDomainNames,
@@ -79,7 +82,7 @@ pub struct Stores {
 
 impl Stores {
     pub fn new(core: &Arc<Core>) -> Self {
-        let store = Arc::new(MemPagesStore::default());
+        let store = Arc::new(AnyPagesStore::default());
         let settings = PagesSettings {
             help_url: core.config.docs_base.clone(),
             developer_help_url: core.config.docs_base.clone(),
@@ -95,6 +98,22 @@ impl Stores {
             settings,
             engine: EngineStores::default(),
         }
+    }
+
+    /// Sites, builds, deployments, the build queue and deployment
+    /// statuses in MySQL (`store-mysql::pages`); the rest as [`Stores::new`].
+    ///
+    /// # Parameters:
+    /// - `core`: the core state.
+    /// - `pool`: the database.
+    ///
+    /// # Returns
+    /// The stores.
+    pub fn mysql(core: &Arc<Core>, pool: &MySqlPool) -> Self {
+        let mut s = Self::new(core);
+        s.store = Arc::new(AnyPagesStore::Mysql(gitvault_store_mysql::pages::MysqlPagesStore::new(pool.clone())));
+        s.engine = EngineStores::with_pool(s.engine.settings.clone(), Some(pool));
+        s
     }
 }
 
@@ -132,7 +151,7 @@ impl PagesRepoFacts for Full {
         if !primary {
             for candidate in [&new_name, &old_name] {
                 if let Some(user_site) = repos.find_by_name(owner.id, candidate).await.map_err(storage)? {
-                    inherited_cname = self.repo.pages.store.page(user_site.id).and_then(|p| p.cname);
+                    inherited_cname = self.repo.pages.store.page_for_repo(user_site.id).await?.and_then(|p| p.cname);
                     break;
                 }
             }
@@ -276,15 +295,15 @@ impl ActionsBridge for NoActions {
 impl PagesBackend for Full {
     type Api = Full;
     type Facts = Full;
-    type Store = MemPagesStore;
+    type Store = AnyPagesStore;
     type Certs = MemCertificates;
     type Domains = MemProtectedDomains;
     type Names = SimpleDomainNames;
     type Files = GitPagesFiles<Git>;
     type Cname = Full;
-    type Builder = QueueingBuilder<Arc<MemBuildQueue>>;
+    type Builder = QueueingBuilder<Arc<AnyBuildQueue>>;
     type Health = NoHealth;
-    type Deployer = EngineDeployer<Arc<MemDeploymentStatuses>>;
+    type Deployer = EngineDeployer<Arc<AnyDeploymentStatuses>>;
     type Actions = NoActions;
 
     fn api(&self) -> &Full {
@@ -293,7 +312,7 @@ impl PagesBackend for Full {
     fn facts(&self) -> &Full {
         self
     }
-    fn store(&self) -> &MemPagesStore {
+    fn store(&self) -> &AnyPagesStore {
         &self.repo.pages.store
     }
     fn certificates(&self) -> &MemCertificates {
@@ -311,13 +330,13 @@ impl PagesBackend for Full {
     fn cname_committer(&self) -> &Full {
         self
     }
-    fn builder(&self) -> &QueueingBuilder<Arc<MemBuildQueue>> {
+    fn builder(&self) -> &QueueingBuilder<Arc<AnyBuildQueue>> {
         &self.repo.pages.engine.builder
     }
     fn health(&self) -> &NoHealth {
         &NoHealth
     }
-    fn deployer(&self) -> &EngineDeployer<Arc<MemDeploymentStatuses>> {
+    fn deployer(&self) -> &EngineDeployer<Arc<AnyDeploymentStatuses>> {
         &self.repo.pages.engine.deployer
     }
     fn actions(&self) -> &NoActions {

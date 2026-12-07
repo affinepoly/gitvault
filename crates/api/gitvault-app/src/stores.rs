@@ -1193,6 +1193,679 @@ mod review_comments {
     }
 }
 
+/// Commit comments and their reactions.
+pub enum AnyCommitComments {
+    Memory(gitvault_commit_comments::memory::MemCommitComments),
+    Mysql(gitvault_store_mysql::commit_comments::MysqlCommitCommentStore),
+}
+
+mod commit_comments {
+    use gitvault_commit_comments::model::{CommitComment, CommitCommentId};
+    use gitvault_commit_comments::ports::{CommentRow, CommitCommentReactionStore, CommitCommentStore};
+    use gitvault_commit_comments::reaction::{CommitCommentReaction, Emotion, ReactStatus, ReactionId};
+    use gitvault_core::ids::RepoId;
+    use gitvault_core::StorageError;
+    use gitvault_timeline::ids::UserId;
+
+    use super::AnyCommitComments;
+
+    impl CommitCommentStore for AnyCommitComments {
+        async fn insert<'a>(&'a self, row: &'a CommentRow) -> Result<CommitComment, StorageError> {
+            match self {
+                Self::Memory(m) => m.insert(row).await,
+                Self::Mysql(s) => s.insert(row).await,
+            }
+        }
+
+        async fn get(&self, repo: RepoId, id: CommitCommentId) -> Result<Option<CommitComment>, StorageError> {
+            match self {
+                Self::Memory(m) => CommitCommentStore::get(m, repo, id).await,
+                Self::Mysql(s) => CommitCommentStore::get(s, repo, id).await,
+            }
+        }
+
+        async fn list_for_repo(&self, repo: RepoId) -> Result<Vec<CommitComment>, StorageError> {
+            match self {
+                Self::Memory(m) => m.list_for_repo(repo).await,
+                Self::Mysql(s) => s.list_for_repo(repo).await,
+            }
+        }
+
+        async fn list_for_commit<'a>(&'a self, repo: RepoId, commit_id: &'a str) -> Result<Vec<CommitComment>, StorageError> {
+            match self {
+                Self::Memory(m) => m.list_for_commit(repo, commit_id).await,
+                Self::Mysql(s) => s.list_for_commit(repo, commit_id).await,
+            }
+        }
+
+        async fn update_body<'a>(
+            &'a self,
+            repo: RepoId,
+            id: CommitCommentId,
+            body: &'a str,
+            now: i64,
+        ) -> Result<Option<CommitComment>, StorageError> {
+            match self {
+                Self::Memory(m) => m.update_body(repo, id, body, now).await,
+                Self::Mysql(s) => s.update_body(repo, id, body, now).await,
+            }
+        }
+
+        async fn delete(&self, repo: RepoId, id: CommitCommentId) -> Result<bool, StorageError> {
+            match self {
+                Self::Memory(m) => m.delete(repo, id).await,
+                Self::Mysql(s) => s.delete(repo, id).await,
+            }
+        }
+    }
+
+    impl CommitCommentReactionStore for AnyCommitComments {
+        async fn list(&self, comment: CommitCommentId) -> Result<Vec<CommitCommentReaction>, StorageError> {
+            match self {
+                Self::Memory(m) => m.list(comment).await,
+                Self::Mysql(s) => s.list(comment).await,
+            }
+        }
+
+        async fn get(&self, comment: CommitCommentId, id: ReactionId) -> Result<Option<CommitCommentReaction>, StorageError> {
+            match self {
+                Self::Memory(m) => CommitCommentReactionStore::get(m, comment, id).await,
+                Self::Mysql(s) => CommitCommentReactionStore::get(s, comment, id).await,
+            }
+        }
+
+        async fn react(
+            &self,
+            comment: CommitCommentId,
+            user: UserId,
+            emotion: Emotion,
+            user_hidden: bool,
+            now: i64,
+        ) -> Result<(ReactStatus, CommitCommentReaction), StorageError> {
+            match self {
+                Self::Memory(m) => m.react(comment, user, emotion, user_hidden, now).await,
+                Self::Mysql(s) => s.react(comment, user, emotion, user_hidden, now).await,
+            }
+        }
+
+        async fn unreact(&self, comment: CommitCommentId, user: UserId, emotion: Emotion) -> Result<(), StorageError> {
+            match self {
+                Self::Memory(m) => m.unreact(comment, user, emotion).await,
+                Self::Mysql(s) => s.unreact(comment, user, emotion).await,
+            }
+        }
+    }
+}
+
+/// Deploy keys: in memory, or `public_keys`.
+pub enum AnyDeployKeys {
+    Memory(gitvault_repo_admin::memory::MemDeployKeys),
+    Mysql(gitvault_store_mysql::repo_admin::MysqlDeployKeys),
+}
+
+/// Stars: in memory, or `stars`.
+pub enum AnyStars {
+    Memory(gitvault_repo_admin::memory::MemStars),
+    Mysql(gitvault_store_mysql::repo_admin::MysqlStars),
+}
+
+/// Applied topics: in memory, or `topics` and `repository_topics`.
+pub enum AnyTopics {
+    Memory(gitvault_repo_admin::memory::MemTopics),
+    Mysql(gitvault_store_mysql::repo_admin::MysqlTopics),
+}
+
+/// Autolinks: in memory, or `key_links`.
+pub enum AnyAutolinks {
+    Memory(gitvault_repo_admin::memory::MemAutolinks),
+    Mysql(gitvault_store_mysql::repo_admin::MysqlAutolinks),
+}
+
+/// Collaborator invitations: in memory, or `repository_invitations`.
+pub enum AnyInvitations {
+    Memory(gitvault_repo_admin::memory::MemInvitations),
+    Mysql(gitvault_store_mysql::repo_admin::MysqlInvitations),
+}
+
+/// Git LFS object metadata: in memory, or `media_blobs`.
+pub enum AnyLfsObjects {
+    Memory(gitvault_lfs::MemLfsObjects),
+    Mysql(gitvault_store_mysql::lfs::MysqlLfs),
+}
+
+/// Git LFS locks: in memory, or `lfs_locks`.
+pub enum AnyLfsLocks {
+    Memory(gitvault_lfs::MemLocks),
+    Mysql(gitvault_store_mysql::lfs::MysqlLfs),
+}
+
+mod repo_admin {
+    use gitvault_core::error::StorageError;
+    use gitvault_core::RepoId;
+    use gitvault_lfs::store::{LfsObject, LfsObjectStore, Lock, LockStore, ObjectState};
+    use gitvault_repo_admin::autolink::{Autolink, AutolinkStore};
+    use gitvault_repo_admin::deploy_key::{DeployKey, DeployKeyStore};
+    use gitvault_repo_admin::invitation::{Invitation, InvitationStore};
+    use gitvault_repo_admin::star::{Star, StarStore};
+    use gitvault_repo_admin::topic::TopicStore;
+    use gitvault_store_mysql::lfs::{LfsLockRow, LfsObjectRow, MediaBlobState};
+
+    use super::{AnyAutolinks, AnyDeployKeys, AnyInvitations, AnyLfsLocks, AnyLfsObjects, AnyStars, AnyTopics};
+
+    macro_rules! delegate {
+        ($e:ident, $self:ident, $s:ident => $call:expr) => {
+            match $self {
+                $e::Memory($s) => $call.await,
+                $e::Mysql($s) => $call.await,
+            }
+        };
+    }
+
+    impl Default for AnyDeployKeys {
+        fn default() -> Self {
+            Self::Memory(Default::default())
+        }
+    }
+    impl Default for AnyStars {
+        fn default() -> Self {
+            Self::Memory(Default::default())
+        }
+    }
+    impl Default for AnyTopics {
+        fn default() -> Self {
+            Self::Memory(Default::default())
+        }
+    }
+    impl Default for AnyAutolinks {
+        fn default() -> Self {
+            Self::Memory(Default::default())
+        }
+    }
+    impl Default for AnyInvitations {
+        fn default() -> Self {
+            Self::Memory(Default::default())
+        }
+    }
+    impl Default for AnyLfsObjects {
+        fn default() -> Self {
+            Self::Memory(Default::default())
+        }
+    }
+    impl Default for AnyLfsLocks {
+        fn default() -> Self {
+            Self::Memory(Default::default())
+        }
+    }
+
+    impl DeployKeyStore for AnyDeployKeys {
+        async fn list(&self, repo: RepoId) -> Result<Vec<DeployKey>, StorageError> {
+            delegate!(AnyDeployKeys, self, s => s.list(repo))
+        }
+        async fn get(&self, repo: RepoId, id: u64) -> Result<Option<DeployKey>, StorageError> {
+            delegate!(AnyDeployKeys, self, s => s.get(repo, id))
+        }
+        async fn find_by_fingerprint(&self, fingerprint_sha256: &str) -> Result<Option<DeployKey>, StorageError> {
+            delegate!(AnyDeployKeys, self, s => s.find_by_fingerprint(fingerprint_sha256))
+        }
+        async fn find(&self, id: u64) -> Result<Option<DeployKey>, StorageError> {
+            delegate!(AnyDeployKeys, self, s => s.find(id))
+        }
+        async fn fingerprint_in_use(&self, fingerprint_sha256: &str) -> Result<bool, StorageError> {
+            delegate!(AnyDeployKeys, self, s => s.fingerprint_in_use(fingerprint_sha256))
+        }
+        async fn insert(&self, key: DeployKey) -> Result<DeployKey, StorageError> {
+            delegate!(AnyDeployKeys, self, s => s.insert(key))
+        }
+        async fn delete(&self, repo: RepoId, id: u64) -> Result<bool, StorageError> {
+            delegate!(AnyDeployKeys, self, s => s.delete(repo, id))
+        }
+    }
+
+    impl StarStore for AnyStars {
+        async fn for_repo(&self, repo: RepoId) -> Result<Vec<Star>, StorageError> {
+            delegate!(AnyStars, self, s => s.for_repo(repo))
+        }
+        async fn for_user(&self, user: u64) -> Result<Vec<Star>, StorageError> {
+            delegate!(AnyStars, self, s => s.for_user(user))
+        }
+        async fn get(&self, repo: RepoId, user: u64) -> Result<Option<Star>, StorageError> {
+            delegate!(AnyStars, self, s => s.get(repo, user))
+        }
+        async fn add(&self, star: Star) -> Result<bool, StorageError> {
+            delegate!(AnyStars, self, s => s.add(star))
+        }
+        async fn remove(&self, repo: RepoId, user: u64) -> Result<bool, StorageError> {
+            delegate!(AnyStars, self, s => s.remove(repo, user))
+        }
+        async fn count(&self, repo: RepoId) -> Result<u64, StorageError> {
+            delegate!(AnyStars, self, s => s.count(repo))
+        }
+    }
+
+    impl TopicStore for AnyTopics {
+        async fn list(&self, repo: RepoId) -> Result<Vec<String>, StorageError> {
+            delegate!(AnyTopics, self, s => s.list(repo))
+        }
+        async fn set(&self, repo: RepoId, names: &[String]) -> Result<(), StorageError> {
+            delegate!(AnyTopics, self, s => s.set(repo, names))
+        }
+    }
+
+    impl AutolinkStore for AnyAutolinks {
+        async fn list(&self, repo: RepoId) -> Result<Vec<Autolink>, StorageError> {
+            delegate!(AnyAutolinks, self, s => s.list(repo))
+        }
+        async fn get(&self, repo: RepoId, id: u64) -> Result<Option<Autolink>, StorageError> {
+            delegate!(AnyAutolinks, self, s => s.get(repo, id))
+        }
+        async fn insert(&self, link: Autolink) -> Result<Autolink, StorageError> {
+            delegate!(AnyAutolinks, self, s => s.insert(link))
+        }
+        async fn delete(&self, repo: RepoId, id: u64) -> Result<bool, StorageError> {
+            delegate!(AnyAutolinks, self, s => s.delete(repo, id))
+        }
+    }
+
+    impl InvitationStore for AnyInvitations {
+        async fn list_for_repo(&self, repo: RepoId) -> Result<Vec<Invitation>, StorageError> {
+            delegate!(AnyInvitations, self, s => s.list_for_repo(repo))
+        }
+        async fn list_for_invitee(&self, user: u64) -> Result<Vec<Invitation>, StorageError> {
+            delegate!(AnyInvitations, self, s => s.list_for_invitee(user))
+        }
+        async fn get(&self, id: u64) -> Result<Option<Invitation>, StorageError> {
+            delegate!(AnyInvitations, self, s => s.get(id))
+        }
+        async fn find(&self, repo: RepoId, invitee: u64) -> Result<Option<Invitation>, StorageError> {
+            delegate!(AnyInvitations, self, s => s.find(repo, invitee))
+        }
+        async fn count_since(&self, repo: RepoId, since: i64) -> Result<usize, StorageError> {
+            delegate!(AnyInvitations, self, s => s.count_since(repo, since))
+        }
+        async fn insert(&self, inv: Invitation) -> Result<Invitation, StorageError> {
+            delegate!(AnyInvitations, self, s => s.insert(inv))
+        }
+        async fn update(&self, inv: Invitation) -> Result<(), StorageError> {
+            delegate!(AnyInvitations, self, s => s.update(inv))
+        }
+        async fn delete(&self, id: u64) -> Result<bool, StorageError> {
+            delegate!(AnyInvitations, self, s => s.delete(id))
+        }
+    }
+
+    impl AnyLfsObjects {
+        /// A `media_blobs` row as the port's object.
+        ///
+        /// # Errors
+        /// `StorageError::Other` for a state the port does not model
+        /// (`starter`, `deleted`) or an originating repository id of 0.
+        fn object(r: LfsObjectRow) -> Result<LfsObject, StorageError> {
+            let state = match r.state {
+                MediaBlobState::SAVED => ObjectState::Saved,
+                MediaBlobState::VERIFIED => ObjectState::Verified,
+                MediaBlobState::ARCHIVED => ObjectState::Archived,
+                n => return Err(StorageError::Other(format!("media_blobs: state {n}"))),
+            };
+            Ok(LfsObject {
+                network_id: r.network_id,
+                oid: r.oid,
+                size: r.size,
+                state,
+                pusher_id: r.pusher_id,
+                originating_repo: RepoId::new(r.originating_repo)
+                    .ok_or_else(|| StorageError::Other("media_blobs: originating_repository_id is 0".into()))?,
+            })
+        }
+    }
+
+    impl LfsObjectStore for AnyLfsObjects {
+        async fn fetch_all(&self, network_id: u64, oids: &[String]) -> Result<Vec<LfsObject>, StorageError> {
+            match self {
+                Self::Memory(m) => m.fetch_all(network_id, oids).await,
+                // Rows in states the port does not model (starter, deleted) are left out.
+                Self::Mysql(s) => Ok(s.fetch_all(network_id, oids).await?.into_iter().filter_map(|r| Self::object(r).ok()).collect()),
+            }
+        }
+        async fn save_all(&self, rows: Vec<LfsObject>) -> Result<(), StorageError> {
+            match self {
+                Self::Memory(m) => m.save_all(rows).await,
+                Self::Mysql(s) => {
+                    let rows: Vec<LfsObjectRow> = rows
+                        .into_iter()
+                        .map(|o| LfsObjectRow {
+                            network_id: o.network_id,
+                            oid: o.oid,
+                            size: o.size,
+                            state: MediaBlobState::SAVED,
+                            pusher_id: o.pusher_id,
+                            originating_repo: o.originating_repo.get(),
+                        })
+                        .collect();
+                    s.save_all(&rows).await
+                }
+            }
+        }
+        async fn mark_verified(&self, network_id: u64, oid: &str) -> Result<bool, StorageError> {
+            delegate!(AnyLfsObjects, self, s => s.mark_verified(network_id, oid))
+        }
+    }
+
+    impl AnyLfsLocks {
+        /// An `lfs_locks` row as the port's lock.
+        ///
+        /// # Errors
+        /// `StorageError::Other` for a repository id of 0.
+        fn lock(r: LfsLockRow) -> Result<Lock, StorageError> {
+            Ok(Lock {
+                id: r.id,
+                repo: RepoId::new(r.repository_id).ok_or_else(|| StorageError::Other("lfs_locks: repository_id is 0".into()))?,
+                path: r.path,
+                ref_name: r.ref_name,
+                owner_id: r.owner_id,
+                locked_at: r.locked_at,
+            })
+        }
+    }
+
+    impl LockStore for AnyLfsLocks {
+        async fn list(&self, repo: RepoId) -> Result<Vec<Lock>, StorageError> {
+            match self {
+                Self::Memory(m) => m.list(repo).await,
+                Self::Mysql(s) => s.locks(repo.get()).await?.into_iter().map(Self::lock).collect(),
+            }
+        }
+        async fn create(&self, lock: Lock) -> Result<Lock, Result<Lock, StorageError>> {
+            match self {
+                Self::Memory(m) => m.create(lock).await,
+                Self::Mysql(s) => {
+                    let row = LfsLockRow {
+                        id: 0,
+                        repository_id: lock.repo.get(),
+                        path: lock.path,
+                        ref_name: lock.ref_name,
+                        owner_id: lock.owner_id,
+                        locked_at: lock.locked_at,
+                    };
+                    match s.create_lock(row).await {
+                        Ok(r) => Self::lock(r).map_err(Err),
+                        Err(Ok(existing)) => Err(Self::lock(existing)),
+                        Err(Err(e)) => Err(Err(e)),
+                    }
+                }
+            }
+        }
+        async fn get(&self, repo: RepoId, id: u64) -> Result<Option<Lock>, StorageError> {
+            match self {
+                Self::Memory(m) => m.get(repo, id).await,
+                Self::Mysql(s) => s.lock_by_id(repo.get(), id).await?.map(Self::lock).transpose(),
+            }
+        }
+        async fn delete(&self, repo: RepoId, id: u64) -> Result<bool, StorageError> {
+            match self {
+                Self::Memory(m) => m.delete(repo, id).await,
+                Self::Mysql(s) => s.delete_lock(repo.get(), id).await,
+            }
+        }
+    }
+}
+
+/// Pages sites, builds and deployment records: in memory, or the legacy
+/// `pages` tables.
+pub enum AnyPagesStore {
+    Memory(gitvault_pages::memory::MemPagesStore),
+    Mysql(gitvault_store_mysql::pages::MysqlPagesStore),
+}
+
+/// The Pages build queue: in memory, or `pages_build_jobs`.
+pub enum AnyBuildQueue {
+    Memory(gitvault_pages::engine::queue::MemBuildQueue),
+    Mysql(gitvault_store_mysql::pages::MysqlBuildQueue),
+}
+
+/// Pages deployment statuses: in memory, or `pages_deployment_statuses`.
+pub enum AnyDeploymentStatuses {
+    Memory(gitvault_pages::engine::statuses::MemDeploymentStatuses),
+    Mysql(gitvault_store_mysql::pages::MysqlDeploymentStatuses),
+}
+
+mod pages {
+    use std::time::Duration;
+
+    use gitvault_core::error::StorageError;
+    use gitvault_core::ids::RepoId;
+    use gitvault_core::outbox::UnixMillis;
+    use gitvault_pages::build::PageBuild;
+    use gitvault_pages::deployment::PageDeployment;
+    use gitvault_pages::engine::queue::{BuildJob, BuildQueue, BuildRequest, Enqueued};
+    use gitvault_pages::engine::statuses::DeploymentStatuses;
+    use gitvault_pages::ports::PagesStore;
+    use gitvault_pages::site::Page;
+
+    use super::{AnyBuildQueue, AnyDeploymentStatuses, AnyPagesStore};
+
+    macro_rules! delegate {
+        ($e:ident, $self:ident, $s:ident => $call:expr) => {
+            match $self {
+                $e::Memory($s) => $call.await,
+                $e::Mysql($s) => $call.await,
+            }
+        };
+    }
+
+    impl Default for AnyPagesStore {
+        fn default() -> Self {
+            Self::Memory(Default::default())
+        }
+    }
+    impl Default for AnyBuildQueue {
+        fn default() -> Self {
+            Self::Memory(Default::default())
+        }
+    }
+    impl Default for AnyDeploymentStatuses {
+        fn default() -> Self {
+            Self::Memory(Default::default())
+        }
+    }
+
+    impl AnyPagesStore {
+        /// Records a repository's owner for `cname_owner`. MySQL reads the
+        /// owner from `repositories`, so only the memory store keeps it.
+        ///
+        /// # Parameters:
+        /// - `repo`: the repository.
+        /// - `owner_id`: its owner.
+        pub fn set_owner(&self, repo: RepoId, owner_id: u64) {
+            if let Self::Memory(m) = self {
+                m.set_owner(repo, owner_id);
+            }
+        }
+    }
+
+    impl PagesStore for AnyPagesStore {
+        async fn page_for_repo(&self, repo: RepoId) -> Result<Option<Page>, StorageError> {
+            delegate!(AnyPagesStore, self, s => s.page_for_repo(repo))
+        }
+        async fn page_by_cname(&self, cname: &str) -> Result<Option<Page>, StorageError> {
+            delegate!(AnyPagesStore, self, s => s.page_by_cname(cname))
+        }
+        async fn insert_page(&self, page: Page) -> Result<Page, StorageError> {
+            delegate!(AnyPagesStore, self, s => s.insert_page(page))
+        }
+        async fn update_page(&self, page: &Page) -> Result<(), StorageError> {
+            delegate!(AnyPagesStore, self, s => s.update_page(page))
+        }
+        async fn delete_page(&self, page_id: u64) -> Result<bool, StorageError> {
+            delegate!(AnyPagesStore, self, s => s.delete_page(page_id))
+        }
+        async fn cname_owner(&self, cnames: &[String], exclude_page: u64) -> Result<Option<u64>, StorageError> {
+            delegate!(AnyPagesStore, self, s => s.cname_owner(cnames, exclude_page))
+        }
+        async fn list_builds(&self, page_id: u64, offset: u64, limit: u64) -> Result<(Vec<PageBuild>, u64), StorageError> {
+            delegate!(AnyPagesStore, self, s => s.list_builds(page_id, offset, limit))
+        }
+        async fn get_build(&self, page_id: u64, id: u64) -> Result<Option<PageBuild>, StorageError> {
+            delegate!(AnyPagesStore, self, s => s.get_build(page_id, id))
+        }
+        async fn insert_build(&self, build: PageBuild) -> Result<PageBuild, StorageError> {
+            delegate!(AnyPagesStore, self, s => s.insert_build(build))
+        }
+        async fn update_build(&self, build: &PageBuild) -> Result<(), StorageError> {
+            delegate!(AnyPagesStore, self, s => s.update_build(build))
+        }
+        async fn deployment_for_ref(&self, page_id: u64, ref_name: &str) -> Result<Option<PageDeployment>, StorageError> {
+            delegate!(AnyPagesStore, self, s => s.deployment_for_ref(page_id, ref_name))
+        }
+        async fn deployment_by_id(&self, page_id: u64, id: u64) -> Result<Option<PageDeployment>, StorageError> {
+            delegate!(AnyPagesStore, self, s => s.deployment_by_id(page_id, id))
+        }
+        async fn deployment_by_revision(&self, page_id: u64, revision: &str) -> Result<Option<PageDeployment>, StorageError> {
+            delegate!(AnyPagesStore, self, s => s.deployment_by_revision(page_id, revision))
+        }
+        async fn insert_deployment(&self, d: PageDeployment) -> Result<PageDeployment, StorageError> {
+            delegate!(AnyPagesStore, self, s => s.insert_deployment(d))
+        }
+        async fn update_deployment(&self, d: &PageDeployment) -> Result<(), StorageError> {
+            delegate!(AnyPagesStore, self, s => s.update_deployment(d))
+        }
+    }
+
+    impl BuildQueue for AnyBuildQueue {
+        async fn enqueue(&self, request: BuildRequest, now: UnixMillis) -> Result<Enqueued, StorageError> {
+            delegate!(AnyBuildQueue, self, s => s.enqueue(request, now))
+        }
+        async fn claim(&self, owner: &str, now: UnixMillis, lease: Duration, limit: usize) -> Result<Vec<BuildJob>, StorageError> {
+            delegate!(AnyBuildQueue, self, s => s.claim(owner, now, lease, limit))
+        }
+        async fn complete(&self, id: u64, owner: &str) -> Result<bool, StorageError> {
+            delegate!(AnyBuildQueue, self, s => s.complete(id, owner))
+        }
+        async fn retry(&self, id: u64, owner: &str, attempts: u32, due: UnixMillis) -> Result<bool, StorageError> {
+            delegate!(AnyBuildQueue, self, s => s.retry(id, owner, attempts, due))
+        }
+    }
+
+    impl DeploymentStatuses for AnyDeploymentStatuses {
+        async fn set(&self, repo: RepoId, id: &str, status: &str) -> Result<(), StorageError> {
+            delegate!(AnyDeploymentStatuses, self, s => s.set(repo, id, status))
+        }
+        async fn get(&self, repo: RepoId, id: &str) -> Result<Option<String>, StorageError> {
+            delegate!(AnyDeploymentStatuses, self, s => s.get(repo, id))
+        }
+        async fn clear(&self, repo: RepoId, id: &str) -> Result<(), StorageError> {
+            delegate!(AnyDeploymentStatuses, self, s => s.clear(repo, id))
+        }
+        async fn in_progress(&self, repo: RepoId) -> Result<Option<String>, StorageError> {
+            delegate!(AnyDeploymentStatuses, self, s => s.in_progress(repo))
+        }
+    }
+}
+
+/// The SAML identity store (providers, identities, groups, credential
+/// authorizations, SSO sessions): in memory, or the legacy tables.
+pub enum AnySso {
+    Memory(gitvault_sso::memory::MemSso),
+    Mysql(gitvault_store_mysql::sso::MysqlSsoStore),
+}
+
+impl Default for AnySso {
+    fn default() -> Self {
+        Self::Memory(gitvault_sso::memory::MemSso::new())
+    }
+}
+
+mod sso {
+    use gitvault_core::StorageError;
+    use gitvault_sso::credential::{CredentialAuthorization, CredentialRef};
+    use gitvault_sso::group::ExternalGroup;
+    use gitvault_sso::identity::ExternalIdentity;
+    use gitvault_sso::ids::{CredentialAuthorizationId, IdentityId, OrgId, ProviderTarget, UserId};
+    use gitvault_sso::provider::SamlProvider;
+    use gitvault_sso::scim::GroupFilter;
+    use gitvault_sso::session::ExternalIdentitySession;
+    use gitvault_sso::store::{IdentityQuery, SsoStore};
+
+    use super::AnySso;
+
+    macro_rules! delegate {
+        ($self:ident, $s:ident => $call:expr) => {
+            match $self {
+                AnySso::Memory($s) => $call.await,
+                AnySso::Mysql($s) => $call.await,
+            }
+        };
+    }
+
+    impl SsoStore for AnySso {
+        async fn provider(&self, target: ProviderTarget) -> Result<Option<SamlProvider>, StorageError> {
+            delegate!(self, s => s.provider(target))
+        }
+        async fn save_provider(&self, provider: SamlProvider) -> Result<(), StorageError> {
+            delegate!(self, s => s.save_provider(provider))
+        }
+        async fn delete_provider(&self, target: ProviderTarget) -> Result<bool, StorageError> {
+            delegate!(self, s => s.delete_provider(target))
+        }
+        async fn identities(&self, target: ProviderTarget, query: IdentityQuery) -> Result<Vec<ExternalIdentity>, StorageError> {
+            delegate!(self, s => s.identities(target, query))
+        }
+        async fn identity_by_guid<'a>(&'a self, target: ProviderTarget, guid: &'a str) -> Result<Option<ExternalIdentity>, StorageError> {
+            delegate!(self, s => s.identity_by_guid(target, guid))
+        }
+        async fn identities_by_ids<'a>(&'a self, ids: &'a [IdentityId]) -> Result<Vec<ExternalIdentity>, StorageError> {
+            delegate!(self, s => s.identities_by_ids(ids))
+        }
+        async fn insert_identity(&self, identity: ExternalIdentity) -> Result<ExternalIdentity, StorageError> {
+            delegate!(self, s => s.insert_identity(identity))
+        }
+        async fn update_identity(&self, identity: ExternalIdentity) -> Result<(), StorageError> {
+            delegate!(self, s => s.update_identity(identity))
+        }
+        async fn delete_identity(&self, id: IdentityId) -> Result<(), StorageError> {
+            delegate!(self, s => s.delete_identity(id))
+        }
+        async fn groups(&self, target: ProviderTarget, filter: Option<GroupFilter>) -> Result<Vec<ExternalGroup>, StorageError> {
+            delegate!(self, s => s.groups(target, filter))
+        }
+        async fn group_by_guid<'a>(&'a self, target: ProviderTarget, guid: &'a str) -> Result<Option<ExternalGroup>, StorageError> {
+            delegate!(self, s => s.group_by_guid(target, guid))
+        }
+        async fn insert_group(&self, group: ExternalGroup) -> Result<ExternalGroup, StorageError> {
+            delegate!(self, s => s.insert_group(group))
+        }
+        async fn update_group(&self, group: ExternalGroup) -> Result<(), StorageError> {
+            delegate!(self, s => s.update_group(group))
+        }
+        async fn credential_authorizations(&self, org: OrgId) -> Result<Vec<CredentialAuthorization>, StorageError> {
+            delegate!(self, s => s.credential_authorizations(org))
+        }
+        async fn authorizations_for_credential<'a>(
+            &'a self,
+            credential: &'a CredentialRef,
+        ) -> Result<Vec<CredentialAuthorization>, StorageError> {
+            delegate!(self, s => s.authorizations_for_credential(credential))
+        }
+        async fn credential_authorization(&self, id: CredentialAuthorizationId) -> Result<Option<CredentialAuthorization>, StorageError> {
+            delegate!(self, s => s.credential_authorization(id))
+        }
+        async fn insert_credential_authorization(&self, auth: CredentialAuthorization) -> Result<CredentialAuthorization, StorageError> {
+            delegate!(self, s => s.insert_credential_authorization(auth))
+        }
+        async fn update_credential_authorization(&self, auth: CredentialAuthorization) -> Result<(), StorageError> {
+            delegate!(self, s => s.update_credential_authorization(auth))
+        }
+        async fn delete_credential_authorizations<'a>(&'a self, actor: UserId, orgs: &'a [OrgId]) -> Result<usize, StorageError> {
+            delegate!(self, s => s.delete_credential_authorizations(actor, orgs))
+        }
+        async fn sessions(&self, identity: IdentityId) -> Result<Vec<ExternalIdentitySession>, StorageError> {
+            delegate!(self, s => s.sessions(identity))
+        }
+        async fn insert_session(&self, session: ExternalIdentitySession) -> Result<ExternalIdentitySession, StorageError> {
+            delegate!(self, s => s.insert_session(session))
+        }
+    }
+}
+
 /// The web sign-in store: sessions, pending sign-ins, reset tokens,
 /// passwords, two-factor credentials, passkeys and attempt counters.
 pub enum AnySignInStore {

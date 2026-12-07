@@ -536,6 +536,59 @@ impl MysqlAbilityStore {
         org_base_permission(entries)
     }
 
+    /// `update_default_repository_permission`
+    /// (lib/configurable/default_repository_permission.rb:56-80): the
+    /// organization's own `default_repository_permission` entry. `read`, the
+    /// cleared value, removes the entry; `none`, `write` and `admin` are
+    /// stored (not final).
+    ///
+    /// # Parameters:
+    /// - `org`: the organization.
+    /// - `role`: the base role; `None` is `none`.
+    ///
+    /// # Note
+    /// The updater recorded is the organization itself: the port carries no
+    /// actor. Legacy's background sync of per-repository abilities is not
+    /// needed here, because [`Self::org_base_permission_async`] reads the
+    /// entry directly.
+    ///
+    /// # Errors
+    /// `StorageError::Other` for a role legacy does not allow as a base
+    /// permission (triage, maintain); a storage error from the write.
+    pub async fn set_org_base_permission_async(&self, org: u64, role: Option<RepoRole>) -> Result<(), StorageError> {
+        let value = match role {
+            None => "none",
+            Some(RepoRole::Read) => {
+                sqlx::query("DELETE FROM configuration_entries WHERE target_type = 'User' AND target_id = ? AND name = ?")
+                    .bind(org)
+                    .bind(legacy::DEFAULT_REPOSITORY_PERMISSION_KEY)
+                    .execute(&self.pools.configurations)
+                    .await
+                    .map_err(|e| map_error(&e, "configuration_entries"))?;
+                return Ok(());
+            }
+            Some(RepoRole::Write) => "write",
+            Some(RepoRole::Admin) => "admin",
+            Some(other) => {
+                return Err(StorageError::Other(format!("default_repository_permission: {other:?} is not a base permission")))
+            }
+        };
+        sqlx::query(
+            "INSERT INTO configuration_entries (target_id, target_type, updater_id, name, value, final, created_at, updated_at) \
+             VALUES (?, 'User', ?, ?, ?, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()) \
+             ON DUPLICATE KEY UPDATE value = VALUES(value), final = VALUES(final), updater_id = VALUES(updater_id), \
+             updated_at = UTC_TIMESTAMP()",
+        )
+        .bind(org)
+        .bind(org)
+        .bind(legacy::DEFAULT_REPOSITORY_PERMISSION_KEY)
+        .bind(value)
+        .execute(&self.pools.configurations)
+        .await
+        .map_err(|e| map_error(&e, "configuration_entries"))?;
+        Ok(())
+    }
+
     pub async fn custom_role_async(&self, id: u64) -> Result<Option<CustomRole>, StorageError> {
         let sql = format!(
             "SELECT {ROLE_COLUMNS} FROM roles r LEFT JOIN roles base ON base.id = r.base_role_id WHERE r.id = ?"

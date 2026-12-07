@@ -1,0 +1,8 @@
+# Fundamental 03: one schema domain, one keyspace, one owner.
+# Pages: legacy `pages` keyspace tables (db/pages-structure.sql) and the
+# rewrite's build engine tables (0002).
+owner = "pages"
+keyspace = "pages"
+sharding_key = "none"
+source = "db/pages-structure.sql"
+tables = ["pages", "page_builds", "page_deployments", "pages_build_jobs", "pages_build_dedupe_keys", "pages_deployment_statuses"]

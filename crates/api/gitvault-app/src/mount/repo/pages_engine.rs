@@ -36,14 +36,15 @@ use gitvault_jobs::SystemClock;
 use gitvault_pages::engine::consumer::{PushTrigger, QueueingBuilder};
 use gitvault_pages::engine::limits::BuildLimits;
 use gitvault_pages::engine::manifest::{Activation, Digest, SiteManifest};
-use gitvault_pages::engine::queue::MemBuildQueue;
 use gitvault_pages::engine::reader::{PagesSiteReader, SiteDirectory, SiteReader, SiteRef};
 use gitvault_pages::engine::runner::BuildRunner;
 use gitvault_pages::engine::source::GitSourceTree;
-use gitvault_pages::engine::statuses::{EngineDeployer, MemDeploymentStatuses};
+use gitvault_pages::engine::statuses::EngineDeployer;
 use gitvault_pages::engine::store::{FsSiteStore, MemSiteStore, SiteStore};
 use gitvault_pages::engine::worker::{BuildWorker, BuildWorkerConfig};
-use gitvault_pages::memory::MemPagesStore;
+use sqlx::MySqlPool;
+
+use crate::stores::{AnyBuildQueue, AnyDeploymentStatuses, AnyPagesStore};
 use gitvault_pages::policy::RepoPagesFacts;
 use gitvault_pages::ports::{PagesRepoFacts, PagesStore};
 use gitvault_repos::model::Visibility;
@@ -133,15 +134,15 @@ impl SiteStore for AppSiteStore {
 /// The engine's stores.
 pub struct EngineStores {
     /// Queued builds.
-    pub queue: Arc<MemBuildQueue>,
+    pub queue: Arc<AnyBuildQueue>,
     /// Deployment statuses, by repository and deployment id.
-    pub statuses: Arc<MemDeploymentStatuses>,
+    pub statuses: Arc<AnyDeploymentStatuses>,
     /// Built sites and which one is active per site.
     pub sites: Arc<AppSiteStore>,
     /// The API's `PagesBuilder`: queues builds.
-    pub builder: QueueingBuilder<Arc<MemBuildQueue>>,
+    pub builder: QueueingBuilder<Arc<AnyBuildQueue>>,
     /// The API's `PagesDeployer`: reads and writes `statuses`.
-    pub deployer: EngineDeployer<Arc<MemDeploymentStatuses>>,
+    pub deployer: EngineDeployer<Arc<AnyDeploymentStatuses>>,
     /// The settings.
     pub settings: PagesEngineSettings,
 }
@@ -161,8 +162,27 @@ impl EngineStores {
     /// # Returns
     /// The stores.
     pub fn new(settings: PagesEngineSettings) -> Self {
-        let queue = Arc::new(MemBuildQueue::default());
-        let statuses = Arc::new(MemDeploymentStatuses::default());
+        Self::with_pool(settings, None)
+    }
+
+    /// Stores for the settings: the queue and statuses in MySQL with a
+    /// pool, in memory without.
+    ///
+    /// # Parameters:
+    /// - `settings`: the engine settings.
+    /// - `pool`: the database, if any.
+    ///
+    /// # Returns
+    /// The stores.
+    pub fn with_pool(settings: PagesEngineSettings, pool: Option<&MySqlPool>) -> Self {
+        let (queue, statuses) = match pool {
+            Some(p) => (
+                AnyBuildQueue::Mysql(gitvault_store_mysql::pages::MysqlBuildQueue::new(p.clone())),
+                AnyDeploymentStatuses::Mysql(gitvault_store_mysql::pages::MysqlDeploymentStatuses::new(p.clone())),
+            ),
+            None => (AnyBuildQueue::default(), AnyDeploymentStatuses::default()),
+        };
+        let (queue, statuses) = (Arc::new(queue), Arc::new(statuses));
         Self {
             builder: QueueingBuilder { queue: queue.clone() },
             deployer: EngineDeployer { statuses: statuses.clone() },
@@ -187,9 +207,9 @@ impl<T: std::ops::Deref<Target = Full> + Send + Sync> PagesRepoFacts for AppFact
 
 /// The build runner of the application.
 pub type AppBuildRunner =
-    BuildRunner<Arc<MemPagesStore>, AppFacts<Arc<Full>>, GitSourceTree<Git>, Arc<AppSiteStore>, Arc<MemDeploymentStatuses>, SystemClock>;
+    BuildRunner<Arc<AnyPagesStore>, AppFacts<Arc<Full>>, GitSourceTree<Git>, Arc<AppSiteStore>, Arc<AnyDeploymentStatuses>, SystemClock>;
 /// The build worker of the application.
-pub type AppBuildWorker = BuildWorker<Arc<MemBuildQueue>, AppBuildRunner, SystemClock>;
+pub type AppBuildWorker = BuildWorker<Arc<AnyBuildQueue>, AppBuildRunner, SystemClock>;
 
 impl Full {
     /// `self` with Pages engine settings (a fresh engine store).
@@ -200,7 +220,10 @@ impl Full {
     /// # Returns
     /// The application.
     pub fn with_pages(mut self, settings: PagesEngineSettings) -> Self {
-        self.repo.pages.engine = EngineStores::new(settings);
+        // The queue and statuses stay where they are (memory or MySQL).
+        let e = &mut self.repo.pages.engine;
+        e.sites = Arc::new(AppSiteStore::new(settings.root.as_deref()));
+        e.settings = settings;
         self
     }
 

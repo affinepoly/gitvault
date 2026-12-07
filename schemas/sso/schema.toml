@@ -1,0 +1,14 @@
+# Fundamental 03: one schema domain, one keyspace, one owner.
+# Organization and enterprise SSO: the rewrite's sign-in state
+# (0001: pending requests, assertion replays, recovery codes, OIDC providers)
+# and the legacy SAML tables (0002), which legacy spreads over the
+# `authentication` keyspace (db/authnd-structure.sql: organization_saml_providers,
+# business_saml_providers, external_identity_sessions,
+# organization_credential_authorizations) and `usersd` (db/structure.sql:
+# external_identities, external_identity_attributes, external_groups,
+# external_identity_group_memberships).
+owner = "sso"
+keyspace = "sso"
+sharding_key = "none"
+source = "db/authnd-structure.sql, db/structure.sql"
+tables = ["sso_pending_requests", "sso_assertion_replays", "sso_recovery_codes", "business_oidc_providers", "organization_saml_providers", "business_saml_providers", "external_identity_sessions", "organization_credential_authorizations", "external_identities", "external_identity_attributes", "external_groups", "external_identity_group_memberships"]

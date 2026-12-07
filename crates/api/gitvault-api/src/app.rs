@@ -200,6 +200,8 @@ pub struct Stores {
     pub users: Option<Arc<gitvault_store_mysql::accounts::MysqlUserStore>>,
     /// Releases and the explicit latest release.
     pub releases: AnyReleases,
+    /// Discussions and merge settings (configuration entries in legacy).
+    pub repo_settings: crate::stores::AnyRepoSettings,
 }
 
 pub struct AppState<G, H = MemHooks> {
@@ -207,7 +209,7 @@ pub struct AppState<G, H = MemHooks> {
     pub hooks: H,
     pub tx: PushDb,
     /// Discussions and merge settings (configuration entries in legacy).
-    pub repo_settings: gitvault_repos::MemRepoSettings,
+    pub repo_settings: crate::stores::AnyRepoSettings,
     pub reconcile: AnyReconcile,
     pub protections: MemProtections,
     pub rulesets: MemRulesets,
@@ -263,7 +265,7 @@ impl<G, H> AppState<G, H> {
             git,
             hooks,
             tx: PushDb { db: stores.tx, repos: repos.clone() },
-            repo_settings: Default::default(),
+            repo_settings: stores.repo_settings,
             reconcile: stores.reconcile,
             protections: MemProtections::default(),
             rulesets: MemRulesets::default(),
@@ -456,16 +458,15 @@ impl<G: GitAdapter, H: PreReceiveHooks + Send + Sync + 'static> ReposBackend for
             .is_ok_and(|refs| refs.iter().any(|r| r.name.as_str() == qualified))
     }
     async fn repo_settings(&self, repo: RepoId) -> gitvault_repos::RepoSettings {
-        self.repo_settings.get(repo)
+        self.repo_settings.get(repo).await.unwrap_or_else(|_| gitvault_repos::RepoSettings::defaults())
     }
     async fn save_repo_settings(
         &self,
         repo: RepoId,
-        _before: &gitvault_repos::RepoSettings,
+        before: &gitvault_repos::RepoSettings,
         after: &gitvault_repos::RepoSettings,
     ) -> Result<(), String> {
-        self.repo_settings.put(repo, after.clone());
-        Ok(())
+        self.repo_settings.put(repo, before, after).await.map_err(|e| format!("{e:?}"))
     }
 }
 

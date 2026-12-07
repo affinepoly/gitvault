@@ -38,13 +38,13 @@ Inventory produced on 2026-12-06 against `main` at `fa730cb`, by reading `/work/
 | gitvault-activity | EventStore, ActivityDirectory | none | none | **yes** |
 | gitvault-audit | AuditRecorder, AuditSearch | none | none (legacy audit storage is external) | **yes** |
 | gitvault-billing, gitvault-billing-usage | Entitlements, UsageStore, BudgetStore, ... | none | none (legacy `billing-structure.sql`: 35 tables) | **yes** |
-| gitvault-commit-comments | CommitCommentStore, CommitCommentReactionStore | none | none | **yes** |
+| gitvault-commit-comments | CommitCommentStore, CommitCommentReactionStore | `store_mysql::commit_comments::MysqlCommitCommentStore` | issues_pull_requests/0005 (`commit_comments`, `commit_comment_reactions`) | no |
 | gitvault-discussions | DiscussionStore, NumberSequence | none | none (legacy: 21 tables) | **yes** |
 | gitvault-gists | GistStore, GistOwnerIndex, GistRefs, GistGit, ... | none | none (legacy `gists`, `gist_comments`, `starred_gists`, `gist_comment_edits`) | **yes** |
 | gitvault-packages | PackageStore, BlobStore, ... | none | none (legacy: 13 tables) | **yes** |
-| gitvault-pages | PagesStore, CertificateStore, ... | none | none (legacy `pages-structure.sql`: 12 tables) | **yes** |
+| gitvault-pages | PagesStore, CertificateStore, ... | `store_mysql::pages::{MysqlPagesStore, MysqlBuildQueue, MysqlDeploymentStatuses}` | pages (pages, page_builds + `warning`, page_deployments; new pages_build_jobs, pages_build_dedupe_keys, pages_deployment_statuses) | Certificates, protected domains and health checks stay in memory |
 | gitvault-projects | ProjectStore, Membership | none | none (legacy: projects 12 tables, memexes 22) | **yes** |
-| gitvault-repo-admin | StarStore, TopicStore, DeployKeyStore, AutolinkStore, InvitationStore, ... | none | `repository_invitations` and `repository_transfers` exist in `schemas/repositories`, but nothing reads them | **yes** |
+| gitvault-repo-admin | StarStore, TopicStore, DeployKeyStore, AutolinkStore, InvitationStore, ... | `store_mysql::repo_admin::*` | repo_admin (public_keys, stars, topics, repository_topics, key_links), repositories (repository_invitations) | Transfers and the network/fork ports are not persisted | **yes** |
 | gitvault-review-comments | CommentStore, DiffSource | none for this port (only `MysqlPullStore` touches review tables) | issues_pull_requests | **yes** |
 | gitvault-search | SearchBackend, Directory, RepoAccess | none | none (legacy uses Elasticsearch) | **yes** |
 | gitvault-security | AdvisoryDatabase, CodeScanningEngine, SecretDetector | none | none | **yes** |
@@ -53,7 +53,7 @@ Inventory produced on 2026-12-06 against `main` at `fa730cb`, by reading `/work/
 
 **Count:** 28 domain crates.
 - With at least one MySQL adapter: repos, users, orgs, authz, auth, apps, issues, timeline, pulls, checks, notify and webhooks, plus core/jobs.
-- In-memory only (15): actions, activity, audit, billing, billing-usage, commit-comments, discussions, gists, packages, pages, projects, repo-admin, search, security and wikis.
+- In-memory only (12): actions, activity, audit, billing, billing-usage, discussions, gists, packages, projects, search, security and wikis.
 
 ## 3. Legacy tables by domain vs Rust schemas
 
@@ -115,7 +115,8 @@ The server prints this list at startup. Every legacy keyspace is one database: e
 |---|---|---|
 | repositories | `repos::MysqlRepoStore` (default branch from the bare repo's `HEAD`) | `gitvault_api::stores::AnyRepos` |
 | accounts (users, organizations, emails) | `repos::MysqlAccounts`, `accounts::MysqlUserStore`, `accounts::MysqlOrgStore` | `AnyAccounts`, `AnyOrgs`, `Stores::users` |
-| abilities | `accounts::MysqlAbilityStore` (org base permission is not supported) | `AnyAbilities` |
+| abilities | `accounts::MysqlAbilityStore` (org base permission is the organization's `default_repository_permission` entry: `read` deletes it, `none`/`write`/`admin` are stored) | `AnyAbilities` |
+| repository settings (discussions, merge settings) | `repos::MysqlRepoSettings` over `configuration_entries` with legacy's keys and values (module docs list them); `use_squash_pr_title_as_default` is derived from a `PR_TITLE` squash title, as legacy serializes it | `gitvault_api::stores::AnyRepoSettings` |
 | tokens | `credentials::MysqlTokenStore` | `AnyTokens` |
 | sign-in (passwords, sessions, two-factor, passkeys, counters) | `signin::MysqlSignInStore` (`schemas/signin`); password resets revoke tokens through `MysqlTokenStore::revoke_all_for_actor` | `gitvault_app::stores::AnySignInStore` |
 | ref history and outbox | `MysqlTransactional` | `AnyTx` |
@@ -128,7 +129,14 @@ The server prints this list at startup. Every legacy keyspace is one database: e
 | review comments (threads, comments, reactions) | `review_comments::MysqlCommentStore` | `AnyReviewComments` |
 | webhooks (hooks, delivery queue, delivery log) | `webhooks::MysqlHookStore` (config encrypted with the `GITVAULT_SECRETS_KEYRING` codec, `Persistence::with_codec`), `webhooks::MysqlDeliveryQueue`, `webhooks::MysqlDeliveryLog` | `mount::repo::webhooks::{AppHookStore, AppQueue, AppLog}` |
 | releases, latest release, release assets | `releases::MysqlReleaseStore` (`releases`, `repository_latest_releases`), `releases::MysqlAssetStore` (`release_assets`); asset content in `LocalFsBlobStore` under `GITVAULT_LFS_ROOT` (in memory without it) | `gitvault_api::stores::AnyReleases`, `mount::repo::release_assets::{AppAssets, AppBlobs}` |
-| commit comments, checks, apps, notifications, gists, repo admin, and every other domain | in memory (EPHEMERAL) | none yet |
+| commit comments and reactions | `commit_comments::MysqlCommitCommentStore` | `gitvault_app::stores::AnyCommitComments` |
+| statuses, check suites and runs, deployments | `checks::MysqlStatusStore`, `MysqlCheckStore`, `MysqlDeploymentStore` | `gitvault_app::mount::repo::checks::{AppStatuses, AppChecks, AppDeployments}` |
+| notifications (subscriptions, watching, inbox entries) | `notify::MysqlNotifyStore` | `gitvault_app::mount::collab::notify::{AppSubscriptions, AppEntries}` |
+| SSO (SAML providers, identities and attributes, groups, credential authorizations, SSO sessions) | `sso::MysqlSsoStore` over the legacy SAML tables (`schemas/sso/0002_saml_identities.sql`); provider secrets and `hashed_token` are not modelled (module docs) | `gitvault_app::stores::AnySso` |
+| repository admin (deploy keys, stars, topics, autolinks, invitations) | `repo_admin::{MysqlDeployKeys, MysqlStars, MysqlTopics, MysqlAutolinks, MysqlInvitations}` (`schemas/repo_admin`, `repository_invitations`) | `gitvault_app::stores::{AnyDeployKeys, AnyStars, AnyTopics, AnyAutolinks, AnyInvitations}` |
+| Git LFS object metadata and locks | `lfs::MysqlLfs` (`media_blobs`; `lfs_locks` is new, legacy keeps locks outside MySQL) | `gitvault_app::stores::{AnyLfsObjects, AnyLfsLocks}` |
+| Pages (sites, builds, deployment records, build queue, deployment statuses) | `pages::{MysqlPagesStore, MysqlBuildQueue, MysqlDeploymentStatuses}` (`schemas/pages`; the queue and status tables are new, legacy keeps them in its builder and deployer services) | `gitvault_app::stores::{AnyPagesStore, AnyBuildQueue, AnyDeploymentStatuses}` |
+| apps, gists, transfers, and every other domain | in memory (EPHEMERAL) | none yet |
 
 The collab outbox (`gitvault_app::mount::collab::outbox`) stays in process. On MySQL, the ref-update envelopes are the worker's to relay, so the in-process relay sees none of them, and push activity events and search updates from pushes are not produced by the server alone. The repository settings store (`has_discussions`, merge settings) is still in memory. The issues search index is in memory too; on MySQL the server rebuilds it from the stored issues and pull requests at startup (`Full::reindex_search`). On MySQL the API queues pings, test pushes and redeliveries on `hook_delivery_jobs`, which `gitvault-worker` (or the in-process worker, `GITVAULT_IN_PROCESS_DELIVERY`) sends and records in `hook_deliveries`; the delivery endpoints read that log (cursors are `c<offset>`), and a hook's `last_response` is its latest attempt (`Hook::StatusLoader`). The in-process consumer keeps its processed outbox ids in memory. Review threads store the merge base they were placed on (`original_base_commit_id`) and fill `original_positioning`/`latest_positioning` as legacy does at creation; review comment reactions are in `pull_request_review_comment_reactions` (schemas/issues_pull_requests/0004). Mutating requests run in their own task (`gitvault_app::completion`), so a client that disconnects does not cancel a write halfway.
 

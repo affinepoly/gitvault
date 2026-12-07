@@ -1,6 +1,6 @@
 //! MySQL adapters for the GitVault ports, one module per domain
-//! ([`accounts`], [`checks`], [`credentials`], [`issues`], [`jobs`],
-//! [`notify`], [`pulls`], [`releases`], [`repos`], [`review_comments`], [`sso`], [`webhooks`]), over the tables in
+//! ([`accounts`], [`checks`], [`commit_comments`], [`credentials`], [`issues`], [`jobs`],
+//! [`notify`], [`pages`], [`pulls`], [`releases`], [`repo_admin`], [`lfs`], [`repos`], [`review_comments`], [`sso`], [`webhooks`]), over the tables in
 //! `schemas/`. The crate root holds what they share: [`map_error`], the
 //! `Transactional` and `OutboxSource` implementation ([`MysqlTransactional`])
 //! and [`MysqlProtectionStore`].
@@ -33,20 +33,28 @@ pub use protection::{MysqlProtectionStore, ProtectedBranchRow, ProtectionChildre
 pub mod accounts;
 #[cfg(feature = "checks")]
 pub mod checks;
+#[cfg(feature = "commit_comments")]
+pub mod commit_comments;
 #[cfg(feature = "credentials")]
 pub mod credentials;
 #[cfg(feature = "issues")]
 pub mod issues;
 #[cfg(feature = "jobs")]
 pub mod jobs;
+#[cfg(feature = "lfs")]
+pub mod lfs;
 #[cfg(feature = "notify")]
 pub mod notify;
+#[cfg(feature = "pages")]
+pub mod pages;
 #[cfg(feature = "pulls")]
 pub mod pulls;
 #[cfg(feature = "repos")]
 pub mod repos;
 #[cfg(feature = "releases")]
 pub mod releases;
+#[cfg(feature = "repo_admin")]
+pub mod repo_admin;
 #[cfg(feature = "review_comments")]
 pub mod review_comments;
 #[cfg(feature = "signin")]

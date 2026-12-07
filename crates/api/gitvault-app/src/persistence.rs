@@ -47,6 +47,7 @@ impl Domain {
     /// Every domain with a store, in the order the server logs them.
     pub const ALL: &'static [Domain] = &[
         Domain::new("repositories", true, true),
+        Domain::new("repository settings (discussions, merge settings)", true, true),
         Domain::new("accounts (users, organizations, emails)", true, true),
         Domain::new("abilities (collaborators, org roles, teams)", true, true),
         Domain::new("tokens (OAuth and personal access tokens)", true, true),
@@ -59,18 +60,19 @@ impl Domain {
         Domain::new("rulesets", true, true),
         Domain::new("pull requests and reviews", true, true),
         Domain::new("review comments", true, true),
-        Domain::new("commit comments", false, false),
-        Domain::new("checks, statuses and deployments", false, false),
+        Domain::new("commit comments", true, true),
+        Domain::new("checks, statuses and deployments", true, true),
         Domain::new("apps and installations", false, false),
         Domain::new("webhooks (hooks, delivery queue and log)", true, true),
-        Domain::new("notifications", false, false),
+        Domain::new("notifications (subscriptions, watching, inbox)", true, true),
         Domain::new("releases and release assets (content under GITVAULT_LFS_ROOT)", true, true),
         Domain::new("gists", false, false),
-        Domain::new("repository admin (stars, topics, deploy keys, invitations, transfers)", false, false),
+        Domain::new("repository admin (deploy keys, stars, topics, autolinks, invitations)", true, true),
+        Domain::new("git LFS objects and locks (content under GITVAULT_LFS_ROOT)", true, true),
         Domain::new("discussions", false, false),
         Domain::new("projects", false, false),
         Domain::new("packages", false, false),
-        Domain::new("pages", false, false),
+        Domain::new("pages (sites, builds, deployments, build queue, deployment statuses; built files under the Pages root)", true, true),
         Domain::new("wikis", false, false),
         Domain::new("actions", false, false),
         Domain::new("activity events", false, false),
@@ -81,7 +83,7 @@ impl Domain {
         Domain::new("security", false, false),
         Domain::new("moderation (blocks, interaction limits)", false, false),
         Domain::new("migrations", false, false),
-        Domain::new("sso and scim", false, false),
+        Domain::new("sso and scim (SAML providers, identities, groups, credential authorizations, sessions)", true, true),
     ];
 }
 
@@ -273,6 +275,9 @@ impl Persistence {
                 tokio::runtime::Handle::current(),
             )),
             users: Some(Arc::new(MysqlUserStore::new(UserPools { users: pool.clone(), ballast: pool.clone() }))),
+            repo_settings: gitvault_api::stores::AnyRepoSettings::Mysql(
+                gitvault_store_mysql::repos::MysqlRepoSettings::new(repo_pools.clone()),
+            ),
             releases: gitvault_api::stores::AnyReleases::Mysql(gitvault_store_mysql::releases::MysqlReleaseStore::new(
                 pool.clone(),
             )),

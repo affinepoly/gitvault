@@ -168,3 +168,67 @@ async fn loads_repository_and_matching_org_rulesets() {
     assert_eq!(rs.rulesets[1].bypass_actors[0].kind, BypassActorKind::RepositoryRole(RepoRole::Maintain));
     assert_eq!(rs.default_branch, None);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
+async fn repository_settings_round_trip_over_configuration_entries() {
+    use gitvault_repos::RepoSettings;
+    use gitvault_store_mysql::repos::MysqlRepoSettings;
+
+    let pools = fresh().await;
+    exec(&pools.users, "INSERT INTO users (id, login, display_login, type, created_at, updated_at) VALUES (9, 'acme', 'acme', 'Organization', NOW(), NOW())").await;
+    let store = MysqlRepoStore::new(pools.clone());
+    let id = store.allocate_id().await.unwrap();
+    let net = store.allocate_network().await.unwrap();
+    store.insert(repo(id, net, "web")).await.unwrap();
+    let settings = MysqlRepoSettings::new(pools.clone());
+
+    let before = settings.get(id).await.unwrap();
+    assert_eq!(before, RepoSettings::defaults());
+    let after = RepoSettings {
+        has_discussions: true,
+        allow_merge_commit: false,
+        allow_auto_merge: true,
+        delete_branch_on_merge: true,
+        squash_merge_commit_title: "PR_TITLE",
+        squash_merge_commit_message: "BLANK",
+        use_squash_pr_title_as_default: true,
+        ..before.clone()
+    };
+    settings.put(id, &before, &after).await.unwrap();
+    assert_eq!(settings.get(id).await.unwrap(), after);
+    let rows: Vec<(String, String, bool)> = sqlx::query_as(
+        "SELECT name, value, final FROM configuration_entries WHERE target_type = 'Repository' AND target_id = ? ORDER BY name",
+    )
+    .bind(id.get())
+    .fetch_all(&pools.configurations)
+    .await
+    .unwrap();
+    let rows: Vec<(&str, &str, bool)> = rows.iter().map(|(n, v, f)| (n.as_str(), v.as_str(), *f)).collect();
+    assert_eq!(
+        rows,
+        vec![
+            ("allow_auto_deleting_branches", "true", true),
+            ("auto_merge", "true", false),
+            ("discussions.enable", "true", true),
+            ("merge_commits_disabled", "true", false),
+            ("squash_merge_commit_message", "BLANK", false),
+            ("squash_merge_commit_title", "PR_TITLE", false),
+        ]
+    );
+
+    // Allowing merge commits again deletes the entry; turning discussions
+    // off writes "false".
+    let back = RepoSettings { allow_merge_commit: true, has_discussions: false, ..after.clone() };
+    settings.put(id, &after, &back).await.unwrap();
+    assert_eq!(settings.get(id).await.unwrap(), back);
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM configuration_entries WHERE name = 'merge_commits_disabled'")
+        .fetch_one(&pools.configurations)
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+
+    // A final owner entry wins over the repository's own.
+    exec(&pools.configurations, "INSERT INTO configuration_entries (target_id, target_type, updater_id, name, value, final, created_at, updated_at) VALUES (9, 'User', 9, 'auto_merge', 'false', 1, NOW(), NOW())").await;
+    assert!(!settings.get(id).await.unwrap().allow_auto_merge);
+}

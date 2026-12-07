@@ -330,6 +330,29 @@ impl MysqlCheckStore {
         load_runs(&mut conn, repo, suite_ids).await
     }
 
+    /// One check run by id (`Checks.domain.check_runs.for_id(id,
+    /// repository_id:)`).
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository.
+    /// - `id`: the run id.
+    ///
+    /// # Returns
+    /// The run, or `None` when the repository has no such run.
+    ///
+    /// # Errors
+    /// The query's storage error, or bad legacy data.
+    pub async fn run(&self, repo: RepoId, id: u64) -> Result<Option<CheckRun>, StorageError> {
+        let suite: Option<u64> = sqlx::query_scalar("SELECT check_suite_id FROM check_runs WHERE id = ? AND repository_id = ?")
+            .bind(id)
+            .bind(repo.get())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(se(RUNS))?;
+        let Some(suite) = suite else { return Ok(None) };
+        Ok(self.runs_impl(repo, &[suite]).await?.into_iter().find(|r| r.id == id))
+    }
+
     async fn save_suite_impl(&self, s: &CheckSuite) -> Result<CheckSuite, StorageError> {
         let mut conn = self.pool.acquire().await.map_err(se(SUITES))?;
         let id = write_suite(&mut conn, s, now_secs()).await?;

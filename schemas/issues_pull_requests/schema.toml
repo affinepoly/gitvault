@@ -4,5 +4,5 @@ owner = "issues"
 keyspace = "issues_pull_requests"
 sharding_key = "repository_id"   # legacy keyspace is sharded -80/80- (db/vschema/issues-pull-requests.json)
 source = "db/issues-pull-requests-structure.sql"
-# Issue-side tables (0001_issues.sql) and deployments (0003_deployments.sql). `pinned_issues` from db/collab-structure.sql. Pull request tables are listed by 0002's owner.
-tables = ["issues", "labels", "issues_labels", "milestones", "repository_milestones_sequences", "assignments", "issue_comments", "issue_comment_edits", "issue_reactions", "issue_comment_reactions", "issue_events", "issue_event_details", "sub_issues", "sub_issue_lists", "pinned_issues", "deployments", "deployment_statuses"]
+# Issue-side tables (0001_issues.sql), deployments (0003_deployments.sql) and commit comments (0005_commit_comments.sql). `pinned_issues` from db/collab-structure.sql. Pull request tables are listed by 0002's owner.
+tables = ["issues", "labels", "issues_labels", "milestones", "repository_milestones_sequences", "assignments", "issue_comments", "issue_comment_edits", "issue_reactions", "issue_comment_reactions", "issue_events", "issue_event_details", "sub_issues", "sub_issue_lists", "pinned_issues", "deployments", "deployment_statuses", "commit_comments", "commit_comment_reactions"]

@@ -14,7 +14,7 @@ use axum::Router;
 
 use gitvault_audit::MemAuditLog;
 use gitvault_api_scim::ScimBackend;
-use gitvault_sso::memory::{MemFacts, MemInvitations, MemSso};
+use gitvault_sso::memory::{MemFacts, MemInvitations};
 
 use super::sso::{ScopeGrants, UserNames};
 use crate::state::Full;
@@ -27,7 +27,7 @@ pub struct Stores {
 impl ScimBackend for Full {
     type Api = Full;
     type Orgs = AnyOrgs;
-    type Sso = MemSso;
+    type Sso = crate::stores::AnySso;
     type Facts = MemFacts;
     type Directory = UserNames;
     type Invitations = MemInvitations;
@@ -40,7 +40,7 @@ impl ScimBackend for Full {
     fn orgs(&self) -> &AnyOrgs {
         &self.core.orgs
     }
-    fn sso(&self) -> &MemSso {
+    fn sso(&self) -> &crate::stores::AnySso {
         &self.people.sso.sso
     }
     fn facts(&self) -> &MemFacts {

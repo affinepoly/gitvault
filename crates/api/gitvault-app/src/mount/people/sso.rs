@@ -5,7 +5,7 @@
 //! are the core accounts with accounts' profile names; credential facts
 //! ([`TokenFacts`]) are the core token store; audit events go to the
 //! group's one audit log. The SAML providers, identities and authorizations
-//! (`MemSso`), the plan facts (`MemFacts`) and unaffiliated enterprise
+//! (`crate::stores::AnySso`: in memory, or MySQL), the plan facts (`MemFacts`) and unaffiliated enterprise
 //! members are in memory here.
 //!
 //! Account permissions of narrowing credentials (`AccountGrantPolicy`,
@@ -24,7 +24,7 @@ use axum::Router;
 
 use gitvault_sso::access::{Account as SsoAccount, AccountGrantPolicy, AccountPermission};
 use gitvault_sso::credential::{CredentialFacts, CredentialRef};
-use gitvault_sso::memory::{MemFacts, MemSso};
+use gitvault_sso::memory::MemFacts;
 use gitvault_sso::store::{CredentialDirectory, Directory};
 use gitvault_api_sso::memory::MemEnterpriseMembers;
 use gitvault_api_sso::{SsoBackend, SsoSettings};
@@ -42,7 +42,8 @@ use crate::state::{Core, Full};
 
 /// SSO state shared by sso and scim.
 pub struct Stores {
-    pub sso: MemSso,
+    /// In memory, or the legacy SAML tables (`crate::state::Full::with_persistence`).
+    pub sso: crate::stores::AnySso,
     pub facts: MemFacts,
     pub names: UserNames,
     pub credentials: TokenFacts,
@@ -54,7 +55,7 @@ pub struct Stores {
 impl Stores {
     pub fn new(core: &Arc<Core>, accounts: &super::accounts::Stores) -> Self {
         Self {
-            sso: MemSso::new(),
+            sso: crate::stores::AnySso::default(),
             facts: MemFacts::default(),
             names: UserNames { users: accounts.users.store.clone(), details: accounts.details.clone() },
             credentials: TokenFacts(core.clone()),
@@ -136,7 +137,7 @@ impl AccountGrantPolicy for ScopeGrants {
 impl SsoBackend for Full {
     type Api = Full;
     type Orgs = AnyOrgs;
-    type Sso = MemSso;
+    type Sso = crate::stores::AnySso;
     type Facts = MemFacts;
     type Directory = UserNames;
     type Credentials = TokenFacts;
@@ -150,7 +151,7 @@ impl SsoBackend for Full {
     fn orgs(&self) -> &AnyOrgs {
         &self.core.orgs
     }
-    fn sso(&self) -> &MemSso {
+    fn sso(&self) -> &crate::stores::AnySso {
         &self.people.sso.sso
     }
     fn facts(&self) -> &MemFacts {

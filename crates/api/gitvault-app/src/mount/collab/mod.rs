@@ -71,7 +71,6 @@ use gitvault_api::auth::AuthOutcome;
 use gitvault_api::response::ApiError;
 use gitvault_api::shared::request::Authed;
 use gitvault_activity::memory::MemEventStore;
-use gitvault_commit_comments::memory::MemCommitComments;
 use gitvault_api_commit_comments::CommitCommentSettings;
 use gitvault_discussions::{DiscussionService, IssueSequence, MemDiscussionStore};
 use gitvault_api_discussions::DiscussionsConfig;
@@ -111,7 +110,7 @@ pub struct Stores {
     pub timeline: timeline::Stores,
     /// Pull request review comments (pull requests are `pulls`).
     pub review_comments: crate::stores::AnyReviewComments,
-    pub commit_comments: MemCommitComments,
+    pub commit_comments: crate::stores::AnyCommitComments,
     pub commit_comment_settings: CommitCommentSettings,
     /// Notification entries and subscriptions.
     pub notify: notify::Stores,
@@ -199,9 +198,17 @@ impl Stores {
                 ),
                 None => review_comments::store(),
             },
-            commit_comments: MemCommitComments::default(),
+            commit_comments: match mysql {
+                Some(m) => crate::stores::AnyCommitComments::Mysql(
+                    gitvault_store_mysql::commit_comments::MysqlCommitCommentStore::new(m.pool.clone()),
+                ),
+                None => crate::stores::AnyCommitComments::Memory(Default::default()),
+            },
             commit_comment_settings: commit_comments::settings(core),
-            notify: notify::Stores::default(),
+            notify: match mysql {
+                Some(m) => notify::Stores::mysql(&m.pool),
+                None => notify::Stores::default(),
+            },
             events: MemEventStore::default(),
             search: MemorySearchBackend::new(),
             projects: MemProjects::new(),

@@ -348,3 +348,36 @@ async fn concurrent_successes_leave_exactly_one_active() {
     }
     assert_eq!(active, 1);
 }
+
+#[tokio::test]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
+async fn reads_by_sha_run_id_and_deployment_listing() {
+    let pool = fresh_pool().await;
+    let statuses = MysqlStatusStore::new(pool.clone());
+    let a = statuses.insert(&valid("ci", CommitState::Pending), 1_700_000_000).await.unwrap();
+    let b = statuses.insert(&valid("lint", CommitState::Success), 1_700_000_010).await.unwrap();
+    assert_eq!(statuses.for_sha(repo(), &sha('a')).await.unwrap(), vec![b, a], "newest first");
+    assert!(statuses.for_sha(repo(), &sha('b')).await.unwrap().is_empty());
+
+    let checks = MysqlCheckStore::new(pool.clone());
+    let s = checks.save_suite(&suite()).await.unwrap();
+    let r = checks.save_run(&run(s.id, "build", CheckStatus::InProgress, None)).await.unwrap();
+    assert_eq!(checks.run(repo(), r.id).await.unwrap().map(|x| x.id), Some(r.id));
+    assert!(checks.run(RepoId::new(99).unwrap(), r.id).await.unwrap().is_none());
+
+    let deployments = MysqlDeploymentStore::new(pool.clone());
+    let d1 = deployments.save_deployment(&deployment("staging", 100)).await.unwrap();
+    let d2 = deployments.save_deployment(&deployment("production", 200)).await.unwrap();
+    create_deployment_status(&deployments, repo(), d1.id, new_status("success"), 300).await.unwrap();
+    let ids: Vec<u64> = deployments.list(repo()).await.unwrap().iter().map(|d| d.id).collect();
+    assert_eq!(ids, [d2.id, d1.id]);
+    assert!(deployments.delete(repo(), d1.id).await.unwrap());
+    assert!(!deployments.delete(repo(), d1.id).await.unwrap());
+    assert!(deployments.deployment(repo(), d1.id).await.unwrap().is_none());
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM deployment_statuses WHERE deployment_id = ?")
+        .bind(d1.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0, "statuses go with the deployment");
+}

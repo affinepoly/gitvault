@@ -1,6 +1,7 @@
 //! MySQL implementations of the SSO sign-in ports of `gitvault-sso`
 //! (`LoginStateStore`, `RecoveryCodeStore`, `OidcProviderStore`), over the
-//! tables of `schemas/sso/0001_sso.sql` (repository root).
+//! tables of `schemas/sso/0001_sso.sql` (repository root), and of its
+//! `SsoStore` over the legacy SAML tables ([`saml`]).
 //!
 //! Single use is decided by the database: taking a pending request and
 //! redeeming a recovery code are `DELETE`s whose affected-row count
@@ -16,6 +17,10 @@ use sqlx::mysql::MySqlRow;
 use sqlx::{MySqlPool, Row};
 
 use crate::map_error;
+
+pub mod saml;
+
+pub use saml::MysqlSsoStore;
 
 /// The SSO sign-in stores in MySQL.
 #[derive(Clone)]

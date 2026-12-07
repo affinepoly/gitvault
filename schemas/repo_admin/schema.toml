@@ -1,0 +1,14 @@
+# Fundamental 03: one schema domain, one keyspace, one owner.
+# Repository administration (deploy keys, stars, topics, autolinks) and Git
+# LFS metadata. Legacy spreads these over several keyspaces:
+#   authentication (db/authnd-structure.sql): public_keys
+#   main cluster   (db/structure.sql):        stars, topics, media_blobs
+#   repositories   (db/repositories-structure.sql): repository_topics
+#   collab         (db/collab-structure.sql): key_links
+#   new (0002; legacy keeps LFS locks outside MySQL): lfs_locks
+# Invitations and transfers are in schemas/repositories.
+owner = "repositories"
+keyspace = "repo_admin"
+sharding_key = "none"
+source = "db/authnd-structure.sql, db/structure.sql, db/repositories-structure.sql, db/collab-structure.sql"
+tables = ["public_keys", "stars", "topics", "media_blobs", "repository_topics", "key_links", "lfs_locks"]
