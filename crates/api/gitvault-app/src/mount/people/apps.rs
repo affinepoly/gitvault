@@ -120,7 +120,8 @@ impl AppRegistry {
         Ok(())
     }
 
-    fn all_installations(&self) -> Vec<Installation> {
+    /// Every live installation.
+    pub fn all_installations(&self) -> Vec<Installation> {
         let ids: BTreeSet<InstallationId> = self.facts.lock().unwrap().installations.keys().copied().collect();
         ids.into_iter().filter_map(|id| now_ready(self.inner.get_installation(id))?.ok()?).collect()
     }
@@ -211,6 +212,11 @@ pub struct AppsPeople {
 }
 
 impl AppsPeople {
+    /// The app registry (apps and installations).
+    pub fn registry(&self) -> &AppRegistry {
+        &self.registry
+    }
+
     fn core_account(&self, a: Account) -> Option<gitvault_repos::model::Account> {
         let row = self.core.accounts.by_id(a.id)?;
         let matches = match a.kind {

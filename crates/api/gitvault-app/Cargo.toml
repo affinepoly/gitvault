@@ -53,6 +53,7 @@ gitvault-release-assets = { path = "../../domain/gitvault-release-assets" }
 gitvault-dependency-graph = { path = "../../domain/gitvault-dependency-graph" }
 gitvault-packages = { path = "../../domain/gitvault-packages" }
 gitvault-actions = { path = "../../domain/gitvault-actions" }
+gitvault-environments = { path = "../../domain/gitvault-environments" }
 gitvault-pages = { path = "../../domain/gitvault-pages" }
 gitvault-signin = { path = "../../domain/gitvault-signin" }
 gitvault-secrets = { path = "../../core/gitvault-secrets" }
@@ -62,6 +63,7 @@ ring = "0.17"
 gitvault-api-protection = { path = "../gitvault-api-protection" }
 gitvault-api-accounts = { path = "../gitvault-api-accounts" }
 gitvault-api-actions = { path = "../gitvault-api-actions" }
+gitvault-api-environments = { path = "../gitvault-api-environments" }
 gitvault-api-activity = { path = "../gitvault-api-activity" }
 gitvault-api-apps = { path = "../gitvault-api-apps" }
 gitvault-api-archives = { path = "../gitvault-api-archives" }

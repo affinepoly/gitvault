@@ -3,7 +3,8 @@
 //! in-memory stores ([`gitvault_api_actions::store_routes`]).
 //!
 //! Authorization is the core's: `ReadActions` / `WriteActions`,
-//! `ReadSecrets` / `WriteSecrets`, `ReadVariables` / `WriteVariables`, and
+//! `ReadSecrets` / `WriteSecrets`, `ReadVariables` / `WriteVariables`,
+//! `ReadEnvironments` / `WriteEnvironments` (environment credentials), and
 //! `AdminRepo` for runners and settings, through [`Full`]'s `AppAuthz`
 //! (credentials narrow; a granular denial answers with its 403 message).
 //!
@@ -21,11 +22,11 @@
 //! - runner registration and removal tokens: the only signer is the
 //!   unsigned `user:scope:expiry` fake; [`NoServices`] signs nothing;
 //! - run log downloads: the results service has no adapter, and
-//!   `:read_actions_downloads` (never public) is not a core action;
-//! - environment secrets and variables: legacy needs the granular
-//!   `environments` permission (`roles.rb:3958-3984`, `4246-4272`), which
-//!   the core does not model; `ReadSecrets` would let a token with only
-//!   `secrets` through.
+//!   `:read_actions_downloads` (never public) is not a core action.
+//!
+//! Environment secrets and variables are served: `ReadEnvironments` /
+//! `WriteEnvironments` (granular `environments`), with environments from
+//! `super::environments`.
 //!
 //! Nothing registers runners or starts runs yet, so the run, job, artifact
 //! and runner stores start empty.
@@ -47,6 +48,7 @@ use gitvault_api_actions::{ActionsBackend, MemActionsStore, WorkflowDispatcher};
 use gitvault_auth::TokenAuthenticator;
 use gitvault_api::stores::{AnyRepos, AnyTokens};
 use gitvault_core::ids::RepoId;
+use gitvault_core::StorageError;
 
 use crate::state::Full;
 
@@ -207,6 +209,12 @@ impl ActionsBackend for Full {
     }
     fn repository_json(&self, repo: RepoId) -> Value {
         super::simple_repository_json(self, repo).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null)
+    }
+    /// The environments of `gitvault-api-environments`.
+    fn environment_id(&self, repo: u64, name: String) -> impl Future<Output = Result<Option<u64>, StorageError>> + Send + '_ {
+        use gitvault_environments::EnvironmentStore;
+        let found = self.repo.environments.environments.find(repo, name);
+        async move { Ok(found.await?.map(|e| e.id)) }
     }
 }
 

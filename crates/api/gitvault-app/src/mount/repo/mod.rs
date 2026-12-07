@@ -8,8 +8,9 @@
 //! transfers to another user are refused), [`dependency_graph`],
 //! [`packages`], [`pages`] (sites and builds; the health check and
 //! deployments are held back), [`migrations`] (exports only), [`actions`]
-//! (store routes: no dispatch, run mutations, runner tokens, log downloads
-//! or environment secrets and variables), [`webhooks`] (repository and
+//! (store routes: no dispatch, run mutations, runner tokens or log
+//! downloads), [`environments`] (deployment environments; their secrets
+//! and variables are Actions routes), [`webhooks`] (repository and
 //! organization hooks).
 //!
 //! Not mounted:
@@ -36,6 +37,7 @@ pub mod archives;
 pub mod checks;
 pub mod contents;
 pub mod dependency_graph;
+pub mod environments;
 pub mod migrations;
 pub mod packages;
 pub mod pages;
@@ -57,6 +59,7 @@ pub struct Stores {
     pub pages: pages::Stores,
     pub migrations: migrations::Stores,
     pub actions: actions::Stores,
+    pub environments: environments::Stores,
     pub webhooks: webhooks::Stores,
 }
 
@@ -73,6 +76,7 @@ impl Stores {
             pages: pages::Stores::new(core),
             migrations: migrations::Stores::new(core),
             actions: actions::Stores::default(),
+            environments: environments::Stores::default(),
             webhooks: webhooks::Stores::default(),
         }
     }
@@ -92,6 +96,7 @@ pub fn routes() -> Router<Arc<Full>> {
         .merge(gitvault_api_migrations::export_routes::<Full>())
         // Store routes only: see `actions` for what is held back.
         .merge(gitvault_api_actions::store_routes::<Full>())
+        .merge(gitvault_api_environments::EnvironmentsApi::routes::<Full>())
         .merge(gitvault_api_webhooks::routes::<Full>())
 }
 

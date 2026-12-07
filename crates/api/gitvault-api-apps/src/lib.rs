@@ -34,6 +34,7 @@ use gitvault_apps::{Account, AppService, Installation, InstallationId, Integrati
 use gitvault_core::auth::Authenticator;
 use gitvault_core::{RepoId, StorageError};
 
+pub use body::app_node_id;
 pub use caller::{Caller, UserAuth};
 pub use jwt_auth::AppJwt;
 

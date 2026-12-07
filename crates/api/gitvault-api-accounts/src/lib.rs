@@ -49,7 +49,7 @@ use gitvault_core::auth::{Authenticator, Authorizer};
 use gitvault_orgs::OrgStore;
 use gitvault_users::{UserStore, UsersService};
 
-pub use body::{simple_user, team_node_id, user_hash, UserOpts, UserView};
+pub use body::{simple_user, team_hash, team_node_id, user_hash, UserOpts, UserView};
 pub use details::{AccountDetails, MemDetails, Plan, Profile, TeamDetails};
 
 /// Deployment settings.
