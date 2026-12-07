@@ -105,6 +105,8 @@ required-features = ["repos"]
 [[test]]
 name = "signin_integration"
 required-features = ["signin"]
+
+[[test]]
 name = "review_comments"
 required-features = ["review_comments"]
 
