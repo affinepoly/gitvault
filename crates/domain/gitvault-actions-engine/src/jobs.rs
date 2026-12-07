@@ -177,7 +177,9 @@ impl<S: EngineStore, L: LogStore> Engine<S, L> {
             None => None,
         };
         let secrets = if run.trust.secrets { host.job_secrets(repo, env_id).await? } else { BTreeMap::new() };
-        let vars = host.job_variables(repo, env_id).await?;
+        // Configuration variables follow secrets: runs that may not read
+        // secrets (fork pull requests) get none.
+        let vars = if run.trust.secrets { host.job_variables(repo, env_id).await? } else { BTreeMap::new() };
         let mut permissions = job.plan.permissions.clone();
         if !run.trust.write_token {
             permissions.retain(|k, _| k != "id-token");

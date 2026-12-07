@@ -345,6 +345,10 @@ fn variables(job: &Value) -> &serde_json::Map<String, Value> {
     job["variables"].as_object().unwrap()
 }
 
+fn vars_context(job: &Value) -> Vec<String> {
+    job["contextData"]["vars"]["d"].as_array().map(|a| a.iter().map(|e| e["k"].as_str().unwrap().to_owned()).collect()).unwrap_or_default()
+}
+
 fn runtime_token(job: &Value) -> String {
     job["resources"]["endpoints"][0]["authorization"]["parameters"]["AccessToken"].as_str().unwrap().to_owned()
 }
@@ -367,6 +371,7 @@ async fn runner_registers_runs_a_job_uploads_logs_and_completes() {
     assert_eq!(vars["GITHUB_TOKEN"]["isSecret"], true);
     assert_eq!(vars["DEPLOY_KEY"]["value"], "s3cr3t");
     assert_eq!(vars["DEPLOY_KEY"]["isSecret"], true);
+    assert_eq!(vars_context(&job), vec!["GREETING".to_string()], "trusted runs see configuration variables");
     assert_eq!(job["steps"].as_array().unwrap().len(), 1);
     assert!(job["resources"]["endpoints"][0]["data"].get("GenerateIdTokenUrl").is_none());
     let issued = app.host.s.lock().unwrap().issued[0].clone();
@@ -498,6 +503,7 @@ async fn fork_pull_requests_wait_for_approval_and_get_no_secrets_or_write_tokens
     let job = runner.acquire(&router).await;
     let vars = variables(&job);
     assert!(!vars.contains_key("DEPLOY_KEY"), "fork runs get no secrets");
+    assert!(vars_context(&job).is_empty(), "fork runs get no configuration variables");
     let issued = app.host.s.lock().unwrap().issued[0].clone();
     assert!(issued.permissions.values().all(|v| v == "read"), "{:?}", issued.permissions);
     assert!(!issued.permissions.contains_key("id-token"));
