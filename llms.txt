@@ -1,0 +1,28 @@
+# GitVault
+
+> GitVault is an open-source, self-hostable code hosting platform developed by AffinePoly. It is built with Rust and React and aims to provide an integrated alternative to GitHub and GitLab.
+
+GitVault is actively developed and is not yet production-complete. Some application domains still use in-memory storage, and authentication, CI/CD execution, deployment infrastructure and API compatibility are still under development. Always treat the latest roadmap and source code as the authoritative references for implementation status.
+
+Main technologies: Rust, React, TypeScript, MySQL, Git, Git LFS.
+
+Classification: open-source software; Git hosting; self-hosted developer infrastructure; GitHub alternative; GitLab alternative; Rust code hosting platform.
+
+## Canonical sources
+
+- [GitVault repository](https://github.com/affinepoly/gitvault): source code, branch `main`
+- [README](https://github.com/affinepoly/gitvault/blob/main/README.md): overview, requirements and quick start
+- [Remaining work and development roadmap](https://github.com/affinepoly/gitvault/blob/main/docs/roadmap/remaining-work.md): current status and the ordered list of remaining work
+
+## Architecture
+
+- [Rust workspace](https://github.com/affinepoly/gitvault/tree/main/crates): crates grouped into `core`, `domain`, `adapters`, `api` and `testing`
+- [Architecture documentation](https://github.com/affinepoly/gitvault/tree/main/docs/fundamentals): the fundamentals, from ref updates and storage to authorization, background jobs and deployment
+- [Design decisions](https://github.com/affinepoly/gitvault/blob/main/docs/fundamentals/13-governance-and-decision-records.md): how decisions are made and recorded
+- [Database schemas](https://github.com/affinepoly/gitvault/tree/main/schemas): MySQL migrations, one folder per domain
+
+## Development
+
+- [Development instructions](https://github.com/affinepoly/gitvault/blob/main/docs/README.md): workspace guide, building and running locally
+- [Testing and fuzzing](https://github.com/affinepoly/gitvault/blob/main/docs/testing/fuzzing.md): the web UI fuzzer; see also the [end-to-end suite](https://github.com/affinepoly/gitvault/blob/main/web/e2e/README.md)
+- [API compatibility](https://github.com/affinepoly/gitvault/blob/main/docs/parity/README.md): REST parity work, and the [list of routes not yet served](https://github.com/affinepoly/gitvault/blob/main/tools/legacy-routes/unserved.tsv)
