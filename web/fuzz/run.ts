@@ -14,6 +14,7 @@ import { BASE, OUT_ROOT, assertIsolated, detectRouting, readToken, routingMode }
 import { MODES, type Mode } from './lib/gen.ts';
 import { Aggregator, type Agg } from './lib/report.ts';
 import { generate, minimise, replay } from './lib/runner.ts';
+import { symbolicate } from './lib/sourcemap.ts';
 import { selftest } from './lib/selftest.ts';
 import { seedContent } from './lib/storedseed.ts';
 import { signature } from './lib/session.ts';
@@ -114,7 +115,11 @@ try {
     r.steps.forEach((x, i) => console.log(`  ${i + 1}. ${describe(x)}`));
     const res = await replay(browser, token, r.steps, { log, keep: true });
     const hit = r.sig ? res.findings.some((f) => signature(f) === r.sig) : false;
-    for (const f of res.findings) console.log(`  ${signature(f) === r.sig ? '>>' : '  '} [${f.kind}] step ${f.step + 1}: ${f.detail.split('\n')[0]}`);
+    for (const f of res.findings) {
+      console.log(`  ${signature(f) === r.sig ? '>>' : '  '} [${f.kind}] step ${f.step + 1}: ${f.detail.split('\n')[0]}`);
+      // -v: the whole detail with stack frames mapped to sources (needs a build with source maps).
+      if (args.verbose) console.log((await symbolicate(f.detail)).text.replace(/^/gm, '        '));
+    }
     if (res.session) {
       const shot = args.replay.replace(/\.json$/, `-replay-${runId}.png`);
       await res.session.page.screenshot({ path: shot, fullPage: false }).catch(() => {});
