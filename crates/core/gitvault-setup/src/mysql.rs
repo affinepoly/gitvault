@@ -111,7 +111,8 @@ impl MigrationStore for MysqlMigrations {
         .map_err(se("information_schema"))?;
         sqlx::raw_sql("SET FOREIGN_KEY_CHECKS = 0").execute(&mut *conn).await.map_err(se("information_schema"))?;
         for t in tables {
-            let sql = format!("DROP TABLE `{}`", t.replace('`', "``"));
+            // IF EXISTS: a table dropped since the listing is already gone.
+            let sql = format!("DROP TABLE IF EXISTS `{}`", t.replace('`', "``"));
             sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(&mut *conn).await.map_err(se("information_schema"))?;
         }
         sqlx::raw_sql("SET FOREIGN_KEY_CHECKS = 1").execute(&mut *conn).await.map_err(se("information_schema"))?;
