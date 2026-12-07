@@ -1,13 +1,12 @@
 //! Ports for what the API reads that the domain crate does not model: the
 //! display columns of workflow, run, job and artifact rows, environments,
-//! repository Actions settings, cache usage and log locations; and the Launch
+//! organization repositories and log locations; and the Launch
 //! `run_workflow` call behind workflow dispatch.
 
 use std::future::Future;
 
 use serde_json::Value;
 
-use gitvault_actions::policy::AllowedActions;
 use gitvault_actions::ports::Upstream;
 use gitvault_actions::run::{Conclusion, Status};
 use gitvault_actions::storage::Artifact;
@@ -60,39 +59,18 @@ pub struct JobDetails {
     pub runner_group_name: Option<String>,
 }
 
-/// Repository-level Actions configuration (`Configurable::ActionsPolicy`,
-/// `Configurable::ActionsRetentionLimit`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RepoActionsSettings {
-    pub enabled: bool,
-    pub allowed_actions: AllowedActions,
-    pub sha_pinning_required: bool,
-    /// The repository's own retention setting, if any.
-    pub retention_days: Option<u32>,
-    /// The owner's (org/enterprise) effective limit, if it sets one.
-    pub owner_retention_limit: Option<u32>,
-    /// `repo.organization.present?`.
-    pub in_organization: bool,
-}
-
-impl Default for RepoActionsSettings {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            allowed_actions: AllowedActions::All,
-            sha_pinning_required: false,
-            retention_days: None,
-            owner_retention_limit: None,
-            in_organization: false,
-        }
-    }
-}
-
-/// `ActionsCacheUsage.get_repo_cache_usage` (actions_cache.rb:93).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CacheUsage {
-    pub active_caches_size_in_bytes: u64,
-    pub active_caches_count: u64,
+/// A repository of an organization, as the organization endpoints list it
+/// (`org.repositories`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct OrgRepo {
+    /// The repository id.
+    pub id: u64,
+    /// `owner/name`, the sort key of `sorted_by(:full_name, "asc")`.
+    pub full_name: String,
+    /// `repo.public?`.
+    pub public: bool,
+    /// `simple_repository_hash(repo)`.
+    pub json: Value,
 }
 
 /// Rails-owned rows and settings read by the endpoints.
@@ -112,9 +90,6 @@ pub trait ActionsStore: Send + Sync {
     fn delete_artifact(&self, repo: u64, id: u64) -> impl Future<Output = Result<bool, StorageError>> + Send + '_;
     /// The environment id for a name (`find_environment!`), if it exists.
     fn environment_id(&self, repo: u64, name: String) -> impl Future<Output = Result<Option<u64>, StorageError>> + Send + '_;
-    fn settings(&self, repo: u64) -> impl Future<Output = Result<RepoActionsSettings, StorageError>> + Send + '_;
-    fn save_settings(&self, repo: u64, s: RepoActionsSettings) -> impl Future<Output = Result<(), StorageError>> + Send + '_;
-    fn cache_usage(&self, repo: u64) -> impl Future<Output = Result<CacheUsage, StorageError>> + Send + '_;
     /// A short-lived URL for the logs archive of a run attempt (`None` for the
     /// latest attempt), from the results service. `None` when no logs exist.
     fn logs_url(&self, repo: u64, run_id: u64, attempt: Option<u32>)

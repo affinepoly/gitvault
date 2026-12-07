@@ -137,22 +137,27 @@ pub const WRITE_VARIABLES: Need = Need {
 /// `forbid_message`, so the default.
 pub const READ_ENVIRONMENT_CREDENTIALS: Need = Need { action: Action::ReadEnvironments, forbid_message: DEFAULT_FORBID };
 pub const WRITE_ENVIRONMENT_CREDENTIALS: Need = Need { action: Action::WriteEnvironments, forbid_message: DEFAULT_FORBID };
-/// `:read/write_actions_runners_repo` (actions_ci_cd_errors.rb:14-15).
+/// `:read/write_actions_runners_repo` (`repo_actions_runner_reader` /
+/// `_writer`, roles.rb:670-700; actions_ci_cd_errors.rb:14-15): never
+/// public; users need admin; classic tokens `oauth_allows_access?`; granular
+/// actors `administration: read` / `write`.
 pub const READ_RUNNERS: Need = Need {
-    action: Action::AdminRepo,
+    action: Action::ReadAdministration,
     forbid_message: "You must have repository read permissions or have the repository runners fine-grained permission.",
 };
 pub const WRITE_RUNNERS: Need = Need {
-    action: Action::AdminRepo,
+    action: Action::EditRepo,
     forbid_message: "You must have repository write permissions or have the repository runners fine-grained permission.",
 };
-/// `:read/write_actions_settings_repo` (actions_ci_cd_errors.rb:20-21).
+/// `:read/write_actions_settings_repo` (`repo_actions_settings_reader` /
+/// `_writer`, roles.rb:3784-3814; actions_ci_cd_errors.rb:20-21): as the
+/// runners.
 pub const READ_SETTINGS: Need = Need {
-    action: Action::AdminRepo,
+    action: Action::ReadAdministration,
     forbid_message: "You must have repository read permissions or have the repository Actions policies fine-grained permission.",
 };
 pub const WRITE_SETTINGS: Need = Need {
-    action: Action::AdminRepo,
+    action: Action::EditRepo,
     forbid_message: "You must have repository write permissions or have the repository Actions policies fine-grained permission.",
 };
 

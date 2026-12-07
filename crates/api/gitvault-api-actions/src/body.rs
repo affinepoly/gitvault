@@ -68,3 +68,77 @@ pub fn req_str_list(m: &Map<String, Value>, key: &str) -> Result<Vec<String>, Ap
         Some(v) => Err(wrong_type(key, v, "an array")),
     }
 }
+
+/// Further body readers, in the same schema messages.
+pub struct Json;
+
+impl Json {
+    /// A required boolean.
+    ///
+    /// # Parameters:
+    /// - `m`: the body.
+    /// - `key`: the key.
+    ///
+    /// # Returns
+    /// The value.
+    ///
+    /// # Errors
+    /// The schema's 422 when missing or not a boolean.
+    pub fn req_bool(m: &Map<String, Value>, key: &str) -> Result<bool, ApiError> {
+        opt_bool(m, key)?.ok_or_else(|| missing(key))
+    }
+
+    /// An optional array of strings.
+    ///
+    /// # Parameters:
+    /// - `m`: the body.
+    /// - `key`: the key.
+    ///
+    /// # Returns
+    /// The strings, or `None` when absent or null.
+    ///
+    /// # Errors
+    /// The schema's 422 for another type.
+    pub fn opt_str_list(m: &Map<String, Value>, key: &str) -> Result<Option<Vec<String>>, ApiError> {
+        match m.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(_) => req_str_list(m, key).map(Some),
+        }
+    }
+
+    /// An optional array of integer ids.
+    ///
+    /// # Parameters:
+    /// - `m`: the body.
+    /// - `key`: the key.
+    ///
+    /// # Returns
+    /// The ids, or `None` when absent or null.
+    ///
+    /// # Errors
+    /// The schema's 422 for another type.
+    pub fn opt_ids(m: &Map<String, Value>, key: &str) -> Result<Option<Vec<u64>>, ApiError> {
+        match m.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Array(a)) => {
+                a.iter().map(|v| v.as_u64().ok_or_else(|| wrong_type(key, v, "an integer"))).collect::<Result<_, _>>().map(Some)
+            }
+            Some(v) => Err(wrong_type(key, v, "an array")),
+        }
+    }
+
+    /// A required array of integer ids.
+    ///
+    /// # Parameters:
+    /// - `m`: the body.
+    /// - `key`: the key.
+    ///
+    /// # Returns
+    /// The ids.
+    ///
+    /// # Errors
+    /// The schema's 422 when missing or of another type.
+    pub fn req_ids(m: &Map<String, Value>, key: &str) -> Result<Vec<u64>, ApiError> {
+        Self::opt_ids(m, key)?.ok_or_else(|| missing(key))
+    }
+}

@@ -9,7 +9,9 @@ publish.workspace = true
 [dependencies]
 gitvault-actions = { path = "../../domain/gitvault-actions" }
 gitvault-api = { path = "../gitvault-api" }
+gitvault-audit = { path = "../../domain/gitvault-audit" }
 gitvault-core = { path = "../../core/gitvault-core" }
+gitvault-orgs = { path = "../../domain/gitvault-orgs" }
 axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio"] }
 base64 = "0.22"
 serde = { version = "1", features = ["derive"] }

@@ -17,10 +17,11 @@ use gitvault_core::ports::RepoInfo;
 
 use crate::access::{domain, empty, enter, error_with_errors, json, paginate, respond, time_ms, with_link, Req, READ_RUNNERS, WRITE_RUNNERS};
 use crate::body;
+use crate::scope::RepoScope;
 use crate::ActionsBackend;
 
 /// `handle_runner_errors`: the runner service's status and message.
-fn upstream(u: Upstream) -> ApiError {
+pub(crate) fn upstream(u: Upstream) -> ApiError {
     match u.status {
         404 => ApiError::not_found(),
         s if (400..600).contains(&s) => ApiError::new(s, u.message.unwrap_or_else(|| gitvault_api::response::default_message(s).into())),
@@ -41,7 +42,7 @@ struct LabelBody {
 /// `actions_runner_hash` (actions_runners_dependency.rb:74-111) with every
 /// flag at its default.
 #[derive(Serialize, Clone)]
-struct RunnerBody {
+pub(crate) struct RunnerBody {
     id: u64,
     name: String,
     os: String,
@@ -54,18 +55,18 @@ fn labels(r: &Runner) -> Vec<LabelBody> {
     r.labels.iter().map(|l| LabelBody { id: 0, name: l.name.clone(), label_type: l.label_type.as_str() }).collect()
 }
 
-fn runner_body<B: ActionsBackend>(b: &B, repo: &RepoInfo, r: &Runner) -> RunnerBody {
+pub(crate) fn runner_body(disabled_by_owner: bool, r: &Runner) -> RunnerBody {
     RunnerBody {
         id: r.id,
         name: r.name.clone(),
         os: r.os.clone(),
-        status: r.status(b.repo_runners_disabled_by_owner(repo.id)).as_str(),
+        status: r.status(disabled_by_owner).as_str(),
         busy: r.current_parallelism != 0,
         labels: labels(r),
     }
 }
 
-fn labels_response(r: &Runner) -> Response {
+pub(crate) fn labels_response(r: &Runner) -> Response {
     #[derive(Serialize)]
     struct Body {
         total_count: usize,
@@ -93,6 +94,7 @@ pub async fn list<B: ActionsBackend>(State(b): State<Arc<B>>, r: Req) -> Respons
         if let Some(name) = r.q("name").filter(|n| !n.is_empty()) {
             all.retain(|x| x.name == name);
         }
+        let off = RepoScope::runners_disabled_by_owner(&*b, &repo).await?;
         let url = format!("{}/repositories/{}/actions/runners", b.config().api_base, repo.id.get());
         let (page, link) = paginate(&all, &r, url, 30, 100);
         #[derive(Serialize)]
@@ -100,7 +102,7 @@ pub async fn list<B: ActionsBackend>(State(b): State<Arc<B>>, r: Req) -> Respons
             total_count: usize,
             runners: Vec<RunnerBody>,
         }
-        let body = Body { total_count: all.len(), runners: page.iter().map(|x| runner_body(&*b, &repo, x)).collect() };
+        let body = Body { total_count: all.len(), runners: page.iter().map(|x| runner_body(off, x)).collect() };
         Ok(with_link(json(200, &body), link))
     })
     .await
@@ -111,7 +113,7 @@ pub async fn get_one<B: ActionsBackend>(State(b): State<Arc<B>>, r: Req) -> Resp
     respond(b.config(), async {
         let (_, repo) = enter(&*b, &r, READ_RUNNERS).await?;
         let x = find_runner(&*b, &repo, r.p("runner_id")).await?;
-        Ok(json(200, &runner_body(&*b, &repo, &x)))
+        Ok(json(200, &runner_body(RepoScope::runners_disabled_by_owner(&*b, &repo).await?, &x)))
     })
     .await
 }
@@ -133,7 +135,7 @@ async fn token<B: ActionsBackend>(b: &B, r: &Req, kind: RunnerTokenKind) -> Resu
         // repository_runners.rb:17-22: `deliver_error! 403, message: "Forbidden", errors: ...`.
         let settings = RepoRunnerSettings {
             repo_runners_enabled: true,
-            disabled_by_owner: b.repo_runners_disabled_by_owner(repo.id),
+            disabled_by_owner: RepoScope::runners_disabled_by_owner(b, &repo).await?,
             using_remote_auth_token: false,
         };
         if let Err(e) = check_repo_token_issuance(settings) {
@@ -172,7 +174,7 @@ pub async fn list_labels<B: ActionsBackend>(State(b): State<Arc<B>>, r: Req) -> 
     .await
 }
 
-fn custom_ids(x: &Runner) -> Vec<u64> {
+pub(crate) fn custom_ids(x: &Runner) -> Vec<u64> {
     x.labels.iter().filter(|l| l.label_type == LabelType::Custom).map(|l| l.id).collect()
 }
 

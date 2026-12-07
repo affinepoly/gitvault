@@ -19,10 +19,18 @@
 
 mod access;
 mod body;
+mod caches;
 pub mod memory;
+mod oidc;
+mod org_permissions;
+mod org_runners;
+mod org_secrets;
 pub mod ports;
+mod reply;
+mod required_workflows;
 mod runners;
 mod runs;
+mod scope;
 mod secrets;
 mod settings;
 mod workflows;
@@ -34,16 +42,28 @@ use axum::routing::{get, post, put};
 use axum::Router;
 use serde_json::Value;
 
-use gitvault_actions::ports::{CredentialStore, RunService, RunStore, RunnerService, SecretKeys, TokenSigner};
+use gitvault_actions::ports::{
+    ActionsConfigStore, CacheStore, CredentialStore, RunService, RunStore, RunnerService, SecretKeys, TokenSigner,
+};
 use gitvault_actions::run::RunFlags;
 use gitvault_api::ApiConfig;
+use gitvault_audit::AuditRecorder;
+use gitvault_orgs::OrgStore;
 use gitvault_core::auth::{Authenticator, Authorizer};
 use gitvault_core::ids::RepoId;
 use gitvault_core::ports::RepoDirectory;
 use gitvault_core::StorageError;
 
 pub use memory::{MemActionsBackend, MemActionsStore, MemDispatcher};
-pub use ports::{ActionsStore, WorkflowDispatcher};
+pub use ports::{ActionsStore, OrgRepo, WorkflowDispatcher};
+
+use caches::CachesApi;
+use oidc::OidcApi;
+use org_permissions::OrgPermissionsApi as P;
+use org_runners::OrgRunnersApi as N;
+use org_secrets::OrgSecretsApi;
+use required_workflows::RequiredWorkflowsApi as W;
+use settings::RepoSettingsApi as S;
 
 /// Everything the Actions endpoints need.
 pub trait ActionsBackend: Send + Sync + 'static {
@@ -58,6 +78,65 @@ pub trait ActionsBackend: Send + Sync + 'static {
     type Keys: SecretKeys + Send + Sync;
     type Creds: CredentialStore + Send + Sync;
     type Dispatch: WorkflowDispatcher;
+    /// Organization and repository Actions configuration.
+    type Settings: ActionsConfigStore;
+    /// The cache service.
+    type Caches: CacheStore;
+    /// Organizations (`find_org!`, owners).
+    type Orgs: OrgStore + Send + Sync;
+    /// Where settings changes are audited.
+    type Audit: AuditRecorder;
+
+    /// The Actions configuration store.
+    ///
+    /// # Returns
+    /// The store.
+    fn settings(&self) -> &Self::Settings;
+    /// The cache service.
+    ///
+    /// # Returns
+    /// The service.
+    fn caches(&self) -> &Self::Caches;
+    /// The organizations.
+    ///
+    /// # Returns
+    /// The store.
+    fn orgs(&self) -> &Self::Orgs;
+    /// The audit log.
+    ///
+    /// # Returns
+    /// The recorder.
+    fn audit(&self) -> &Self::Audit;
+    /// The organization that owns a repository.
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository.
+    ///
+    /// # Returns
+    /// The organization id; `None` for a user-owned repository.
+    fn repo_org(&self, _repo: RepoId) -> Option<u64> {
+        None
+    }
+    /// An organization's active repositories (`org.repositories`).
+    ///
+    /// # Parameters:
+    /// - `org`: the organization id.
+    ///
+    /// # Returns
+    /// The repositories, in any order.
+    fn org_repositories(&self, _org: u64) -> Vec<OrgRepo> {
+        Vec::new()
+    }
+    /// A user's login, for audit entries.
+    ///
+    /// # Parameters:
+    /// - `user_id`: the user.
+    ///
+    /// # Returns
+    /// The login, when known.
+    fn user_login(&self, _user_id: u64) -> Option<String> {
+        None
+    }
 
     fn authn(&self) -> &Self::Authn;
     fn authz(&self) -> &Self::Authz;
@@ -82,10 +161,6 @@ pub trait ActionsBackend: Send + Sync + 'static {
     /// Legacy feature flags that change run rules.
     fn run_flags(&self, _repo: RepoId) -> RunFlags {
         RunFlags::default()
-    }
-    /// `repo_self_hosted_runners_disabled_by_owner?`.
-    fn repo_runners_disabled_by_owner(&self, _repo: RepoId) -> bool {
-        false
     }
     /// `simple_user_hash(user)`. Users are not modelled here; `null`.
     fn user_json(&self, _user_id: u64) -> Value {
@@ -190,13 +265,36 @@ fn build<B: ActionsBackend>(all: bool) -> Router<Arc<B>> {
                 .delete(runners::remove_all_labels::<B>),
         )
         .route(&format!("{r}/actions/runners/{{runner_id}}/labels/{{name}}"), axum::routing::delete(runners::remove_label::<B>))
-        // repository_actions_permissions.rb, actions_cache.rb
-        .route(&format!("{r}/actions/permissions"), get(settings::get_permissions::<B>))
+        // repository_actions_permissions.rb
+        .route(&format!("{r}/actions/permissions"), get(S::get_permissions::<B>).put(S::put_permissions::<B>))
+        .route(&format!("{r}/actions/permissions/selected-actions"), get(S::get_selected::<B>).put(S::put_selected::<B>))
+        .route(&format!("{r}/actions/permissions/access"), get(S::get_access::<B>).put(S::put_access::<B>))
+        .route(&format!("{r}/actions/permissions/workflow"), get(S::get_workflow::<B>).put(S::put_workflow::<B>))
+        .route(
+            &format!("{r}/actions/permissions/fork-pr-contributor-approval"),
+            get(S::get_fork_approval::<B>).put(S::put_fork_approval::<B>),
+        )
+        .route(
+            &format!("{r}/actions/permissions/fork-pr-workflows-private-repos"),
+            get(S::get_fork_workflows::<B>).put(S::put_fork_workflows::<B>),
+        )
         .route(
             &format!("{r}/actions/permissions/artifact-and-log-retention"),
-            get(settings::get_retention::<B>).put(settings::put_retention::<B>),
+            get(S::get_retention::<B>).put(S::put_retention::<B>),
         )
-        .route(&format!("{r}/actions/cache/usage"), get(settings::cache_usage::<B>))
+        // actions_cache.rb
+        .route(&format!("{r}/actions/cache/usage"), get(CachesApi::usage::<B>))
+        .route(&format!("{r}/actions/caches"), get(CachesApi::list::<B>).delete(CachesApi::delete_by_key::<B>))
+        .route(&format!("{r}/actions/caches/{{cache_id}}"), axum::routing::delete(CachesApi::delete_by_id::<B>))
+        // repository_oidc_custom_sub_claim_template.rb
+        .route(&format!("{r}/actions/oidc/customization/sub"), get(OidcApi::get_repo::<B>).put(OidcApi::put_repo::<B>))
+        // actions_secrets.rb, actions_variables.rb: organization credentials
+        .route(&format!("{r}/actions/organization-secrets"), get(OrgSecretsApi::repo_secrets::<B>))
+        .route(&format!("{r}/actions/organization-variables"), get(OrgSecretsApi::repo_variables::<B>))
+        // required_workflows.rb
+        .route(&format!("{r}/actions/required_workflows"), get(W::repo_read::<B>))
+        .route(&format!("{r}/actions/required_workflows/{{required_workflow_id}}"), get(W::repo_read::<B>))
+        .route(&format!("{r}/actions/required_workflows/{{required_workflow_id}}/timing"), get(W::repo_read::<B>))
         // environment_secrets.rb
         .route(&format!("{r}/environments/{{environment}}/secrets/public-key"), get(secrets::public_key::<B>))
         .route(&format!("{r}/environments/{{environment}}/secrets"), get(secrets::list_secrets::<B>))
@@ -212,7 +310,8 @@ fn build<B: ActionsBackend>(all: bool) -> Router<Arc<B>> {
         .route(
             &format!("{r}/environments/{{environment}}/variables/{{name}}"),
             get(secrets::get_variable::<B>).patch(secrets::update_variable::<B>).delete(secrets::delete_variable::<B>),
-        );
+        )
+        .merge(OrgRoutes::build::<B>());
     if !all {
         return router.route(&format!("{r}/actions/runs/{{run_id}}/logs"), axum::routing::delete(runs::delete_logs::<B>));
     }
@@ -229,4 +328,125 @@ fn build<B: ActionsBackend>(all: bool) -> Router<Arc<B>> {
         .route(&format!("{r}/actions/runners/registration-token"), post(runners::registration_token::<B>))
         .route(&format!("{r}/actions/runners/remove-token"), post(runners::remove_token::<B>));
     router
+}
+
+/// The organization Actions routes, under `/organizations/{org}`.
+pub struct OrgRoutes;
+
+impl OrgRoutes {
+    /// Every organization route this crate serves.
+    ///
+    /// # Returns
+    /// The router, without state.
+    pub fn build<B: ActionsBackend>() -> Router<Arc<B>> {
+        let o = "/organizations/{org}/actions";
+        Router::new()
+            // organization_actions_secrets.rb
+            .route(&format!("{o}/secrets/public-key"), get(OrgSecretsApi::public_key::<B>))
+            .route(&format!("{o}/secrets"), get(OrgSecretsApi::list_secrets::<B>))
+            .route(
+                &format!("{o}/secrets/{{name}}"),
+                get(OrgSecretsApi::get_secret::<B>).put(OrgSecretsApi::put_secret::<B>).delete(OrgSecretsApi::delete_secret::<B>),
+            )
+            .route(
+                &format!("{o}/secrets/{{name}}/repositories"),
+                get(OrgSecretsApi::list_secret_repositories::<B>).put(OrgSecretsApi::set_secret_repositories::<B>),
+            )
+            .route(
+                &format!("{o}/secrets/{{name}}/repositories/{{repository_id}}"),
+                put(OrgSecretsApi::add_secret_repository::<B>).delete(OrgSecretsApi::remove_secret_repository::<B>),
+            )
+            // organization_actions_variables.rb
+            .route(&format!("{o}/variables"), get(OrgSecretsApi::list_variables::<B>).post(OrgSecretsApi::create_variable::<B>))
+            .route(
+                &format!("{o}/variables/{{name}}"),
+                get(OrgSecretsApi::get_variable::<B>)
+                    .patch(OrgSecretsApi::update_variable::<B>)
+                    .delete(OrgSecretsApi::delete_variable::<B>),
+            )
+            .route(
+                &format!("{o}/variables/{{name}}/repositories"),
+                get(OrgSecretsApi::list_variable_repositories::<B>).put(OrgSecretsApi::set_variable_repositories::<B>),
+            )
+            .route(
+                &format!("{o}/variables/{{name}}/repositories/{{repository_id}}"),
+                put(OrgSecretsApi::add_variable_repository::<B>).delete(OrgSecretsApi::remove_variable_repository::<B>),
+            )
+            // organization_oidc_custom_sub_claim_template_api.rb
+            .route(&format!("{o}/oidc/customization/sub"), get(OidcApi::get_org::<B>).put(OidcApi::put_org::<B>))
+            // organization_actions_cache.rb
+            .route(&format!("{o}/cache/usage"), get(CachesApi::org_usage::<B>))
+            .route(&format!("{o}/cache/usage-by-repository"), get(CachesApi::org_usage_by_repo::<B>))
+            .merge(Self::permissions::<B>())
+            .merge(Self::runners::<B>())
+            // required_workflows.rb
+            .route(&format!("{o}/required_workflows"), get(W::org_read::<B>).post(W::org_write::<B>))
+            .route(
+                &format!("{o}/required_workflows/{{required_workflow_id}}"),
+                get(W::org_read::<B>).patch(W::org_write::<B>).delete(W::org_write::<B>),
+            )
+            .route(
+                &format!("{o}/required_workflows/{{required_workflow_id}}/repositories"),
+                get(W::org_read::<B>).put(W::org_write::<B>),
+            )
+            .route(
+                &format!("{o}/required_workflows/{{required_workflow_id}}/repositories/{{repository_id}}"),
+                put(W::org_write::<B>).delete(W::org_write::<B>),
+            )
+    }
+
+    /// organization_actions_permissions.rb.
+    fn permissions<B: ActionsBackend>() -> Router<Arc<B>> {
+        let o = "/organizations/{org}/actions/permissions";
+        Router::new()
+            .route(o, get(P::get_permissions::<B>).put(P::put_permissions::<B>))
+            .route(&format!("{o}/repositories"), get(P::list_repositories::<B>).put(P::set_repositories::<B>))
+            .route(
+                &format!("{o}/repositories/{{repository_id}}"),
+                put(P::enable_repository::<B>).delete(P::disable_repository::<B>),
+            )
+            .route(&format!("{o}/selected-actions"), get(P::get_selected::<B>).put(P::put_selected::<B>))
+            .route(&format!("{o}/workflow"), get(P::get_workflow::<B>).put(P::put_workflow::<B>))
+            .route(&format!("{o}/fork-pr-contributor-approval"), get(P::get_fork_approval::<B>).put(P::put_fork_approval::<B>))
+            .route(&format!("{o}/fork-pr-workflows-private-repos"), get(P::get_fork_workflows::<B>).put(P::put_fork_workflows::<B>))
+            .route(&format!("{o}/artifact-and-log-retention"), get(P::get_retention::<B>).put(P::put_retention::<B>))
+            .route(&format!("{o}/self-hosted-runners"), get(P::get_runners::<B>).put(P::put_runners::<B>))
+            .route(
+                &format!("{o}/self-hosted-runners/repositories"),
+                get(P::list_runner_repositories::<B>).put(P::set_runner_repositories::<B>),
+            )
+            .route(
+                &format!("{o}/self-hosted-runners/repositories/{{repository_id}}"),
+                put(P::enable_runner_repository::<B>).delete(P::disable_runner_repository::<B>),
+            )
+    }
+
+    /// organization_runner_groups.rb, organization_runners.rb.
+    fn runners<B: ActionsBackend>() -> Router<Arc<B>> {
+        let g = "/organizations/{org}/actions/runner-groups";
+        let n = "/organizations/{org}/actions/runners";
+        Router::new()
+            .route(g, get(N::list_groups::<B>).post(N::create_group::<B>))
+            .route(
+                &format!("{g}/{{group_id}}"),
+                get(N::get_group::<B>).patch(N::update_group::<B>).delete(N::delete_group::<B>),
+            )
+            .route(&format!("{g}/{{group_id}}/repositories"), get(N::list_group_repositories::<B>).put(N::set_group_repositories::<B>))
+            .route(
+                &format!("{g}/{{group_id}}/repositories/{{repository_id}}"),
+                put(N::add_group_repository::<B>).delete(N::remove_group_repository::<B>),
+            )
+            .route(&format!("{g}/{{group_id}}/runners"), get(N::list_group_runners::<B>).put(N::set_group_runners::<B>))
+            .route(
+                &format!("{g}/{{group_id}}/runners/{{runner_id}}"),
+                put(N::add_group_runner::<B>).delete(N::remove_group_runner::<B>),
+            )
+            .route(n, get(N::list_runners::<B>))
+            .route(&format!("{n}/{{runner_id}}"), get(N::get_runner::<B>).delete(N::delete_runner::<B>))
+            .route(
+                &format!("{n}/{{runner_id}}/labels"),
+                get(N::list_labels::<B>).post(N::add_labels::<B>).put(N::set_labels::<B>).delete(N::remove_all_labels::<B>),
+            )
+            .route(&format!("{n}/{{runner_id}}/labels/{{name}}"), axum::routing::delete(N::remove_label::<B>))
+    }
 }

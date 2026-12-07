@@ -7,15 +7,19 @@ use std::sync::Mutex;
 
 use serde_json::Value;
 
-use gitvault_actions::memory::{MemCredentials, MemRunService, MemRunners, MemRuns, MemSecretKeys, MemTokenSigner};
+use gitvault_actions::memory::{
+    MemActionsConfig, MemCaches, MemCredentials, MemRunService, MemRunners, MemRuns, MemSecretKeys, MemTokenSigner,
+};
 use gitvault_actions::ports::Upstream;
 use gitvault_actions::storage::Artifact;
 use gitvault_api::ApiConfig;
+use gitvault_audit::MemAuditLog;
 use gitvault_core::ids::RepoId;
 use gitvault_core::memory::{MemDirectory, MemGrants, MemTokens};
 use gitvault_core::StorageError;
+use gitvault_orgs::MemOrgStore;
 
-use crate::ports::{ActionsStore, CacheUsage, JobDetails, RepoActionsSettings, RunDetails, WorkflowDispatcher, WorkflowRow};
+use crate::ports::{ActionsStore, JobDetails, OrgRepo, RunDetails, WorkflowDispatcher, WorkflowRow};
 use crate::ActionsBackend;
 
 #[derive(Default)]
@@ -25,8 +29,6 @@ struct State {
     jobs: Vec<(u64, JobDetails)>,
     artifacts: Vec<Artifact>,
     environments: HashMap<(u64, String), u64>,
-    settings: HashMap<u64, RepoActionsSettings>,
-    cache: HashMap<u64, CacheUsage>,
     logs: HashMap<(u64, u64), String>,
 }
 
@@ -51,9 +53,6 @@ impl MemActionsStore {
     }
     pub fn add_environment(&self, repo: u64, name: &str, id: u64) {
         self.state.lock().unwrap().environments.insert((repo, name.to_owned()), id);
-    }
-    pub fn set_cache_usage(&self, repo: u64, u: CacheUsage) {
-        self.state.lock().unwrap().cache.insert(repo, u);
     }
     pub fn set_logs_url(&self, repo: u64, run_id: u64, url: &str) {
         self.state.lock().unwrap().logs.insert((repo, run_id), url.to_owned());
@@ -118,18 +117,6 @@ impl ActionsStore for MemActionsStore {
         ready(Ok(self.state.lock().unwrap().environments.get(&(repo, name)).copied()))
     }
 
-    fn settings(&self, repo: u64) -> impl Future<Output = Result<RepoActionsSettings, StorageError>> + Send + '_ {
-        ready(Ok(self.state.lock().unwrap().settings.get(&repo).cloned().unwrap_or_default()))
-    }
-
-    fn save_settings(&self, repo: u64, s: RepoActionsSettings) -> impl Future<Output = Result<(), StorageError>> + Send + '_ {
-        self.state.lock().unwrap().settings.insert(repo, s);
-        ready(Ok(()))
-    }
-
-    fn cache_usage(&self, repo: u64) -> impl Future<Output = Result<CacheUsage, StorageError>> + Send + '_ {
-        ready(Ok(self.state.lock().unwrap().cache.get(&repo).copied().unwrap_or_default()))
-    }
 
     fn logs_url(&self, repo: u64, run_id: u64, _attempt: Option<u32>) -> impl Future<Output = Result<Option<String>, StorageError>> + Send + '_ {
         ready(Ok(self.state.lock().unwrap().logs.get(&(repo, run_id)).cloned()))
@@ -183,9 +170,17 @@ pub struct MemActionsBackend {
     pub keys: MemSecretKeys,
     pub credentials: MemCredentials,
     pub dispatcher: MemDispatcher,
+    pub settings: MemActionsConfig,
+    pub caches: MemCaches,
+    pub orgs: MemOrgStore,
+    pub audit: MemAuditLog,
     pub config: ApiConfig,
     pub now: AtomicI64,
     pub public: Mutex<HashSet<RepoId>>,
+    /// Repository id to owning organization id.
+    pub repo_orgs: Mutex<HashMap<u64, u64>>,
+    /// Organization repositories, by organization id.
+    pub org_repos: Mutex<HashMap<u64, Vec<OrgRepo>>>,
 }
 
 impl MemActionsBackend {
@@ -200,12 +195,28 @@ impl MemActionsBackend {
             runners: MemRunners::default(),
             signer: MemTokenSigner,
             keys: MemSecretKeys { key_id: 1 },
-            credentials: MemCredentials::with_limit(100),
+            credentials: MemCredentials::per_owner(),
             dispatcher: MemDispatcher::default(),
+            settings: MemActionsConfig::default(),
+            caches: MemCaches::default(),
+            orgs: MemOrgStore::default(),
+            audit: MemAuditLog::default(),
             config,
             now: AtomicI64::new(now),
             public: Mutex::default(),
+            repo_orgs: Mutex::default(),
+            org_repos: Mutex::default(),
         }
+    }
+
+    /// Records that an organization owns a repository.
+    ///
+    /// # Parameters:
+    /// - `org`: the organization id.
+    /// - `repo`: the repository as the organization lists it.
+    pub fn add_org_repo(&self, org: u64, repo: OrgRepo) {
+        self.repo_orgs.lock().unwrap().insert(repo.id, org);
+        self.org_repos.lock().unwrap().entry(org).or_default().push(repo);
     }
 
     /// Marks a repository public, for `forbid: repo.public?` and anonymous reads.
@@ -227,7 +238,29 @@ impl ActionsBackend for MemActionsBackend {
     type Keys = MemSecretKeys;
     type Creds = MemCredentials;
     type Dispatch = MemDispatcher;
+    type Settings = MemActionsConfig;
+    type Caches = MemCaches;
+    type Orgs = MemOrgStore;
+    type Audit = MemAuditLog;
 
+    fn settings(&self) -> &MemActionsConfig {
+        &self.settings
+    }
+    fn caches(&self) -> &MemCaches {
+        &self.caches
+    }
+    fn orgs(&self) -> &MemOrgStore {
+        &self.orgs
+    }
+    fn audit(&self) -> &MemAuditLog {
+        &self.audit
+    }
+    fn repo_org(&self, repo: RepoId) -> Option<u64> {
+        self.repo_orgs.lock().unwrap().get(&repo.get()).copied()
+    }
+    fn org_repositories(&self, org: u64) -> Vec<OrgRepo> {
+        self.org_repos.lock().unwrap().get(&org).cloned().unwrap_or_default()
+    }
     fn authn(&self) -> &MemTokens {
         &self.tokens
     }

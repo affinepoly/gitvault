@@ -27,7 +27,7 @@ use crate::ActionsBackend;
 
 /// `rescue_from_secrets_errors` / `rescue_from_variables_errors`: Kredz
 /// failures. 404 is not found, 503 is retryable, anything else a 500.
-fn kredz(u: Upstream) -> ApiError {
+pub(crate) fn kredz(u: Upstream) -> ApiError {
     match u.status {
         404 => ApiError::not_found(),
         422 => ApiError::validation(u.message.unwrap_or_else(|| "Validation Failed".into())),
@@ -74,13 +74,13 @@ fn list_url<B: ActionsBackend>(b: &B, r: &Req, repo: &RepoInfo, kind: &str) -> S
 /// `actions_secret_hash` (actions_secrets_dependency.rb:22-39): a missing
 /// `updated_at` falls back to `created_at`.
 #[derive(Serialize, Clone)]
-struct SecretBody {
+pub(crate) struct SecretBody {
     name: String,
     created_at: String,
     updated_at: String,
 }
 
-fn secret_body(c: &Credential) -> SecretBody {
+pub(crate) fn secret_body(c: &Credential) -> SecretBody {
     SecretBody { name: c.name.clone(), created_at: time(c.created_at), updated_at: time(c.updated_at) }
 }
 
@@ -157,14 +157,14 @@ pub async fn delete_secret<B: ActionsBackend>(State(b): State<Arc<B>>, r: Req) -
 /// `actions_variable_hash` (actions_variables_dependency.rb:21-39). The
 /// stored value is `Base64.strict_encode64(value)`.
 #[derive(Serialize, Clone)]
-struct VariableBody {
+pub(crate) struct VariableBody {
     name: String,
     value: String,
     created_at: String,
     updated_at: String,
 }
 
-fn variable_body(c: &Credential) -> VariableBody {
+pub(crate) fn variable_body(c: &Credential) -> VariableBody {
     let raw = c.value.as_deref().unwrap_or("");
     let value = base64_strict_decode(raw).map(|v| String::from_utf8_lossy(&v).into_owned()).unwrap_or_default();
     VariableBody { name: c.name.clone(), value, created_at: time(c.created_at), updated_at: time(c.updated_at) }
