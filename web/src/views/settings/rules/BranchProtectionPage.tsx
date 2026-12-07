@@ -23,7 +23,10 @@ import { useApi } from '../../../app/ApiContext';
 import { useCurrentRepo } from '../../../repos/RepoContext';
 import {
   branchList,
+  createRuleset,
   emptyProtectionForm,
+  formToPatternRuleset,
+  isBranchPattern,
   getProtection,
   deleteProtection,
   protectedBranches,
@@ -108,7 +111,11 @@ function RuleForm({
     setSaving(true);
     setError(null);
     try {
-      if (persisted && name !== initial.pattern) {
+      if (isBranchPattern(name)) {
+        // The classic endpoint takes a branch name only: a pattern becomes a repository ruleset.
+        await createRuleset(api, loc, formToPatternRuleset({ ...f, pattern: name }));
+        if (persisted) await deleteProtection(api, loc, initial.pattern);
+      } else if (persisted && name !== initial.pattern) {
         await saveProtection(api, loc, { ...f, pattern: name });
         await deleteProtection(api, loc, initial.pattern);
       } else {
@@ -185,6 +192,11 @@ function RuleForm({
               value={f.pattern}
               onChange={(e) => set('pattern', e.target.value)}
             />
+            {isBranchPattern(f.pattern) && (
+              <p className="note mt-2 mb-0" id="rule_field_pattern_note">
+                Branch name patterns are saved as a repository ruleset that targets <code>{f.pattern.trim()}</code>, with the rules chosen below.
+              </p>
+            )}
           </div>
           {persisted && (
             <>

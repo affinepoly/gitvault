@@ -376,3 +376,58 @@ export async function saveProtection(api: Client, r: RepoLocLike, f: BranchProte
     await send(api, f.signedCommits ? 'POST' : 'DELETE', `${protectionPath(r, f.pattern)}/required_signatures`);
   }
 }
+
+// ---------------------------------------------------------------- pattern rules as rulesets
+
+/**
+ * A branch name pattern (fnmatch: `*`, `?`, `[…]`) rather than a branch name. Legacy stored such
+ * a pattern on the classic rule itself (ProtectedBranch#name, branch_protection_rules_controller);
+ * the REST classic protection endpoint takes a branch name only (404 "Branch not found" for a
+ * pattern), so a pattern rule is saved as the equivalent repository ruleset instead.
+ */
+export const isBranchPattern = (name: string) => /[*?[]/.test(name);
+
+/** The classic form as a branch ruleset named after the pattern (as legacy's "Convert to ruleset"). */
+export function formToPatternRuleset(f: BranchProtectionForm): RestRulesetBody {
+  const pattern = f.pattern.trim();
+  const rules: RestRule[] = [];
+  if (!f.allowDeletions) rules.push({ type: 'deletion' });
+  if (!f.allowForcePushes) rules.push({ type: 'non_fast_forward' });
+  if (f.linearHistory) rules.push({ type: 'required_linear_history' });
+  if (f.signedCommits) rules.push({ type: 'required_signatures' });
+  if (f.lockBranch) rules.push({ type: 'update' });
+  if (f.requirePullRequest || f.conversationResolution) {
+    rules.push({
+      type: 'pull_request',
+      parameters: {
+        required_approving_review_count: f.requirePullRequest && f.requireApprovals ? f.approvals : 0,
+        dismiss_stale_reviews_on_push: f.requirePullRequest && f.dismissStale,
+        require_code_owner_review: f.requirePullRequest && f.codeOwners,
+        require_last_push_approval: f.requirePullRequest && f.lastPushApproval,
+        required_review_thread_resolution: f.conversationResolution,
+      },
+    });
+  }
+  if (f.requireStatusChecks) {
+    rules.push({
+      type: 'required_status_checks',
+      parameters: { strict_required_status_checks_policy: f.strict, required_status_checks: f.contexts.map((context) => ({ context })) },
+    });
+  }
+  return {
+    name: pattern,
+    target: 'branch',
+    enforcement: 'active',
+    conditions: { ref_name: { include: [`refs/heads/${pattern}`], exclude: [] } },
+    rules,
+    // Classic rules do not bind administrators unless "Do not allow bypassing" is checked.
+    bypass_actors: f.enforceAdmins ? [] : [{ actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' }],
+  };
+}
+
+/** This repository's branch rulesets named with a pattern: the pattern rules of the Branches list. */
+export function patternRulesets(rulesets: RestRuleset[]): { id: number; pattern: string }[] {
+  return rulesets
+    .filter((r) => (r.target ?? 'branch') === 'branch' && (r.source_type ?? 'Repository') === 'Repository' && isBranchPattern(r.name))
+    .map((r) => ({ id: r.id, pattern: r.name }));
+}

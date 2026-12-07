@@ -7,19 +7,21 @@
  * "You don’t have any branches" blankslate.
  *
  * Classic rules are per protected branch here (REST `/branches?protected=true` and
- * `/branches/{b}/protection`), so a rule's pattern is its branch name.
+ * `/branches/{b}/protection`), so a rule's pattern is its branch name. Pattern rules (`release/*`)
+ * are saved as repository rulesets named after the pattern and listed here too, marked "Ruleset";
+ * Edit opens the ruleset editor.
  * Not ported: "Convert to ruleset" (convert_to_ruleset_ui, needs Rails conversion endpoints),
  * coverage hints, pagination (100 rules), the plan "Not enforced" warning.
  */
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Blankslate, Dialog } from '@primer/react/experimental';
-import { Button, ButtonGroup, Flash, LinkButton } from '@primer/react';
+import { Button, ButtonGroup, Flash, Label, LinkButton } from '@primer/react';
 import { GitBranchIcon } from '@primer/octicons-react';
 
 import { useApi } from '../../../app/ApiContext';
 import { useCurrentRepo } from '../../../repos/RepoContext';
-import { branchList, deleteProtection, protectedBranches } from '../../../api/settings/rules';
+import { branchList, deleteProtection, deleteRuleset, listRulesets, patternRulesets, protectedBranches } from '../../../api/settings/rules';
 import { GrowthBannerPartial } from '../../../legacy/growth-banner-partial/GrowthBannerPartial';
 import { matchingRefs } from '../../../legacy/repos-rules/helpers/patterns';
 import { SettingsAsync, Subhead, useSettingsData, NotAvailable } from '../components';
@@ -28,27 +30,40 @@ import s from './rules.module.css';
 
 const HELP_URL = 'https://docs.gitvault.com';
 
+/** A classic rule (per protected branch) or a pattern rule saved as a ruleset. */
+type Rule = { name: string; rulesetId?: number };
+
 export function BranchesPage() {
   const { loc, repo } = useCurrentRepo();
   const { api } = useApi();
   const navigate = useNavigate();
   const [version, setVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<Rule | null>(null);
   const state = useSettingsData(
     async () => {
-      const [rules, heads] = await Promise.all([protectedBranches(api, loc), branchList(api, loc)]);
-      return { rules: rules.map((b) => b.name), heads };
+      const [protectedList, heads, rulesets] = await Promise.all([
+        protectedBranches(api, loc),
+        branchList(api, loc),
+        // Pattern rules are saved as rulesets (see BranchProtectionPage); a server without rulesets lists none.
+        listRulesets(api, loc, 'branch').catch(() => []),
+      ]);
+      const rules: Rule[] = [
+        ...protectedList.map((b): Rule => ({ name: b.name })),
+        ...patternRulesets(rulesets).map((r): Rule => ({ name: r.pattern, rulesetId: r.id })),
+      ];
+      return { rules, heads };
     },
     [api, loc, version],
   );
   const canEdit = repo.permissions ? repo.permissions.admin : true;
   const disabledText = 'branch editing was disabled by administrators';
 
-  const onDelete = async (name: string) => {
+  const onDelete = async (rule: Rule) => {
     setDeleting(null);
     try {
-      await deleteProtection(api, loc, name);
+      if (rule.rulesetId !== undefined) await deleteRuleset(api, loc, rule.rulesetId);
+      else await deleteProtection(api, loc, rule.name);
       setVersion((v) => v + 1);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -108,11 +123,19 @@ export function BranchesPage() {
             )}
             {rules.length > 0 ? (
               <ul className={`${s.listgroup} mt-0`}>
-                {rules.map((name) => {
+                {rules.map((rule) => {
+                  const { name } = rule;
                   const n = matchingRefs([name], [], heads, 'branch', repo.default_branch ?? 'main').length;
                   return (
-                    <li key={name} className={`${s.listgroupItem} flex-md-row flex-column flex-md-items-center`}>
-                      <span className={`${s.branchName} flex-self-start flex-md-self-auto`}>{name}</span>
+                    <li key={`${rule.rulesetId ?? 'classic'}:${name}`} className={`${s.listgroupItem} flex-md-row flex-column flex-md-items-center`}>
+                      <span className="flex-self-start flex-md-self-auto">
+                        <span className={s.branchName}>{name}</span>
+                        {rule.rulesetId !== undefined && (
+                          <Label variant="secondary" className="ml-2">
+                            Ruleset
+                          </Label>
+                        )}
+                      </span>
                       <div className="d-flex flex-items-center flex-md-justify-end flex-auto flex-justify-between">
                         <span className="f6 mr-2">
                           Currently applies to {n} {n === 1 ? 'branch' : 'branches'}
@@ -122,7 +145,7 @@ export function BranchesPage() {
                             size="small"
                             disabled={!canEdit}
                             aria-label={canEdit ? `Edit branch protection rule for ${name}` : disabledText}
-                            onClick={() => navigate(settingsPaths.branchProtection(loc, name))}
+                            onClick={() => navigate(rule.rulesetId !== undefined ? settingsPaths.ruleset(loc, rule.rulesetId) : settingsPaths.branchProtection(loc, name))}
                           >
                             Edit
                           </Button>
@@ -131,7 +154,7 @@ export function BranchesPage() {
                             variant="danger"
                             disabled={!canEdit}
                             aria-label={canEdit ? `Delete branch protection rule for ${name}` : disabledText}
-                            onClick={() => setDeleting(name)}
+                            onClick={() => setDeleting(rule)}
                           >
                             Delete
                           </Button>
