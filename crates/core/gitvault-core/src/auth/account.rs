@@ -357,8 +357,82 @@ pub const READ_ORG_HOOKS: AccountScope =
 pub const WRITE_ORG_HOOKS: AccountScope =
     scope("update_org_hook", &["admin:org_hook"], Some(("organization_hooks", Write)), true);
 
+// ------------------------------------------------------- organization Actions
+
+/// `:read_actions_secrets_org` (`actions_access.rb:70`,
+/// `organization_actions_secrets_reader`, scope `admin:org`;
+/// `organization_secrets: read`).
+pub const READ_ORG_ACTIONS_SECRETS: AccountScope =
+    scope("read_actions_secrets_org", &["admin:org"], Some(("organization_secrets", Read)), true);
+
+/// `:write_actions_secrets_org` (`organization_actions_secrets_writer`,
+/// scope `admin:org`; `organization_secrets: write`).
+pub const WRITE_ORG_ACTIONS_SECRETS: AccountScope =
+    scope("write_actions_secrets_org", &["admin:org"], Some(("organization_secrets", Write)), true);
+
+/// `:read_actions_variables_org` (`organization_actions_variables_reader`,
+/// scope `admin:org`; `organization_actions_variables: read`).
+pub const READ_ORG_ACTIONS_VARIABLES: AccountScope =
+    scope("read_actions_variables_org", &["admin:org"], Some(("organization_actions_variables", Read)), true);
+
+/// `:write_actions_variables_org` (`organization_actions_variables_writer`,
+/// scope `admin:org`; `organization_actions_variables: write`).
+pub const WRITE_ORG_ACTIONS_VARIABLES: AccountScope =
+    scope("write_actions_variables_org", &["admin:org"], Some(("organization_actions_variables", Write)), true);
+
+/// `:read_actions_settings_org` (`organization_actions_settings_reader`,
+/// scope `admin:org`; `organization_administration: read`).
+pub const READ_ORG_ACTIONS_SETTINGS: AccountScope =
+    scope("read_actions_settings_org", &["admin:org"], Some(("organization_administration", Read)), true);
+
+/// `:write_actions_settings_org` (`organization_actions_settings_writer`,
+/// scope `admin:org`; `organization_administration: write`).
+pub const WRITE_ORG_ACTIONS_SETTINGS: AccountScope =
+    scope("write_actions_settings_org", &["admin:org"], Some(("organization_administration", Write)), true);
+
+/// `:read_org_self_hosted_runners_or_runners_and_runner_groups`
+/// (`org_self_hosted_runners_or_runners_and_runner_groups_reader`, scope
+/// `admin:org`; `organization_self_hosted_runners: read`).
+pub const READ_ORG_RUNNERS: AccountScope = scope(
+    "read_org_self_hosted_runners_or_runners_and_runner_groups",
+    &["admin:org"],
+    Some(("organization_self_hosted_runners", Read)),
+    true,
+);
+
+/// The writer of [`READ_ORG_RUNNERS`]: `organization_self_hosted_runners:
+/// write`.
+pub const WRITE_ORG_RUNNERS: AccountScope = scope(
+    "write_org_self_hosted_runners_or_runners_and_runner_groups",
+    &["admin:org"],
+    Some(("organization_self_hosted_runners", Write)),
+    true,
+);
+
+/// `:read_org_actions_cache`, `:read_org_oidc_sub_template`,
+/// `:read_required_workflows` (`v4_organization_administration_reader`,
+/// scope `read:org`; `organization_administration: read`).
+pub const READ_ORG_ACTIONS_ADMINISTRATION: AccountScope =
+    scope("read_org_oidc_sub_template", &["read:org"], Some(("organization_administration", Read)), true);
+
+/// `:write_org_oidc_sub_template`, `:write_required_workflows`
+/// (`v4_organization_administration_writer`, scope `admin:org`;
+/// `organization_administration: write`).
+pub const WRITE_ORG_ACTIONS_ADMINISTRATION: AccountScope =
+    scope("write_org_oidc_sub_template", &["admin:org"], Some(("organization_administration", Write)), true);
+
 /// Every constant, for tests and documentation.
 pub const ALL: &[AccountScope] = &[
+    READ_ORG_ACTIONS_SECRETS,
+    WRITE_ORG_ACTIONS_SECRETS,
+    READ_ORG_ACTIONS_VARIABLES,
+    WRITE_ORG_ACTIONS_VARIABLES,
+    READ_ORG_ACTIONS_SETTINGS,
+    WRITE_ORG_ACTIONS_SETTINGS,
+    READ_ORG_RUNNERS,
+    WRITE_ORG_RUNNERS,
+    READ_ORG_ACTIONS_ADMINISTRATION,
+    WRITE_ORG_ACTIONS_ADMINISTRATION,
     READ_USER_PRIVATE,
     READ_USER_PLAN,
     LIST_USER_EMAILS,

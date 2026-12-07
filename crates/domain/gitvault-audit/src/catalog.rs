@@ -307,6 +307,11 @@ pub const ACTIONS: &[ActionInfo] = &[
     a("environment.remove_actions_variable", Some(D), R, NO_SERVER, true, DEFAULT),
     a("environment.update_actions_secret", Some(M), R, NO_SERVER, true, DEFAULT),
     a("environment.update_actions_variable", Some(M), R, NO_SERVER, true, DEFAULT),
+    // Actions OIDC subject claim customization. Not in the legacy
+    // catalogue: GitVault records who changed the claims that cloud trust
+    // policies match on.
+    a("repo.update_actions_oidc_subject", Some(M), P, ALL, false, DEFAULT),
+    a("org.update_actions_oidc_subject", Some(M), P, ALL, false, DEFAULT),
 ];
 
 pub fn lookup(action: &str) -> Option<&'static ActionInfo> {
