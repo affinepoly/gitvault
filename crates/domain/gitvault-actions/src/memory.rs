@@ -383,4 +383,14 @@ impl CredentialStore for MemCredentials {
         let mut rows = self.rows.lock().unwrap();
         ready(Ok(rows.get_mut(&(kind, format!("{owner:?}"))).is_some_and(|m| m.remove(name).is_some())))
     }
+
+    fn set_visibility(&self, kind: CredentialKind, owner: SecretOwner, name: &str, visibility: Visibility, now: Timestamp)
+        -> impl Future<Output = Result<bool, Upstream>> + Send + '_ {
+        let mut rows = self.rows.lock().unwrap();
+        let found = rows.get_mut(&(kind, format!("{owner:?}"))).and_then(|m| m.get_mut(name)).map(|(c, _)| {
+            c.visibility = visibility;
+            c.updated_at = now;
+        });
+        ready(Ok(found.is_some()))
+    }
 }

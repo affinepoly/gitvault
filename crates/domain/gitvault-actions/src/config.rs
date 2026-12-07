@@ -27,7 +27,7 @@
 
 use crate::error::ActionsError;
 use crate::policy::{
-    ActionsAccess, AllowedActions, Allowlist, DefaultWorkflowPermissions, ForkPrApprovalPolicy, PolicySource,
+    ActionPattern, ActionsAccess, AllowedActions, Allowlist, DefaultWorkflowPermissions, ForkPrApprovalPolicy, PolicySource,
     PrivateForkPrApprovalPolicy, WorkflowPermissionSettings,
 };
 use crate::storage::{effective_retention, max_allowed_retention, RetentionContext, RETENTION_MAX};
@@ -570,7 +570,7 @@ impl<'a> RepoSettings<'a> {
     /// # Returns
     /// Whether actions must be pinned.
     pub fn sha_pinning_required(&self) -> bool {
-        !self.disabled() && (self.owner_list().is_some_and(|l| l.sha_pinning_required) || self.own_list().is_some_and(|l| l.sha_pinning_required))
+        self.owner_list().is_some_and(|l| l.sha_pinning_required) || self.own_list().is_some_and(|l| l.sha_pinning_required)
     }
 
     /// `owner_requires_sha_pinning?`.
@@ -752,10 +752,78 @@ impl<'a> RepoSettings<'a> {
     }
 }
 
+/// Changes to an entity's allowlist row (`Actions::AllowedTypesUpdater`,
+/// `enable_specified_actions_only`).
+pub struct AllowedTypes;
+
+impl AllowedTypes {
+    /// `AllowedTypesUpdater.perform`: `all` allows everything (the row
+    /// stays only to carry SHA pinning), `local_only` clears every
+    /// allowance, `selected` allows GitVault-owned actions and keeps the
+    /// rest; no policy only changes SHA pinning.
+    ///
+    /// # Parameters:
+    /// - `list`: the current row.
+    /// - `policy`: the requested policy.
+    /// - `sha_pinning`: the requested SHA pinning, if any.
+    ///
+    /// # Returns
+    /// The new row.
+    pub fn apply(list: Option<Allowlist>, policy: Option<AllowedActions>, sha_pinning: Option<bool>) -> Option<Allowlist> {
+        let current = list.unwrap_or(Allowlist { all_allowed: true, ..Allowlist::default() });
+        let sha = sha_pinning.unwrap_or(current.sha_pinning_required);
+        let next = match policy {
+            None => Allowlist { sha_pinning_required: sha, ..current },
+            Some(AllowedActions::All) => Allowlist { all_allowed: true, sha_pinning_required: sha, ..Allowlist::default() },
+            Some(AllowedActions::LocalOnly) => Allowlist { all_allowed: false, sha_pinning_required: sha, ..Allowlist::default() },
+            Some(AllowedActions::Selected) => {
+                Allowlist { all_allowed: false, gitvault_owned_allowed: true, sha_pinning_required: sha, ..current }
+            }
+        };
+        (!(next.all_allowed && !next.sha_pinning_required)).then_some(next)
+    }
+
+    /// `update_or_create_with_patterns` and
+    /// `enable_specified_actions_only`.
+    ///
+    /// # Parameters:
+    /// - `list`: the current row.
+    /// - `gitvault_owned`: allow GitVault-owned actions.
+    /// - `verified`: allow verified creators' actions.
+    /// - `patterns`: new patterns, when given.
+    ///
+    /// # Returns
+    /// The new row.
+    pub fn specify(list: Option<Allowlist>, gitvault_owned: bool, verified: bool, patterns: Option<Vec<ActionPattern>>) -> Allowlist {
+        let current = list.unwrap_or_default();
+        Allowlist {
+            all_allowed: false,
+            gitvault_owned_allowed: gitvault_owned,
+            verified_allowed: verified,
+            sha_pinning_required: current.sha_pinning_required,
+            patterns: patterns.unwrap_or(current.patterns),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::policy::ActionPattern;
+
+
+    #[test]
+    fn allowed_types_updates() {
+        let sel = AllowedTypes::apply(None, Some(AllowedActions::Selected), None).unwrap();
+        assert!(sel.gitvault_owned_allowed && !sel.all_allowed);
+        assert_eq!(AllowedTypes::apply(Some(sel.clone()), Some(AllowedActions::All), None), None);
+        let pinned = AllowedTypes::apply(Some(sel), Some(AllowedActions::All), Some(true)).unwrap();
+        assert!(pinned.all_allowed && pinned.sha_pinning_required);
+        let local = AllowedTypes::apply(Some(pinned), Some(AllowedActions::LocalOnly), None).unwrap();
+        assert_eq!(Allowlist::policy(Some(&local)), AllowedActions::LocalOnly);
+        assert!(local.sha_pinning_required);
+        let spec = AllowedTypes::specify(Some(local), false, true, Some(vec![ActionPattern::new("octo/*").unwrap()]));
+        assert_eq!(Allowlist::policy(Some(&spec)), AllowedActions::Selected);
+    }
 
     fn list(all: bool, owned: bool, patterns: &[&str], sha: bool) -> Allowlist {
         Allowlist {

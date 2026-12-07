@@ -275,4 +275,23 @@ pub trait CredentialStore {
         -> impl Future<Output = Result<StoreOutcome, Upstream>> + Send + '_;
     /// Returns whether a credential was deleted.
     fn delete(&self, kind: CredentialKind, owner: SecretOwner, name: &str) -> impl Future<Output = Result<bool, Upstream>> + Send + '_;
+
+    /// Changes who may use a credential, keeping its value
+    /// (`Secrets.update` / `Variables.update` with the selected
+    /// repositories).
+    ///
+    /// # Parameters:
+    /// - `kind`: secret or variable.
+    /// - `owner`: the owner.
+    /// - `name`: the credential.
+    /// - `visibility`: the new visibility.
+    /// - `now`: the update time.
+    ///
+    /// # Returns
+    /// Whether the credential exists.
+    ///
+    /// # Errors
+    /// The service's failure.
+    fn set_visibility(&self, kind: CredentialKind, owner: SecretOwner, name: &str, visibility: Visibility, now: Timestamp)
+        -> impl Future<Output = Result<bool, Upstream>> + Send + '_;
 }
