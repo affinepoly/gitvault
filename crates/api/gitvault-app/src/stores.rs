@@ -1075,3 +1075,120 @@ mod pulls {
         }
     }
 }
+
+/// Pull request review threads, comments and reactions.
+///
+/// # Note
+/// On MySQL review ids are reserved `pull_request_reviews` rows, claimed by
+/// the pull request store's `save_review`; in memory they count from
+/// `REVIEW_BASE` (`mount::collab::review_comments`).
+pub enum AnyReviewComments {
+    Memory(gitvault_review_comments::memory::MemComments),
+    Mysql(gitvault_store_mysql::review_comments::MysqlCommentStore),
+}
+
+mod review_comments {
+    use gitvault_core::ids::RepoId;
+    use gitvault_core::StorageError;
+    use gitvault_issues::ids::{PullRequestId, UserId};
+    use gitvault_review_comments::model::{
+        Comment, Reaction, ReactionId, ReviewCommentId, ReviewId, ReviewThreadId, Thread,
+    };
+    use gitvault_review_comments::ports::CommentStore;
+    use gitvault_timeline::reaction::Emotion;
+
+    use super::AnyReviewComments;
+
+    impl CommentStore for AnyReviewComments {
+        async fn next_review_id(&self) -> Result<ReviewId, StorageError> {
+            match self {
+                Self::Memory(m) => m.next_review_id().await,
+                Self::Mysql(s) => s.next_review_id().await,
+            }
+        }
+
+        async fn create(&self, thread: Option<Thread>, comment: Comment) -> Result<(Thread, Comment), StorageError> {
+            match self {
+                Self::Memory(m) => m.create(thread, comment).await,
+                Self::Mysql(s) => s.create(thread, comment).await,
+            }
+        }
+
+        async fn thread(&self, id: ReviewThreadId) -> Result<Option<Thread>, StorageError> {
+            match self {
+                Self::Memory(m) => m.thread(id).await,
+                Self::Mysql(s) => s.thread(id).await,
+            }
+        }
+
+        async fn comment(&self, repo: RepoId, id: ReviewCommentId) -> Result<Option<Comment>, StorageError> {
+            match self {
+                Self::Memory(m) => m.comment(repo, id).await,
+                Self::Mysql(s) => s.comment(repo, id).await,
+            }
+        }
+
+        async fn repo_comments(&self, repo: RepoId) -> Result<Vec<Comment>, StorageError> {
+            match self {
+                Self::Memory(m) => m.repo_comments(repo).await,
+                Self::Mysql(s) => s.repo_comments(repo).await,
+            }
+        }
+
+        async fn pull_comments(&self, pull: PullRequestId) -> Result<Vec<Comment>, StorageError> {
+            match self {
+                Self::Memory(m) => m.pull_comments(pull).await,
+                Self::Mysql(s) => s.pull_comments(pull).await,
+            }
+        }
+
+        async fn thread_comments(&self, thread: ReviewThreadId) -> Result<Vec<Comment>, StorageError> {
+            match self {
+                Self::Memory(m) => m.thread_comments(thread).await,
+                Self::Mysql(s) => s.thread_comments(thread).await,
+            }
+        }
+
+        async fn update_comment(&self, comment: Comment) -> Result<(), StorageError> {
+            match self {
+                Self::Memory(m) => m.update_comment(comment).await,
+                Self::Mysql(s) => s.update_comment(comment).await,
+            }
+        }
+
+        async fn delete_comment(&self, id: ReviewCommentId) -> Result<bool, StorageError> {
+            match self {
+                Self::Memory(m) => m.delete_comment(id).await,
+                Self::Mysql(s) => s.delete_comment(id).await,
+            }
+        }
+
+        async fn reactions(&self, comment: ReviewCommentId) -> Result<Vec<Reaction>, StorageError> {
+            match self {
+                Self::Memory(m) => m.reactions(comment).await,
+                Self::Mysql(s) => s.reactions(comment).await,
+            }
+        }
+
+        async fn react(&self, reaction: Reaction) -> Result<(Reaction, bool), StorageError> {
+            match self {
+                Self::Memory(m) => m.react(reaction).await,
+                Self::Mysql(s) => s.react(reaction).await,
+            }
+        }
+
+        async fn unreact(&self, comment: ReviewCommentId, user: UserId, emotion: Emotion) -> Result<(), StorageError> {
+            match self {
+                Self::Memory(m) => m.unreact(comment, user, emotion).await,
+                Self::Mysql(s) => s.unreact(comment, user, emotion).await,
+            }
+        }
+
+        async fn reaction(&self, comment: ReviewCommentId, id: ReactionId) -> Result<Option<Reaction>, StorageError> {
+            match self {
+                Self::Memory(m) => m.reaction(comment, id).await,
+                Self::Mysql(s) => s.reaction(comment, id).await,
+            }
+        }
+    }
+}

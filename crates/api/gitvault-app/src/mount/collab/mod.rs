@@ -78,7 +78,6 @@ use gitvault_api_discussions::DiscussionsConfig;
 use crate::stores::{AnyComments, AnyEvents, AnyIssues, AnyReactions};
 use gitvault_projects::MemProjects;
 use gitvault_api_projects::ProjectsConfig;
-use gitvault_review_comments::memory::MemComments as ReviewComments;
 use gitvault_search::MemorySearchBackend;
 use gitvault_authz::RepoRole;
 use gitvault_core::ids::RepoId;
@@ -111,7 +110,7 @@ pub struct Stores {
     /// Issue comments, reactions and events.
     pub timeline: timeline::Stores,
     /// Pull request review comments (pull requests are `pulls`).
-    pub review_comments: ReviewComments,
+    pub review_comments: crate::stores::AnyReviewComments,
     pub commit_comments: MemCommitComments,
     pub commit_comment_settings: CommitCommentSettings,
     /// Notification entries and subscriptions.
@@ -194,7 +193,12 @@ impl Stores {
             discussions: DiscussionService::new(MemDiscussionStore::new(), IssueSequence(issues.clone())),
             discussions_config: discussions::config(core),
             timeline: timeline::Stores::new(&issues, &outbox, &recorder, comments, reactions),
-            review_comments: review_comments::store(),
+            review_comments: match mysql {
+                Some(m) => crate::stores::AnyReviewComments::Mysql(
+                    gitvault_store_mysql::review_comments::MysqlCommentStore::new(m.pool.clone()),
+                ),
+                None => review_comments::store(),
+            },
             commit_comments: MemCommitComments::default(),
             commit_comment_settings: commit_comments::settings(core),
             notify: notify::Stores::default(),

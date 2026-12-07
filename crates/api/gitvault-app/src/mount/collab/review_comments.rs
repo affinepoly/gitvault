@@ -13,6 +13,7 @@ use gitvault_issues::IssueStore;
 use gitvault_pulls::model::PullRequest;
 use gitvault_review_comments::diff::{Diff, DiffEntry};
 use gitvault_review_comments::memory::MemComments;
+use crate::stores::AnyReviewComments;
 use gitvault_review_comments::ports::DiffSource;
 use gitvault_api_review_comments::{ReviewCommentLookups, ReviewCommentsBackend};
 use gitvault_core::error::GitError;
@@ -34,8 +35,9 @@ const MAX_FILES: usize = gitvault_api_review_comments::git::MAX_FILES;
 /// here so they never collide with the pull request store's reviews.
 pub const REVIEW_BASE: u64 = 1_000_000_000;
 
-pub fn store() -> MemComments {
-    MemComments::with_review_base(REVIEW_BASE)
+/// The memory store; `Stores::new` swaps in MySQL when configured.
+pub fn store() -> AnyReviewComments {
+    AnyReviewComments::Memory(MemComments::with_review_base(REVIEW_BASE))
 }
 
 /// [`DiffSource`] over `Full`'s git adapter, as
@@ -79,7 +81,7 @@ impl ReviewCommentLookups for Full {
 impl ReviewCommentsBackend for Full {
     type Api = Full;
     type Pulls = Pulls;
-    type Comments = MemComments;
+    type Comments = AnyReviewComments;
     type Diffs = Full;
     type Lookups = Full;
 
@@ -89,7 +91,7 @@ impl ReviewCommentsBackend for Full {
     fn pulls(&self) -> &Pulls {
         &self.collab.pulls
     }
-    fn comments(&self) -> &MemComments {
+    fn comments(&self) -> &AnyReviewComments {
         &self.collab.review_comments
     }
     fn diffs(&self) -> &Full {
