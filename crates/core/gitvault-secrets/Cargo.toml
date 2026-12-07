@@ -1,0 +1,15 @@
+[package]
+name = "gitvault-secrets"
+description = "Secrets at rest: a keyring of 256-bit keys, AES-256-GCM column encryption with per-column keys, key rotation and re-encryption."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gitvault-core = { path = "../gitvault-core" }
+ring = "0.17"
+base64 = "0.22"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
