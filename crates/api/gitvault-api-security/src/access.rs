@@ -23,6 +23,12 @@ pub enum Perm {
     ReadCodeScanning,
     /// `:write_code_scanning`.
     WriteCodeScanning,
+    /// `:delete_code_scanning_analysis` (`code_scanning_analysis_deleter`).
+    DeleteCodeScanningAnalysis,
+    /// `:view_repo_security_products`.
+    ViewRepoSecurityProducts,
+    /// `:manage_repo_security_products`.
+    ManageRepoSecurityProducts,
     /// `:read_secret_scanning_alerts`.
     ReadSecretScanning,
     /// `:write_secret_scanning_alerts`.
@@ -72,8 +78,16 @@ fn role_at_least(a: &SecurityActor, r: RepoRole) -> bool {
 }
 
 /// The user layer for repository abilities.
-pub fn user_allows(a: &SecurityActor, repo: &SecurityRepo, perm: Perm) -> bool {
+///
+/// `granular` is set for credentials with granular permissions (apps and
+/// fine-grained tokens): legacy decides analysis deletion for them by
+/// `security_events: write` alone, so the user needs only what that
+/// permission lets a user do (write code scanning), not the deleter role.
+pub fn user_allows(a: &SecurityActor, repo: &SecurityRepo, perm: Perm, granular: bool) -> bool {
     match perm {
+        Perm::DeleteCodeScanningAnalysis if granular => perms::can_write_code_scanning(a),
+        Perm::DeleteCodeScanningAnalysis => perms::can_delete_code_scanning_analyses(a),
+        Perm::ViewRepoSecurityProducts | Perm::ManageRepoSecurityProducts => perms::can_manage_repo_security_products(a),
         Perm::ReadRepo => {
             repo.public || a.site_admin || a.repo_role.is_some() || (a.org_owned && a.org_role.is_some())
         }

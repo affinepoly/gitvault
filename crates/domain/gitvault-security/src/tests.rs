@@ -329,16 +329,6 @@ async fn memory_adapters() {
     assert!(a.resolved());
     assert_eq!(det.resolve_alert(repo, 9, Resolution::Revoked, 2, None).await, Err(SecurityError::NotFound));
 
-    let eng = MemCodeScanningEngine::default();
-    eng.alerts.lock().unwrap().insert(repo, vec![cs::CodeScanningAlert {
-        number: 1, rule_id: "js/xss".into(), tool: "CodeQL".into(), state: CsState::Open,
-        severity: Some(RuleSeverity::Error), security_severity: Some(SecuritySeverity::High),
-        dismissed_reason: None, dismissed_comment: None, dismissed_by: None,
-    }]);
-    let a = eng.close_alert(repo, 1, DismissedReason::WontFix, 3, None).await.unwrap();
-    assert_eq!(a.state, CsState::Dismissed);
-    assert_eq!(eng.open_alert(repo, 1, 3).await.unwrap().state, CsState::Open);
-
     let db = MemAdvisoryDatabase::default();
     db.advisories.lock().unwrap().push(Advisory { ghsa_id: "GHSA-1".into(), severity: AdvisorySeverity::Critical, ecosystem: "npm".into(), package: "Left-Pad".into(), vulnerable_range: "< 1.0".into() });
     assert!(db.advisory("GHSA-1").await.unwrap().is_some());

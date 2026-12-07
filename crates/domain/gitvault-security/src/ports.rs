@@ -1,14 +1,13 @@
 //! Ports for the external analysis services. Legacy talks to them over RPC:
 //! the token scanning service (`SecretScanning::Services::PushProtectionService`,
-//! `TokenScanResult` lives in its database), the code scanning engine
-//! (`GitVault::Turboscan`, lib/github/turboscan.rb) and the advisory database
+//! `TokenScanResult` lives in its database) and the advisory database
 //! (`AdvisoryDB`, packages/security_products/app/models/advisory_db.rb).
+//! The code scanning engine is the `gitvault-code-scanning` crate.
 
 use std::future::Future;
 
 use gitvault_core::RepoId;
 
-use crate::code_scanning::{CodeScanningAlert, DismissedReason};
 use crate::error::SecurityError;
 use crate::push_protection::{BypassReason, DetectedSecret};
 use crate::secret_scanning::{Resolution, SecretScanningAlert};
@@ -34,17 +33,6 @@ pub trait SecretDetector: Send + Sync {
 
     /// `resolve_alert_from_service`.
     fn resolve_alert(&self, repo: RepoId, number: u64, resolution: Resolution, actor: u64, comment: Option<String>) -> impl Future<Output = Result<SecretScanningAlert, SecurityError>> + Send + '_;
-}
-
-/// Code scanning engine.
-pub trait CodeScanningEngine: Send + Sync {
-    fn alerts(&self, repo: RepoId) -> impl Future<Output = Result<Vec<CodeScanningAlert>, SecurityError>> + Send + '_;
-
-    /// `AlertDismissalService.close_alerts`.
-    fn close_alert(&self, repo: RepoId, number: u64, reason: DismissedReason, actor: u64, note: Option<String>) -> impl Future<Output = Result<CodeScanningAlert, SecurityError>> + Send + '_;
-
-    /// `AlertDismissalService.open_alert`.
-    fn open_alert(&self, repo: RepoId, number: u64, actor: u64) -> impl Future<Output = Result<CodeScanningAlert, SecurityError>> + Send + '_;
 }
 
 /// An advisory affecting a package.

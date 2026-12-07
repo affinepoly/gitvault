@@ -5,7 +5,6 @@
 
 use gitvault_core::auth::RepoFacts;
 use gitvault_core::RepoId;
-use gitvault_security::code_scanning::CodeScanningAlert;
 use gitvault_security::dependabot::DependabotAlert;
 use gitvault_security::enablement::RepoSecurityFacts;
 use gitvault_security::secret_scanning::SecretScanningAlert;
@@ -31,8 +30,6 @@ pub struct CodeScanningSetup {
     pub disabled_by_code_security: bool,
     /// `repo.code_scanning_usable?`
     pub usable: bool,
-    /// `repo.code_scanning_analysis_exists?`
-    pub analysis_exists: bool,
     /// `AlertDismissalService#delegated_dismissal_enabled?`
     pub delegated_dismissal: bool,
 }
@@ -85,76 +82,6 @@ pub struct SimpleUser {
     pub login: String,
     pub bot: bool,
     pub site_admin: bool,
-}
-
-// ------------------------------------------------------------ code scanning
-
-/// One alert instance (`code_scanning_alert_instance_hash`,
-/// app/api/serializer/code_scanning_dependency.rb:301-333).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct AlertInstance {
-    pub ref_name: String,
-    pub analysis_key: String,
-    pub environment: String,
-    pub category: String,
-    pub commit_sha: String,
-    pub message: String,
-    pub path: String,
-    pub start_line: u64,
-    pub end_line: u64,
-    pub start_column: u64,
-    pub end_column: u64,
-    pub classifications: Vec<String>,
-    pub fixed: bool,
-}
-
-/// What the engine reports besides the lifecycle fields.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CodeScanningAlertMeta {
-    pub created_at: u64,
-    pub updated_at: u64,
-    pub fixed_at: Option<u64>,
-    pub dismissed_at: Option<u64>,
-    pub rule_name: String,
-    pub rule_description: String,
-    pub rule_full_description: String,
-    pub rule_help: String,
-    pub rule_help_uri: Option<String>,
-    pub rule_tags: Vec<String>,
-    pub tool_guid: Option<String>,
-    pub tool_version: Option<String>,
-    /// Newest first; the first is `most_recent_instance`.
-    pub instances: Vec<AlertInstance>,
-    pub dismissal_approved_by: Option<u64>,
-    pub assignees: Vec<u64>,
-}
-
-/// An alert with its metadata.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CodeScanningRecord {
-    pub alert: CodeScanningAlert,
-    pub meta: CodeScanningAlertMeta,
-}
-
-/// `code_scanning_analysis_hash` (code_scanning_dependency.rb:141-167).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Analysis {
-    pub id: u64,
-    pub ref_name: String,
-    pub commit_sha: String,
-    pub analysis_key: String,
-    pub environment: String,
-    pub category: String,
-    pub error: String,
-    pub created_at: u64,
-    pub results_count: u64,
-    pub rules_count: u64,
-    pub sarif_id: String,
-    pub tool_name: String,
-    pub tool_guid: Option<String>,
-    pub tool_version: Option<String>,
-    pub deletable: bool,
-    pub warning: String,
 }
 
 // ------------------------------------------------------------ secret scanning

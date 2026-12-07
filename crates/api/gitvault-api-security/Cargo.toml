@@ -1,6 +1,6 @@
 [package]
 name = "gitvault-api-security"
-description = "Security alert endpoints (code scanning, secret scanning, Dependabot) and repository security settings."
+description = "Security alert endpoints (code scanning with SARIF uploads, secret scanning, Dependabot) and repository security settings."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -11,11 +11,16 @@ gitvault-api = { path = "../gitvault-api" }
 gitvault-core = { path = "../../core/gitvault-core" }
 gitvault-authz = { path = "../../domain/gitvault-authz" }
 gitvault-security = { path = "../../domain/gitvault-security" }
+gitvault-code-scanning = { path = "../../domain/gitvault-code-scanning" }
 axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [dev-dependencies]
+gitvault-blobs = { path = "../../domain/gitvault-blobs" }
+base64 = "0.22"
+flate2 = "1"
+gitvault-jobs = { path = "../../core/gitvault-jobs" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"

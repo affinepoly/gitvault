@@ -1,27 +1,35 @@
 //! Code scanning endpoints (app/api/repository_code_scanning.rb,
 //! organization_code_scanning.rb), JSON from
-//! app/api/serializer/code_scanning_dependency.rb.
+//! app/api/serializer/code_scanning_dependency.rb, over the
+//! `gitvault-code-scanning` engine. Uploads are in [`crate::code_scanning_sarifs`].
+//!
+//! Rule help, descriptions and messages come from uploaded SARIF: they are
+//! returned as the raw strings they were uploaded as and never rendered.
 
 use std::sync::Arc;
 
-use axum::body::Bytes;
+use axum::body::{Body, Bytes};
 use axum::extract::{Path, RawQuery, State};
-use axum::http::HeaderMap;
-use axum::response::Response;
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use serde_json::Value;
 
+use gitvault_api::platform::clock::Clock;
 use gitvault_api::response::ApiError;
 use gitvault_api::shared::request::Authed;
-use gitvault_api::platform::clock::Clock;
+use gitvault_code_scanning::archive::SarifArchive;
+use gitvault_code_scanning::deletion::{AnalysisDeletion, AnalysisSets, DeleteError};
+use gitvault_code_scanning::model::{Alert, AlertState, Analysis, DismissalRequest, Dismissal, Instance};
+use gitvault_code_scanning::ports::{CodeScanningEnv, CodeScanningStore};
 use gitvault_core::auth::Principal;
+use gitvault_core::StorageError;
 use gitvault_security::code_scanning::{self as cs, CodeScanningAlertState, DismissAction};
-use gitvault_security::ports::CodeScanningEngine;
 
 use crate::access::Perm;
 use crate::common::*;
-use crate::model::{AlertInstance, Analysis, CodeScanningRecord, SecurityRepo};
-use crate::ports::{CodeScanningStore, SecurityAuthz, SecurityDirectory};
+use crate::model::SecurityRepo;
+use crate::ports::{SecurityAuthz, SecurityDirectory};
 use crate::SecurityBackend;
 
 /// `MAX_ALERT_NUMBER` / `MAX_PAGE` (code_scanning_helpers.rb:10,
@@ -29,17 +37,32 @@ use crate::SecurityBackend;
 pub const MAX_ALERT_NUMBER: i64 = 4_294_967_295;
 pub const MAX_PAGE: u64 = 4_294_967_295;
 
-const UNAVAILABLE: &str = "Code scanning unavailable. Please try again later.";
+pub(crate) const UNAVAILABLE: &str = "Code scanning unavailable. Please try again later.";
 const FORBID_READ: &str = "You are not authorized to read code scanning alerts.";
-const FORBID_WRITE: &str = "You are not authorized to write code scanning alerts.";
+pub(crate) const FORBID_WRITE: &str = "You are not authorized to write code scanning alerts.";
+const FORBID_DELETE: &str = "You are not authorized to delete analyses";
 /// code_scanning_helpers.rb:7-9
 const ADVANCED_SECURITY_DISABLED: &str = "Advanced Security must be enabled for this repository to use code scanning.";
 const CODE_SECURITY_DISABLED: &str = "Code Security must be enabled for this repository to use code scanning.";
 const REPOSITORY_DISABLED: &str =
     "Code scanning is not enabled for this repository. Please enable code scanning in the repository settings.";
+/// The SARIF media type of `code-scanning/get-analysis`.
+pub const SARIF_MEDIA_TYPE: &str = "application/sarif+json";
 
-fn unavailable(e: gitvault_security::SecurityError) -> ApiError {
-    port_error(e, UNAVAILABLE)
+/// Engine storage failures: the area's 503.
+pub(crate) struct Unavailable;
+
+impl Unavailable {
+    /// The 503 for a storage failure.
+    ///
+    /// # Parameters:
+    /// - `_e`: the failure (logged by the adapter, never shown).
+    ///
+    /// # Returns
+    /// `Code scanning unavailable. Please try again later.`
+    pub(crate) fn from_storage(_e: StorageError) -> ApiError {
+        ApiError::new(503, UNAVAILABLE)
+    }
 }
 
 // ------------------------------------------------------------ JSON
@@ -95,32 +118,6 @@ struct InstanceBody {
     classifications: Vec<String>,
 }
 
-fn instance_body(i: &AlertInstance, dismissed: bool) -> InstanceBody {
-    InstanceBody {
-        ref_name: i.ref_name.clone(),
-        analysis_key: i.analysis_key.clone(),
-        environment: i.environment.clone(),
-        category: i.category.clone(),
-        state: if dismissed {
-            "dismissed"
-        } else if i.fixed {
-            "fixed"
-        } else {
-            "open"
-        },
-        commit_sha: i.commit_sha.clone(),
-        message: MessageBody { text: i.message.clone() },
-        location: LocationBody {
-            path: i.path.clone(),
-            start_line: i.start_line,
-            end_line: i.end_line,
-            start_column: i.start_column,
-            end_column: i.end_column,
-        },
-        classifications: i.classifications.clone(),
-    }
-}
-
 /// `code_scanning_alert_base_hash` (code_scanning_dependency.rb:335-394).
 #[derive(Serialize)]
 struct AlertBody {
@@ -145,62 +142,6 @@ struct AlertBody {
     repository: Option<RepoBody>,
 }
 
-async fn alert_body<B: SecurityBackend>(b: &B, repo: &SecurityRepo, r: &CodeScanningRecord) -> Result<AlertBody> {
-    let a = &r.alert;
-    let m = &r.meta;
-    let base = format!("/repos/{}/code-scanning/alerts/{}", repo.full_name(), a.number);
-    let dismissed = a.state == CodeScanningAlertState::Dismissed;
-    let fixed = a.state == CodeScanningAlertState::Fixed;
-    let mut assignees = Vec::new();
-    for id in &m.assignees {
-        if let Some(u) = user_body(b, Some(*id)).await? {
-            assignees.push(u);
-        }
-    }
-    Ok(AlertBody {
-        number: a.number,
-        created_at: time(m.created_at),
-        updated_at: time(m.updated_at),
-        url: api_url(b, &base),
-        html_url: html_url(b, &format!("/{}/security/code-scanning/{}", repo.full_name(), a.number)),
-        state: Some(a.state.as_str()),
-        fixed_at: if fixed { opt_time(m.fixed_at) } else { None },
-        dismissed_by: if dismissed { user_body(b, a.dismissed_by).await? } else { None },
-        dismissed_at: if dismissed { opt_time(m.dismissed_at) } else { None },
-        dismissed_reason: if dismissed { a.dismissed_reason.map(|r| r.api_str()) } else { None },
-        dismissed_comment: if dismissed { a.dismissed_comment.clone().filter(|c| !c.is_empty()) } else { None },
-        rule: RuleBody {
-            id: a.rule_id.clone(),
-            severity: a.severity.map_or("none", |s| s.as_str()).to_owned(),
-            description: m.rule_description.clone(),
-            name: m.rule_name.clone(),
-            tags: m.rule_tags.clone(),
-            full_description: m.rule_full_description.clone(),
-            help: m.rule_help.clone(),
-            help_uri: m.rule_help_uri.clone().filter(|u| !u.is_empty()),
-            security_severity_level: a.security_severity.map(|s| s.as_str().to_owned()),
-        },
-        tool: ToolBody { name: a.tool.clone(), guid: m.tool_guid.clone(), version: m.tool_version.clone() },
-        most_recent_instance: m.instances.first().map(|i| instance_body(i, dismissed)),
-        instances_url: api_url(b, &format!("{base}/instances")),
-        dismissal_approved_by: user_body(b, m.dismissal_approved_by).await?,
-        assignees,
-        repository: None,
-    })
-}
-
-/// `code_scanning_alert_hash` (code_scanning_dependency.rb:22-42): off the
-/// default branch, an alert that is not dismissed has no state.
-async fn single_alert_body<B: SecurityBackend>(b: &B, repo: &SecurityRepo, r: &CodeScanningRecord) -> Result<AlertBody> {
-    let mut body = alert_body(b, repo, r).await?;
-    let on_default = r.meta.instances.first().map(|i| Some(&i.ref_name) == repo.default_ref.as_ref()).unwrap_or(false);
-    if body.state != Some("dismissed") && !on_default {
-        body.state = None;
-        body.fixed_at = None;
-    }
-    Ok(body)
-}
-
 /// `code_scanning_analysis_hash` (code_scanning_dependency.rb:141-167).
 #[derive(Serialize)]
 struct AnalysisBody {
@@ -222,174 +163,321 @@ struct AnalysisBody {
     warning: String,
 }
 
-fn analysis_body<B: SecurityBackend>(b: &B, repo: &SecurityRepo, a: &Analysis) -> AnalysisBody {
-    AnalysisBody {
-        ref_name: a.ref_name.clone(),
-        commit_sha: a.commit_sha.clone(),
-        analysis_key: a.analysis_key.clone(),
-        environment: a.environment.clone(),
-        category: a.category.clone(),
-        error: a.error.clone(),
-        created_at: time(a.created_at),
-        results_count: a.results_count,
-        rules_count: a.rules_count,
-        id: a.id,
-        url: api_url(b, &format!("/repos/{}/code-scanning/analyses/{}", repo.full_name(), a.id)),
-        sarif_id: a.sarif_id.clone(),
-        tool: ToolBody { name: a.tool_name.clone(), guid: a.tool_guid.clone(), version: a.tool_version.clone() },
-        deletable: a.deletable,
-        warning: a.warning.clone(),
+/// `code_scanning_analysis_deleted_hash` (code_scanning_dependency.rb:405-420).
+#[derive(Serialize)]
+struct DeletedBody {
+    next_analysis_url: Option<String>,
+    confirm_delete_url: Option<String>,
+}
+
+/// Serializes engine records.
+pub(crate) struct CodeScanningJson<'a, B> {
+    /// The backend (URLs, users).
+    pub b: &'a B,
+    /// The repository.
+    pub repo: &'a SecurityRepo,
+}
+
+impl<B: SecurityBackend> CodeScanningJson<'_, B> {
+    fn instance(i: &Instance, dismissed: bool) -> InstanceBody {
+        InstanceBody {
+            ref_name: i.set.ref_name.clone(),
+            analysis_key: i.set.analysis_key.clone(),
+            environment: i.set.environment.clone(),
+            category: i.set.category.clone(),
+            state: if dismissed { "dismissed" } else { i.state.api_str() },
+            commit_sha: i.commit_sha.clone(),
+            message: MessageBody { text: i.message.clone() },
+            location: LocationBody {
+                path: i.location.path.clone(),
+                start_line: i.location.start_line,
+                end_line: i.location.end_line,
+                start_column: i.location.start_column,
+                end_column: i.location.end_column,
+            },
+            classifications: i.classifications.clone(),
+        }
+    }
+
+    /// The alert as seen on `ref_name` (its state, fix time and most recent
+    /// instance there).
+    async fn alert(&self, a: &Alert, ref_name: Option<&str>) -> Result<AlertBody> {
+        let (b, repo) = (self.b, self.repo);
+        let base = format!("/repos/{}/code-scanning/alerts/{}", repo.full_name(), a.number);
+        let state = ref_name.and_then(|r| a.state_on(r));
+        let dismissal = a.dismissal.as_ref();
+        let mut assignees = Vec::new();
+        for id in &a.assignees {
+            if let Some(u) = user_body(b, Some(*id)).await? {
+                assignees.push(u);
+            }
+        }
+        Ok(AlertBody {
+            number: a.number,
+            created_at: time(a.created_at),
+            updated_at: time(a.updated_at),
+            url: api_url(b, &base),
+            html_url: html_url(b, &format!("/{}/security/code-scanning/{}", repo.full_name(), a.number)),
+            state: state.map(AlertState::as_str),
+            fixed_at: ref_name.and_then(|r| opt_time(a.fixed_at_on(r))),
+            dismissed_by: user_body(b, dismissal.map(|d| d.by)).await?,
+            dismissed_at: opt_time(dismissal.map(|d| d.at)),
+            dismissed_reason: dismissal.map(|d| d.reason.api_str()),
+            dismissed_comment: dismissal.and_then(|d| d.comment.clone()).filter(|c| !c.is_empty()),
+            rule: RuleBody {
+                id: a.key.rule_id.clone(),
+                severity: a.rule.severity.map_or("none", |s| s.as_str()).to_owned(),
+                description: a.rule.description.clone(),
+                name: a.rule.name.clone(),
+                tags: a.rule.tags.clone(),
+                full_description: a.rule.full_description.clone(),
+                help: a.rule.help.clone(),
+                help_uri: a.rule.help_uri.clone().filter(|u| !u.is_empty()),
+                security_severity_level: a.rule.security_severity.map(|s| s.as_str().to_owned()),
+            },
+            tool: ToolBody { name: a.tool.name.clone(), guid: a.tool.guid.clone(), version: a.tool.version.clone() },
+            most_recent_instance: a.most_recent_instance(ref_name).map(|i| Self::instance(i, dismissal.is_some())),
+            instances_url: api_url(b, &format!("{base}/instances")),
+            dismissal_approved_by: user_body(b, dismissal.and_then(|d| d.approved_by)).await?,
+            assignees,
+            repository: None,
+        })
+    }
+
+    /// `code_scanning_alert_hash` (code_scanning_dependency.rb:22-42): the
+    /// state on the default branch; off it an undismissed alert has none.
+    async fn single_alert(&self, a: &Alert) -> Result<AlertBody> {
+        self.alert(a, self.repo.default_ref.as_deref()).await
+    }
+
+    fn analysis(&self, a: &Analysis, deletable: bool) -> AnalysisBody {
+        AnalysisBody {
+            ref_name: a.set.ref_name.clone(),
+            commit_sha: a.commit_sha.clone(),
+            analysis_key: a.set.analysis_key.clone(),
+            environment: a.set.environment.clone(),
+            category: a.set.category.clone(),
+            error: a.error.clone(),
+            created_at: time(a.created_at),
+            results_count: a.results_count,
+            rules_count: a.rules_count,
+            id: a.id,
+            url: api_url(self.b, &format!("/repos/{}/code-scanning/analyses/{}", self.repo.full_name(), a.id)),
+            sarif_id: a.sarif_id.clone(),
+            tool: ToolBody { name: a.tool.name.clone(), guid: a.tool.guid.clone(), version: a.tool.version.clone() },
+            deletable,
+            warning: a.warning.clone(),
+        }
     }
 }
 
 // ------------------------------------------------------------ request steps
 
-/// `ensure_code_scanning_enabled!` (code_scanning_helpers.rb:48-63).
-fn ensure_enabled(repo: &SecurityRepo) -> Result<()> {
-    let s = &repo.code_scanning;
-    if s.disabled_by_advanced_security {
-        return Err(ApiError::new(403, ADVANCED_SECURITY_DISABLED));
-    }
-    if s.disabled_by_code_security {
-        return Err(ApiError::new(403, CODE_SECURITY_DISABLED));
-    }
-    if !s.usable {
-        return Err(ApiError::new(403, REPOSITORY_DISABLED));
-    }
-    Ok(())
-}
+/// The request steps shared by the code scanning endpoints.
+pub(crate) struct CodeScanningRequest;
 
-/// `ensure_valid_alert_number!` (code_scanning_helpers.rb:132-135).
-fn alert_number(raw: &str) -> Result<u64> {
-    let n = int_param(raw)?;
-    if n < 1 {
-        return Err(ApiError::new(400, "alert_number must be greater than zero"));
-    }
-    if n > MAX_ALERT_NUMBER {
-        return Err(ApiError::new(400, format!("alert_number must be less than {}", MAX_ALERT_NUMBER + 1)));
-    }
-    Ok(n as u64)
-}
-
-/// find_repo!, read check, code scanning enabled, then an optional alert
-/// number, then the ability with its forbid message.
-async fn prelude<B: SecurityBackend>(
-    b: &B,
-    id: &str,
-    auth: &Authed,
-    headers: &HeaderMap,
-    number: Option<&str>,
-    perm: Perm,
-    forbid: &str,
-) -> Result<(SecurityRepo, RepoCaller, Option<u64>)> {
-    let p = authenticate(b, auth, headers)?;
-    let repo = find_repo(b, id).await?;
-    let c = repo_caller(b, p, &repo).await?;
-    ensure_read_repo(b, &c, &repo)?;
-    ensure_enabled(&repo)?;
-    let n = number.map(alert_number).transpose()?;
-    control_access_forbid(b, &c, &repo, perm, forbid)?;
-    Ok((repo, c, n))
-}
-
-async fn find_alert<B: SecurityBackend>(b: &B, repo: &SecurityRepo, number: u64) -> Result<CodeScanningRecord> {
-    let alert = b
-        .engine()
-        .alerts(repo.id)
-        .await
-        .map_err(unavailable)?
-        .into_iter()
-        .find(|a| a.number == number)
-        .ok_or_else(|| ApiError::new(404, format!("No alert found for alert number {number}")))?;
-    let meta = b.code_scanning().meta(repo.id, number).await.map_err(unavailable)?.unwrap_or_default();
-    Ok(CodeScanningRecord { alert, meta })
-}
-
-async fn records<B: SecurityBackend>(b: &B, repo: &SecurityRepo) -> Result<Vec<CodeScanningRecord>> {
-    let mut out = Vec::new();
-    for alert in b.engine().alerts(repo.id).await.map_err(unavailable)? {
-        let meta = b.code_scanning().meta(repo.id, alert.number).await.map_err(unavailable)?.unwrap_or_default();
-        out.push(CodeScanningRecord { alert, meta });
-    }
-    Ok(out)
-}
-
-/// `ensure_non_conflicting_tool_params!` and
-/// `ensure_non_conflicting_cursor_params!` (code_scanning_helpers.rb:66-83).
-fn ensure_params(pairs: &[(String, String)], cursors: bool) -> Result<()> {
-    let present = |k: &str| param(pairs, k).is_some_and(|v| !v.trim().is_empty());
-    let has = |k: &str| pairs.iter().any(|(pk, _)| pk == k);
-    if cursors {
-        if has("after") && has("before") {
-            return Err(ApiError::new(400, "Please do not provide both 'before' and 'after' parameters."));
+impl CodeScanningRequest {
+    /// `ensure_code_scanning_enabled!` (code_scanning_helpers.rb:48-63).
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository.
+    ///
+    /// # Errors
+    /// 403 with the reason code scanning is off.
+    pub(crate) fn ensure_enabled(repo: &SecurityRepo) -> Result<()> {
+        let s = &repo.code_scanning;
+        if s.disabled_by_advanced_security {
+            return Err(ApiError::new(403, ADVANCED_SECURITY_DISABLED));
         }
-        if has("page") && (has("after") || has("before")) {
-            return Err(ApiError::new(
-                400,
-                "Please do not provide both 'page' and cursor parameters ('before' or 'after').",
-            ));
+        if s.disabled_by_code_security {
+            return Err(ApiError::new(403, CODE_SECURITY_DISABLED));
+        }
+        if !s.usable {
+            return Err(ApiError::new(403, REPOSITORY_DISABLED));
+        }
+        Ok(())
+    }
+
+    /// find_repo!, `ensure_read_access_and_code_scanning_enabled!`.
+    ///
+    /// # Parameters:
+    /// - `b`: the backend.
+    /// - `id`: the repository id from the path.
+    /// - `auth`: the authorization header.
+    /// - `headers`: the request headers.
+    ///
+    /// # Returns
+    /// The repository and the caller.
+    ///
+    /// # Errors
+    /// 401, 404, 403 as legacy.
+    pub(crate) async fn open<B: SecurityBackend>(
+        b: &B,
+        id: &str,
+        auth: &Authed,
+        headers: &HeaderMap,
+    ) -> Result<(SecurityRepo, RepoCaller)> {
+        let p = authenticate(b, auth, headers)?;
+        let repo = find_repo(b, id).await?;
+        let c = repo_caller(b, p, &repo).await?;
+        ensure_read_repo(b, &c, &repo)?;
+        Self::ensure_enabled(&repo)?;
+        Ok((repo, c))
+    }
+
+    /// `ensure_valid_alert_number!` (code_scanning_helpers.rb:132-135).
+    fn alert_number(raw: &str) -> Result<u64> {
+        let n = int_param(raw)?;
+        if n < 1 {
+            return Err(ApiError::new(400, "alert_number must be greater than zero"));
+        }
+        if n > MAX_ALERT_NUMBER {
+            return Err(ApiError::new(400, format!("alert_number must be less than {}", MAX_ALERT_NUMBER + 1)));
+        }
+        Ok(n as u64)
+    }
+
+    /// `ensure_positive_analysis_id!` (repository_code_scanning.rb:452-454).
+    fn analysis_id(raw: &str) -> Result<u64> {
+        let n = int_param(raw)?;
+        if n < 1 {
+            return Err(ApiError::new(400, "analysis_id must be greater than zero"));
+        }
+        Ok(n as u64)
+    }
+
+    /// [`Self::open`], then an optional alert number, then the ability
+    /// with its forbid message.
+    async fn prelude<B: SecurityBackend>(
+        b: &B,
+        id: &str,
+        auth: &Authed,
+        headers: &HeaderMap,
+        number: Option<&str>,
+        perm: Perm,
+        forbid: &str,
+    ) -> Result<(SecurityRepo, RepoCaller, Option<u64>)> {
+        let (repo, c) = Self::open(b, id, auth, headers).await?;
+        let n = number.map(Self::alert_number).transpose()?;
+        control_access_forbid(b, &c, &repo, perm, forbid)?;
+        Ok((repo, c, n))
+    }
+
+    async fn find_alert<B: SecurityBackend>(b: &B, repo: &SecurityRepo, number: u64) -> Result<Alert> {
+        b.code_scanning()
+            .store()
+            .alert(repo.id, number)
+            .await
+            .map_err(Unavailable::from_storage)?
+            .ok_or_else(|| ApiError::new(404, format!("No alert found for alert number {number}")))
+    }
+
+    async fn alerts<B: SecurityBackend>(b: &B, repo: &SecurityRepo) -> Result<Vec<Alert>> {
+        b.code_scanning().store().alerts(repo.id).await.map_err(Unavailable::from_storage)
+    }
+
+    async fn analyses<B: SecurityBackend>(b: &B, repo: &SecurityRepo) -> Result<Vec<Analysis>> {
+        b.code_scanning().store().analyses(repo.id).await.map_err(Unavailable::from_storage)
+    }
+
+    /// `ensure_non_conflicting_tool_params!` and
+    /// `ensure_non_conflicting_cursor_params!` (code_scanning_helpers.rb:66-83).
+    fn ensure_params(pairs: &[(String, String)], cursors: bool) -> Result<()> {
+        let present = |k: &str| param(pairs, k).is_some_and(|v| !v.trim().is_empty());
+        let has = |k: &str| pairs.iter().any(|(pk, _)| pk == k);
+        if cursors {
+            if has("after") && has("before") {
+                return Err(ApiError::new(400, "Please do not provide both 'before' and 'after' parameters."));
+            }
+            if has("page") && (has("after") || has("before")) {
+                return Err(ApiError::new(
+                    400,
+                    "Please do not provide both 'page' and cursor parameters ('before' or 'after').",
+                ));
+            }
+        }
+        if present("tool_name") && present("tool_guid") {
+            return Err(ApiError::new(400, "Please do not provide both 'tool_name' and 'tool_guid' parameters."));
+        }
+        Ok(())
+    }
+
+    /// `fully_qualified_ref_param` (repository_code_scanning.rb:464-486).
+    fn ref_name(pairs: &[(String, String)]) -> Option<String> {
+        if let Some(r) = param(pairs, "ref").filter(|r| !r.is_empty()) {
+            return Some(if r.starts_with("refs/") { r.to_owned() } else { format!("refs/heads/{r}") });
+        }
+        param(pairs, "pr").filter(|r| !r.is_empty()).map(|pr| format!("refs/pull/{pr}/merge"))
+    }
+}
+
+/// The alert filters and ordering of the list endpoints.
+struct AlertQuery<'a> {
+    pairs: &'a [(String, String)],
+}
+
+impl AlertQuery<'_> {
+    /// `to_alert_state_filter` (turboscan.rb:1125-1139): `closed` is
+    /// dismissed or fixed; unknown states mean all.
+    fn state_matches(&self, state: Option<AlertState>) -> bool {
+        match param(self.pairs, "state") {
+            Some("open") => state == Some(AlertState::Open),
+            Some("dismissed") => state == Some(AlertState::Dismissed),
+            Some("fixed") => state == Some(AlertState::Fixed),
+            Some("closed") => matches!(state, Some(AlertState::Dismissed | AlertState::Fixed)),
+            _ => true,
         }
     }
-    if present("tool_name") && present("tool_guid") {
-        return Err(ApiError::new(400, "Please do not provide both 'tool_name' and 'tool_guid' parameters."));
+
+    /// `to_severity`: rule severities and security severity levels; anything
+    /// else is no filter (turboscan.rb:1168-1174).
+    fn severity_matches(&self, a: &Alert) -> bool {
+        let Some(sev) = param(self.pairs, "severity").map(str::to_lowercase) else { return true };
+        let known = ["critical", "high", "medium", "low", "warning", "note", "error"];
+        if !known.contains(&sev.as_str()) {
+            return true;
+        }
+        a.rule.severity.is_some_and(|s| s.as_str() == sev) || a.rule.security_severity.is_some_and(|s| s.as_str() == sev)
     }
-    Ok(())
+
+    fn apply<T>(&self, mut rows: Vec<T>, view: impl Fn(&T) -> (&Alert, Option<AlertState>)) -> Vec<T> {
+        let tool = param(self.pairs, "tool_name").filter(|t| !t.is_empty());
+        let guid = param(self.pairs, "tool_guid").filter(|t| !t.is_empty());
+        rows.retain(|t| {
+            let (a, state) = view(t);
+            self.state_matches(state)
+                && tool.is_none_or(|t| a.tool.name == t)
+                && guid.is_none_or(|g| a.tool.guid.as_deref() == Some(g))
+                && self.severity_matches(a)
+        });
+        let updated = param(self.pairs, "sort").is_some_and(|s| s.eq_ignore_ascii_case("updated"));
+        let asc = param(self.pairs, "direction").is_some_and(|d| d.eq_ignore_ascii_case("asc"));
+        rows.sort_by_key(|t| {
+            let (a, _) = view(t);
+            (if updated { a.updated_at } else { a.created_at }, a.number)
+        });
+        if !asc {
+            rows.reverse();
+        }
+        rows
+    }
 }
 
-/// `fully_qualified_ref_param` (repository_code_scanning.rb:464-486).
-fn ref_names(pairs: &[(String, String)]) -> Vec<String> {
-    if let Some(r) = param(pairs, "ref").filter(|r| !r.is_empty()) {
-        return vec![if r.starts_with("refs/") { r.to_owned() } else { format!("refs/heads/{r}") }];
-    }
-    if let Some(pr) = param(pairs, "pr").filter(|r| !r.is_empty()) {
-        return vec![format!("refs/pull/{pr}/merge")];
-    }
-    Vec::new()
-}
+/// The lifecycle state the dismissal rules check.
+struct LifecycleState;
 
-/// `to_alert_state_filter`: unknown states mean all (turboscan.rb:1125-1139).
-fn state_filter(s: Option<&str>) -> Option<CodeScanningAlertState> {
-    match s {
-        Some("open") => Some(CodeScanningAlertState::Open),
-        Some("dismissed") => Some(CodeScanningAlertState::Dismissed),
-        Some("fixed") => Some(CodeScanningAlertState::Fixed),
-        _ => None,
+impl LifecycleState {
+    /// Dismissed while dismissed; otherwise open when any configuration
+    /// reports it, else fixed.
+    fn of(a: &Alert) -> CodeScanningAlertState {
+        if a.dismissal.is_some() {
+            CodeScanningAlertState::Dismissed
+        } else if a.instances.iter().any(|i| i.state == gitvault_code_scanning::model::InstanceState::Open) {
+            CodeScanningAlertState::Open
+        } else {
+            CodeScanningAlertState::Fixed
+        }
     }
-}
-
-/// `to_severity`: rule severities and security severity levels; anything
-/// else is no filter (turboscan.rb:1168-1174).
-fn severity_matches(r: &CodeScanningRecord, sev: Option<&str>) -> bool {
-    let Some(sev) = sev.map(str::to_lowercase) else { return true };
-    let known = ["critical", "high", "medium", "low", "warning", "note", "error"];
-    if !known.contains(&sev.as_str()) {
-        return true;
-    }
-    r.alert.severity.is_some_and(|s| s.as_str() == sev) || r.alert.security_severity.is_some_and(|s| s.as_str() == sev)
-}
-
-fn filter_and_sort<T>(mut rows: Vec<T>, pairs: &[(String, String)], rec: impl Fn(&T) -> &CodeScanningRecord) -> Vec<T> {
-    let state = state_filter(param(pairs, "state"));
-    let tool = param(pairs, "tool_name").filter(|t| !t.is_empty());
-    let guid = param(pairs, "tool_guid").filter(|t| !t.is_empty());
-    let sev = param(pairs, "severity");
-    rows.retain(|t| {
-        let r = rec(t);
-        state.is_none_or(|s| r.alert.state == s)
-            && tool.is_none_or(|t| r.alert.tool == t)
-            && guid.is_none_or(|g| r.meta.tool_guid.as_deref() == Some(g))
-            && severity_matches(r, sev)
-    });
-    let updated = param(pairs, "sort").is_some_and(|s| s.eq_ignore_ascii_case("updated"));
-    let asc = param(pairs, "direction").is_some_and(|d| d.eq_ignore_ascii_case("asc"));
-    rows.sort_by_key(|t| {
-        let r = rec(t);
-        (if updated { r.meta.updated_at } else { r.meta.created_at }, r.alert.number)
-    });
-    if !asc {
-        rows.reverse();
-    }
-    rows
 }
 
 // ------------------------------------------------------------ handlers
@@ -403,33 +491,33 @@ pub async fn list<B: SecurityBackend>(
     headers: HeaderMap,
 ) -> Response {
     let r = async {
-        let (repo, _, _) = prelude(&*b, &id, &auth, &headers, None, Perm::ReadCodeScanning, FORBID_READ).await?;
+        let (repo, _, _) =
+            CodeScanningRequest::prelude(&*b, &id, &auth, &headers, None, Perm::ReadCodeScanning, FORBID_READ).await?;
         let pairs = query_pairs(raw.as_deref());
-        ensure_params(&pairs, true)?;
+        CodeScanningRequest::ensure_params(&pairs, true)?;
         if param_is_array(&pairs, "ref") {
             return Err(ApiError::new(400, "Only one `ref` parameter is allowed."));
         }
-        let mut refs = ref_names(&pairs);
-        if refs.is_empty() {
-            let Some(default) = repo.default_ref.clone() else {
-                return Err(ApiError::new(404, "no default branch found"));
-            };
-            refs = vec![default];
-        }
-        if !repo.code_scanning.analysis_exists {
+        let ref_name = match CodeScanningRequest::ref_name(&pairs) {
+            Some(r) => r,
+            None => repo.default_ref.clone().ok_or_else(|| ApiError::new(404, "no default branch found"))?,
+        };
+        if CodeScanningRequest::analyses(&*b, &repo).await?.is_empty() {
             return Err(ApiError::new(404, "no analysis found"));
         }
         let page = param(&pairs, "page").and_then(|p| p.trim().parse::<u64>().ok()).unwrap_or(1);
         if page > MAX_PAGE {
             return Err(ApiError::new(400, "Requested page exceeds maximum allowed range."));
         }
-        let mut rows = records(&*b, &repo).await?;
-        rows.retain(|r| r.meta.instances.iter().any(|i| refs.contains(&i.ref_name)));
-        let rows = filter_and_sort(rows, &pairs, |r| r);
-        let (page, link) = paginate(rows, &pairs, api_url(&*b, &format!("/repositories/{}/code-scanning/alerts", repo.id)), raw.as_deref());
+        let mut rows = CodeScanningRequest::alerts(&*b, &repo).await?;
+        rows.retain(|a| a.instances_on(&ref_name).next().is_some());
+        let rows = AlertQuery { pairs: &pairs }.apply(rows, |a| (a, a.state_on(&ref_name)));
+        let (page, link) =
+            paginate(rows, &pairs, api_url(&*b, &format!("/repositories/{}/code-scanning/alerts", repo.id)), raw.as_deref());
+        let json = CodeScanningJson { b: &*b, repo: &repo };
         let mut body = Vec::with_capacity(page.len());
-        for r in &page {
-            body.push(alert_body(&*b, &repo, r).await?);
+        for a in &page {
+            body.push(json.alert(a, Some(&ref_name)).await?);
         }
         Ok(with_link(ok_json(&body), link))
     }
@@ -447,9 +535,10 @@ pub async fn get_alert<B: SecurityBackend>(
 ) -> Response {
     let r = async {
         let (repo, _, n) =
-            prelude(&*b, &id, &auth, &headers, Some(&number), Perm::ReadCodeScanning, FORBID_READ).await?;
-        let rec = find_alert(&*b, &repo, n.unwrap_or_default()).await?;
-        Ok(ok_json(&single_alert_body(&*b, &repo, &rec).await?))
+            CodeScanningRequest::prelude(&*b, &id, &auth, &headers, Some(&number), Perm::ReadCodeScanning, FORBID_READ)
+                .await?;
+        let alert = CodeScanningRequest::find_alert(&*b, &repo, n.unwrap_or_default()).await?;
+        Ok(ok_json(&CodeScanningJson { b: &*b, repo: &repo }.single_alert(&alert).await?))
     }
     .await;
     finish(&*b, r)
@@ -466,7 +555,8 @@ pub async fn update<B: SecurityBackend>(
 ) -> Response {
     let r = async {
         let (repo, c, n) =
-            prelude(&*b, &id, &auth, &headers, Some(&number), Perm::WriteCodeScanning, FORBID_WRITE).await?;
+            CodeScanningRequest::prelude(&*b, &id, &auth, &headers, Some(&number), Perm::WriteCodeScanning, FORBID_WRITE)
+                .await?;
         let n = n.unwrap_or_default();
         if repo.archived {
             return Err(ApiError::new(403, "Repository was archived so is read-only."));
@@ -480,13 +570,15 @@ pub async fn update<B: SecurityBackend>(
             Some(Value::Bool(v)) => *v,
             Some(_) => return Err(invalid_request("\"create_request\" must be a boolean.")),
         };
-        let mut rec = find_alert(&*b, &repo, n).await?;
+        let mut alert = CodeScanningRequest::find_alert(&*b, &repo, n).await?;
+        let store = b.code_scanning().store();
         if data.contains_key("state") {
             let now = b.clock().now_unix();
             let actor = c.user_id();
+            let current = LifecycleState::of(&alert);
             if state.as_deref() == Some("dismissed") {
                 let action = cs::validate_dismiss(
-                    rec.alert.state,
+                    current,
                     reason.as_deref(),
                     comment.as_deref(),
                     repo.code_scanning.delegated_dismissal,
@@ -495,28 +587,29 @@ pub async fn update<B: SecurityBackend>(
                 .map_err(domain_error)?;
                 match action {
                     DismissAction::Close { reason, comment } => {
-                        rec.alert = b.engine().close_alert(repo.id, n, reason, actor, comment).await.map_err(unavailable)?;
-                        rec.meta.dismissed_at = Some(now);
-                        rec.meta.updated_at = now;
-                        b.code_scanning().put_meta(repo.id, n, rec.meta.clone()).await.map_err(unavailable)?;
+                        alert.dismissal = Some(Dismissal { reason, comment, by: actor, at: now, approved_by: None });
+                        alert.updated_at = now;
+                        store.save_alert(&alert).await.map_err(Unavailable::from_storage)?;
                     }
                     DismissAction::CreateRequest { reason, comment } => {
-                        b.code_scanning().request_dismissal(repo.id, n, actor, reason, comment).await.map_err(|e| match e {
-                            gitvault_security::SecurityError::Api(e) => domain_error(e),
-                            _ => ApiError::new(400, "There was an issue creating the request. Please try again."),
+                        let request = DismissalRequest { repo: repo.id, number: n, requester: actor, reason, comment };
+                        let created = store.request_dismissal(request).await.map_err(|_| {
+                            ApiError::new(400, "There was an issue creating the request. Please try again.")
                         })?;
+                        if !created {
+                            return Err(domain_error(cs::pending_request_exists()));
+                        }
                     }
                 }
             } else {
-                let pending = b.code_scanning().pending_request(repo.id, n).await.map_err(unavailable)?;
-                cs::validate_reopen(rec.alert.state, reason.as_deref(), comment.as_deref(), pending).map_err(domain_error)?;
-                rec.alert = b.engine().open_alert(repo.id, n, actor).await.map_err(unavailable)?;
-                rec.meta.dismissed_at = None;
-                rec.meta.updated_at = now;
-                b.code_scanning().put_meta(repo.id, n, rec.meta.clone()).await.map_err(unavailable)?;
+                let pending = store.pending_request(repo.id, n).await.map_err(Unavailable::from_storage)?;
+                cs::validate_reopen(current, reason.as_deref(), comment.as_deref(), pending).map_err(domain_error)?;
+                alert.dismissal = None;
+                alert.updated_at = now;
+                store.save_alert(&alert).await.map_err(Unavailable::from_storage)?;
             }
         }
-        Ok(ok_json(&single_alert_body(&*b, &repo, &rec).await?))
+        Ok(ok_json(&CodeScanningJson { b: &*b, repo: &repo }.single_alert(&alert).await?))
     }
     .await;
     finish(&*b, r)
@@ -532,26 +625,28 @@ pub async fn instances<B: SecurityBackend>(
 ) -> Response {
     let r = async {
         let (repo, _, n) =
-            prelude(&*b, &id, &auth, &headers, Some(&number), Perm::ReadCodeScanning, FORBID_READ).await?;
+            CodeScanningRequest::prelude(&*b, &id, &auth, &headers, Some(&number), Perm::ReadCodeScanning, FORBID_READ)
+                .await?;
         let pairs = query_pairs(raw.as_deref());
         if param_is_array(&pairs, "ref") {
             return Err(ApiError::new(400, "Only one `ref` parameter is allowed."));
         }
-        let refs = ref_names(&pairs);
-        let rec = find_alert(&*b, &repo, n.unwrap_or_default())
+        let ref_name = CodeScanningRequest::ref_name(&pairs);
+        let alert = CodeScanningRequest::find_alert(&*b, &repo, n.unwrap_or_default())
             .await
             .map_err(|e| if e.status.as_u16() == 404 { ApiError::new(404, "No alert found") } else { e })?;
-        let rows: Vec<&AlertInstance> =
-            rec.meta.instances.iter().filter(|i| refs.is_empty() || refs.contains(&i.ref_name)).collect();
+        let mut rows: Vec<&Instance> =
+            alert.instances.iter().filter(|i| ref_name.as_ref().is_none_or(|r| &i.set.ref_name == r)).collect();
+        rows.sort_by_key(|i| std::cmp::Reverse((i.seen_at, i.analysis_id)));
         let (page, link) = paginate(
             rows,
             &pairs,
-            api_url(&*b, &format!("/repositories/{}/code-scanning/alerts/{}/instances", repo.id, rec.alert.number)),
+            api_url(&*b, &format!("/repositories/{}/code-scanning/alerts/{}/instances", repo.id, alert.number)),
             raw.as_deref(),
         );
         // Instances do not expose the logical alert's resolution
         // (code_scanning_dependency.rb:49-52).
-        let body: Vec<InstanceBody> = page.into_iter().map(|i| instance_body(i, false)).collect();
+        let body: Vec<InstanceBody> = page.into_iter().map(|i| CodeScanningJson::<B>::instance(i, false)).collect();
         Ok(with_link(ok_json(&body), link))
     }
     .await;
@@ -567,45 +662,48 @@ pub async fn analyses<B: SecurityBackend>(
     headers: HeaderMap,
 ) -> Response {
     let r = async {
-        let (repo, _, _) = prelude(&*b, &id, &auth, &headers, None, Perm::ReadCodeScanning, FORBID_READ).await?;
+        let (repo, _, _) =
+            CodeScanningRequest::prelude(&*b, &id, &auth, &headers, None, Perm::ReadCodeScanning, FORBID_READ).await?;
         let pairs = query_pairs(raw.as_deref());
         if param_is_array(&pairs, "ref") {
             return Err(ApiError::new(400, "Only one `ref` parameter is allowed."));
         }
-        ensure_params(&pairs, false)?;
-        let all = b.code_scanning().analyses(repo.id).await.map_err(unavailable)?;
+        CodeScanningRequest::ensure_params(&pairs, false)?;
+        let all = CodeScanningRequest::analyses(&*b, &repo).await?;
         if all.is_empty() {
             return Err(ApiError::new(404, "no analysis found"));
         }
-        let refs = ref_names(&pairs);
+        let deletable = AnalysisSets::deletable(&all);
+        let ref_name = CodeScanningRequest::ref_name(&pairs);
         let tool = param(&pairs, "tool_name").filter(|t| !t.is_empty());
         let guid = param(&pairs, "tool_guid").filter(|t| !t.is_empty());
         let sarif = param(&pairs, "sarif_id").filter(|t| !t.is_empty());
         let mut rows: Vec<Analysis> = all
             .into_iter()
             .filter(|a| {
-                (refs.is_empty() || refs.contains(&a.ref_name))
-                    && tool.is_none_or(|t| a.tool_name == t)
-                    && guid.is_none_or(|g| a.tool_guid.as_deref() == Some(g))
+                ref_name.as_ref().is_none_or(|r| &a.set.ref_name == r)
+                    && tool.is_none_or(|t| a.tool.name == t)
+                    && guid.is_none_or(|g| a.tool.guid.as_deref() == Some(g))
                     && sarif.is_none_or(|s| a.sarif_id == s)
             })
             .collect();
         // Always by creation time (turboscan.rb:1150-1153).
-        rows.sort_by_key(|a| (a.created_at, a.id));
+        rows.sort_by_key(|a| a.order_key());
         if !param(&pairs, "direction").is_some_and(|d| d.eq_ignore_ascii_case("asc")) {
             rows.reverse();
         }
         let (page, link) =
             paginate(rows, &pairs, api_url(&*b, &format!("/repositories/{}/code-scanning/analyses", repo.id)), raw.as_deref());
-        let body: Vec<AnalysisBody> = page.iter().map(|a| analysis_body(&*b, &repo, a)).collect();
+        let json = CodeScanningJson { b: &*b, repo: &repo };
+        let body: Vec<AnalysisBody> = page.iter().map(|a| json.analysis(a, deletable.contains(&a.id))).collect();
         Ok(with_link(ok_json(&body), link))
     }
     .await;
     finish(&*b, r)
 }
 
-/// code-scanning/get-analysis (repository_code_scanning.rb:248-299), JSON
-/// form only (no SARIF media type).
+/// code-scanning/get-analysis (repository_code_scanning.rb:248-299): JSON,
+/// or the analysis's SARIF when `Accept` asks for `application/sarif+json`.
 pub async fn analysis<B: SecurityBackend>(
     State(b): State<Arc<B>>,
     Path((id, analysis)): Path<(String, String)>,
@@ -613,27 +711,74 @@ pub async fn analysis<B: SecurityBackend>(
     headers: HeaderMap,
 ) -> Response {
     let r = async {
-        let (repo, _, _) = prelude(&*b, &id, &auth, &headers, None, Perm::ReadCodeScanning, FORBID_READ).await?;
-        let aid = int_param(&analysis)?;
-        if aid < 1 {
-            return Err(ApiError::new(400, "analysis_id must be greater than zero"));
+        let (repo, _, _) =
+            CodeScanningRequest::prelude(&*b, &id, &auth, &headers, None, Perm::ReadCodeScanning, FORBID_READ).await?;
+        let aid = CodeScanningRequest::analysis_id(&analysis)?;
+        let all = CodeScanningRequest::analyses(&*b, &repo).await?;
+        let not_found = || ApiError::new(404, format!("No analysis found for analysis ID {aid}"));
+        let a = all.iter().find(|a| a.id == aid).ok_or_else(not_found)?;
+        let wants_sarif = headers
+            .get_all(header::ACCEPT)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .any(|v| v.split(',').any(|t| t.trim().split(';').next() == Some(SARIF_MEDIA_TYPE)));
+        if wants_sarif {
+            let env = b.code_scanning();
+            let limits = env.limits();
+            let store = env.store();
+            let upload = store.upload(repo.id, &a.sarif_id).await.map_err(Unavailable::from_storage)?.ok_or_else(not_found)?;
+            let archive = SarifArchive { blobs: env.blobs(), max_bytes: limits.max_gzip_bytes };
+            let doc = archive
+                .analysis_document(&upload.blob_oid, &a.run_indices, limits)
+                .await
+                .map_err(Unavailable::from_storage)?
+                .ok_or_else(not_found)?;
+            let mut res = (StatusCode::OK, Body::from(doc)).into_response();
+            res.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static(SARIF_MEDIA_TYPE));
+            return Ok(res);
         }
-        let a = b
-            .code_scanning()
-            .analyses(repo.id)
-            .await
-            .map_err(unavailable)?
-            .into_iter()
-            .find(|a| a.id == aid as u64)
-            .ok_or_else(|| ApiError::new(404, format!("No analysis found for analysis ID {aid}")))?;
-        Ok(ok_json(&analysis_body(&*b, &repo, &a)))
+        let deletable = AnalysisSets::deletable(&all).contains(&a.id);
+        Ok(ok_json(&CodeScanningJson { b: &*b, repo: &repo }.analysis(a, deletable)))
     }
     .await;
     finish(&*b, r)
 }
 
-/// code-scanning/list-alerts-for-org (organization_code_scanning.rb:9-96).
-/// Page-number paging only; the engine's cursors are not ported.
+/// code-scanning/delete-analysis (repository_code_scanning.rb:301-349).
+pub async fn delete_analysis<B: SecurityBackend>(
+    State(b): State<Arc<B>>,
+    Path((id, analysis)): Path<(String, String)>,
+    RawQuery(raw): RawQuery,
+    auth: Authed,
+    headers: HeaderMap,
+) -> Response {
+    let r = async {
+        let (repo, c) = CodeScanningRequest::open(&*b, &id, &auth, &headers).await?;
+        let aid = CodeScanningRequest::analysis_id(&analysis)?;
+        control_access_forbid(&*b, &c, &repo, Perm::DeleteCodeScanningAnalysis, FORBID_DELETE)?;
+        let pairs = query_pairs(raw.as_deref());
+        let confirm = pairs.iter().any(|(k, _)| k == "confirm_delete");
+        let deletion = AnalysisDeletion { store: b.code_scanning().store() };
+        let next = deletion.delete(repo.id, aid, confirm, b.clock().now_unix()).await.map_err(|e| match e {
+            DeleteError::NotFound(id) => ApiError::new(404, format!("No analysis found for analysis ID {id}")),
+            DeleteError::Refused(m) => ApiError::new(400, m),
+            DeleteError::Storage(e) => Unavailable::from_storage(e),
+        })?;
+        let body = match next {
+            Some(n) => {
+                let url = api_url(&*b, &format!("/repos/{}/code-scanning/analyses/{n}", repo.full_name()));
+                DeletedBody { confirm_delete_url: Some(format!("{url}?confirm_delete")), next_analysis_url: Some(url) }
+            }
+            None => DeletedBody { next_analysis_url: None, confirm_delete_url: None },
+        };
+        Ok(ok_json(&body))
+    }
+    .await;
+    finish(&*b, r)
+}
+
+/// code-scanning/list-alerts-for-org (organization_code_scanning.rb:9-96):
+/// alerts on each repository's default branch. Page-number paging only.
 pub async fn list_org<B: SecurityBackend>(
     State(b): State<Arc<B>>,
     Path(id): Path<String>,
@@ -650,24 +795,28 @@ pub async fn list_org<B: SecurityBackend>(
         org_control_access(&*b, &p, &org, Perm::ListOrgCodeScanning).await?;
         let repos = visible_org_repos(&*b, &p, org.id, Perm::ReadCodeScanning).await?;
         let pairs = query_pairs(raw.as_deref());
-        ensure_params(&pairs, true)?;
-        let mut rows: Vec<(&SecurityRepo, CodeScanningRecord)> = Vec::new();
+        CodeScanningRequest::ensure_params(&pairs, true)?;
+        let mut rows: Vec<(&SecurityRepo, Alert)> = Vec::new();
         for repo in &repos {
+            let Some(default) = repo.default_ref.as_deref() else { continue };
             if !repo.code_scanning.usable {
                 continue;
             }
-            for rec in records(&*b, repo).await? {
-                rows.push((repo, rec));
+            for a in CodeScanningRequest::alerts(&*b, repo).await? {
+                if a.instances_on(default).next().is_some() {
+                    rows.push((repo, a));
+                }
             }
         }
-        let ordered = filter_and_sort(rows, &pairs, |(_, r)| r);
+        let ordered = AlertQuery { pairs: &pairs }
+            .apply(rows, |(repo, a)| (a, repo.default_ref.as_deref().and_then(|r| a.state_on(r))));
         let (page, link) =
             paginate(ordered, &pairs, api_url(&*b, &format!("/organizations/{}/code-scanning/alerts", org.id)), raw.as_deref());
         let mut body = Vec::with_capacity(page.len());
-        for (repo, rec) in &page {
-            let mut a = alert_body(&*b, repo, rec).await?;
-            a.repository = Some(repo_body(&*b, repo));
-            body.push(a);
+        for (repo, a) in &page {
+            let mut json = CodeScanningJson { b: &*b, repo }.single_alert(a).await?;
+            json.repository = Some(repo_body(&*b, repo));
+            body.push(json);
         }
         Ok(with_link(ok_json(&body), link))
     }

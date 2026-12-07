@@ -1,11 +1,10 @@
-//! Code scanning alerts. Alerts and their analysis results live in the code
-//! scanning engine (Turboscan); Rails owns the dismissal/reopen request
+//! Code scanning alert vocabulary. Alerts and their analysis results live in
+//! the `gitvault-code-scanning` engine; this module keeps the dismissal/reopen request
 //! validation and the reason vocabulary:
 //! lib/github/turboscan.rb:27-34, 1120-1192 and
 //! app/api/repository_code_scanning.rb:529-598.
 
 use crate::error::ApiError;
-use crate::severity::{RuleSeverity, SecuritySeverity};
 
 /// `RESOLUTION_NOTE_MAX_LENGTH` (turboscan.rb:34).
 pub const RESOLUTION_NOTE_MAX_LENGTH: usize = 280;
@@ -69,20 +68,6 @@ impl DismissedReason {
     pub fn parse_api(s: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|r| r.api_str() == s)
     }
-}
-
-/// The read model of an engine alert.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CodeScanningAlert {
-    pub number: u64,
-    pub rule_id: String,
-    pub tool: String,
-    pub state: CodeScanningAlertState,
-    pub severity: Option<RuleSeverity>,
-    pub security_severity: Option<SecuritySeverity>,
-    pub dismissed_reason: Option<DismissedReason>,
-    pub dismissed_comment: Option<String>,
-    pub dismissed_by: Option<u64>,
 }
 
 /// `dismissed_comment_valid?` (turboscan.rb:1182-1187): absent is valid.

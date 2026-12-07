@@ -130,6 +130,15 @@ pub fn can_write_code_scanning(a: &SecurityActor) -> bool {
     a.role_at_least(RepoRole::Write) || a.manager()
 }
 
+/// `code_scanning_analyses_deletable_by?` for users and classic
+/// credentials (`delete_alerts_code_scanning`, system_roles.yml: admin and
+/// security_manager). Credentials with granular permissions (apps,
+/// fine-grained tokens) are decided by `security_events: write` instead
+/// (config/access_control/roles.rb, `code_scanning_analysis_deleter`).
+pub fn can_delete_code_scanning_analyses(a: &SecurityActor) -> bool {
+    !a.is_bot && (a.role_at_least(RepoRole::Admin) || a.manager())
+}
+
 /// `OrgAuthz#can_view_all_alerts?` (packages/security_products/app/models/security_product/permissions/org_authz.rb:78-91):
 /// all three view permissions at the organization.
 pub fn can_view_all_org_alerts(org_role: Option<OrgSecurityRole>, org_admin: bool) -> bool {

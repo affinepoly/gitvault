@@ -1,38 +1,27 @@
 //! In-memory adapters and backend for tests and local runs.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use gitvault_api::platform::clock::ManualClock;
 use gitvault_api::ApiConfig;
 use gitvault_core::auth::{Action, CredentialGrant, RepoFacts};
 use gitvault_core::memory::MemTokens;
 use gitvault_core::RepoId;
-use gitvault_security::code_scanning::DismissedReason;
-use gitvault_security::code_scanning::pending_request_exists;
-use gitvault_security::memory::{MemCodeScanningEngine, MemSecretDetector};
+use gitvault_code_scanning::memory::MemEnv;
+use gitvault_security::memory::MemSecretDetector;
 use gitvault_security::permissions::SecurityActor;
 use gitvault_security::SecurityError;
 
 use crate::access::Perm;
 use crate::model::{
-    Analysis, BypassPlaceholder, CodeScanningAlertMeta, DependabotRecord, RepoSettings, SecretAlertMeta,
+    BypassPlaceholder, DependabotRecord, RepoSettings, SecretAlertMeta,
     SecurityOrg, SecurityRepo, SimpleUser,
 };
 use crate::ports::{
-    CodeScanningStore, DependabotStore, OrgActor, SecretScanningStore, SecurityAuthz, SecurityDirectory,
+    DependabotStore, OrgActor, SecretScanningStore, SecurityAuthz, SecurityDirectory,
 };
 use crate::SecurityBackend;
-
-/// A recorded code scanning dismissal request.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DismissalRequest {
-    pub repo: RepoId,
-    pub number: u64,
-    pub requester: u64,
-    pub reason: DismissedReason,
-    pub comment: String,
-}
 
 /// Every port of this crate over maps.
 #[derive(Default)]
@@ -44,9 +33,6 @@ pub struct MemSecurity {
     pub org_actors: Mutex<HashMap<(u64, u64), OrgActor>>,
     /// When set, settings changes are refused with this message.
     pub refuse_settings: Mutex<Option<String>>,
-    pub code_meta: Mutex<HashMap<(RepoId, u64), CodeScanningAlertMeta>>,
-    pub analyses: Mutex<HashMap<RepoId, Vec<Analysis>>>,
-    pub dismissal_requests: Mutex<Vec<DismissalRequest>>,
     pub secret_meta: Mutex<HashMap<(RepoId, u64), SecretAlertMeta>>,
     pub placeholders: Mutex<HashMap<(RepoId, String), BypassPlaceholder>>,
     pub dependabot: Mutex<Vec<DependabotRecord>>,
@@ -107,28 +93,32 @@ impl SecurityDirectory for MemSecurity {
     }
 }
 
-/// Interim credential mapping onto the core actions until the core
-/// `Action` set has security abilities: reads need `ReadRefs`, alert writes
-/// `WriteRef`, settings `AdminRepo`. Organization lists defer to the
+/// The credential layer over the core actions: code scanning reads and
+/// writes need `security_events` (`ReadSecurityEvents`,
+/// `WriteSecurityEvents`: the classic `security_events` scope or
+/// `public_repo` on a public repository, or the granular `security_events`
+/// permission); security product settings need administration
+/// (`AdminRepo`). The other alert kinds keep the interim mapping (reads
+/// `ReadRefs`, writes `WriteRef`). Organization lists defer to the
 /// per-repository filter.
 pub fn credential_permits_via_core(grant: &dyn CredentialGrant, perm: Perm, repo: Option<&RepoFacts>) -> bool {
     let Some(repo) = repo else { return true };
     let action = match perm {
+        Perm::ReadCodeScanning | Perm::ListOrgCodeScanning => Action::ReadSecurityEvents,
+        Perm::WriteCodeScanning | Perm::DeleteCodeScanningAnalysis => Action::WriteSecurityEvents,
         Perm::ReadRepo
-        | Perm::ReadCodeScanning
         | Perm::ReadSecretScanning
         | Perm::ReadDependabot
-        | Perm::ListOrgCodeScanning
         | Perm::ListOrgSecretScanning
         | Perm::ListOrgDependabot => Action::ReadRefs,
-        Perm::WriteCodeScanning | Perm::WriteSecretScanning | Perm::WriteDependabot | Perm::BypassPushProtection => {
-            Action::WriteRef
-        }
+        Perm::WriteSecretScanning | Perm::WriteDependabot | Perm::BypassPushProtection => Action::WriteRef,
         Perm::ReadVulnerabilityAlertsConfig
         | Perm::AdminVulnerabilityAlerts
         | Perm::ReadAutomatedSecurityFixes
         | Perm::AdminAutomatedSecurityFixes
-        | Perm::TogglePrivateVulnerabilityReporting => Action::AdminRepo,
+        | Perm::TogglePrivateVulnerabilityReporting
+        | Perm::ViewRepoSecurityProducts
+        | Perm::ManageRepoSecurityProducts => Action::AdminRepo,
     };
     grant.permits(action, repo)
 }
@@ -162,41 +152,6 @@ impl SecurityAuthz for MemSecurity {
 
     async fn dependabot_requires_dismissal_request<'a>(&'a self, user: u64, repo: &'a SecurityRepo) -> Result<bool, SecurityError> {
         Ok(self.dependabot_request_required.lock().unwrap().contains(&(user, repo.id)))
-    }
-}
-
-impl CodeScanningStore for MemSecurity {
-    async fn meta(&self, repo: RepoId, number: u64) -> Result<Option<CodeScanningAlertMeta>, SecurityError> {
-        Ok(self.code_meta.lock().unwrap().get(&(repo, number)).cloned())
-    }
-
-    async fn put_meta(&self, repo: RepoId, number: u64, meta: CodeScanningAlertMeta) -> Result<(), SecurityError> {
-        self.code_meta.lock().unwrap().insert((repo, number), meta);
-        Ok(())
-    }
-
-    async fn analyses(&self, repo: RepoId) -> Result<Vec<Analysis>, SecurityError> {
-        Ok(self.analyses.lock().unwrap().get(&repo).cloned().unwrap_or_default())
-    }
-
-    async fn pending_request(&self, repo: RepoId, number: u64) -> Result<bool, SecurityError> {
-        Ok(self.dismissal_requests.lock().unwrap().iter().any(|r| r.repo == repo && r.number == number))
-    }
-
-    async fn request_dismissal(
-        &self,
-        repo: RepoId,
-        number: u64,
-        requester: u64,
-        reason: DismissedReason,
-        comment: String,
-    ) -> Result<(), SecurityError> {
-        let mut v = self.dismissal_requests.lock().unwrap();
-        if v.iter().any(|r| r.repo == repo && r.number == number) {
-            return Err(pending_request_exists().into());
-        }
-        v.push(DismissalRequest { repo, number, requester, reason, comment });
-        Ok(())
     }
 }
 
@@ -240,7 +195,9 @@ pub struct MemSecurityBackend {
     pub config: ApiConfig,
     pub tokens: MemTokens,
     pub store: MemSecurity,
-    pub engine: MemCodeScanningEngine,
+    /// The code scanning engine over memory (run its worker with
+    /// `gitvault_code_scanning::worker::SarifWorker`).
+    pub code_scanning: Arc<MemEnv>,
     pub detector: MemSecretDetector,
     pub clock: ManualClock,
 }
@@ -251,10 +208,20 @@ impl MemSecurityBackend {
             config,
             tokens: MemTokens::default(),
             store: MemSecurity::default(),
-            engine: MemCodeScanningEngine::default(),
+            code_scanning: Arc::new(MemEnv::default()),
             detector: MemSecretDetector::default(),
             clock: ManualClock::new(now),
         }
+    }
+}
+
+impl MemSecurityBackend {
+    /// The engine environment, to adjust before sharing (limits in tests).
+    ///
+    /// # Returns
+    /// The shared environment.
+    pub fn code_scanning_mut(&mut self) -> &mut Arc<MemEnv> {
+        &mut self.code_scanning
     }
 }
 
@@ -262,8 +229,7 @@ impl SecurityBackend for MemSecurityBackend {
     type Authn = MemTokens;
     type Directory = MemSecurity;
     type Authz = MemSecurity;
-    type Engine = MemCodeScanningEngine;
-    type CodeScanning = MemSecurity;
+    type CodeScanning = MemEnv;
     type Detector = MemSecretDetector;
     type Secrets = MemSecurity;
     type Dependabot = MemSecurity;
@@ -281,11 +247,8 @@ impl SecurityBackend for MemSecurityBackend {
     fn authz(&self) -> &MemSecurity {
         &self.store
     }
-    fn engine(&self) -> &MemCodeScanningEngine {
-        &self.engine
-    }
-    fn code_scanning(&self) -> &MemSecurity {
-        &self.store
+    fn code_scanning(&self) -> &MemEnv {
+        &self.code_scanning
     }
     fn detector(&self) -> &MemSecretDetector {
         &self.detector

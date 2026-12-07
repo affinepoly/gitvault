@@ -1,20 +1,19 @@
-//! Ports beyond the domain's engine ports (`gitvault_security::ports`).
-//! State changes of code scanning and secret scanning alerts go through the
-//! domain's `CodeScanningEngine::{close_alert, open_alert}` and
-//! `SecretDetector::{resolve_alert, allow_secret}`; these ports hold the
-//! surrounding read models and settings.
+//! Ports beyond the domain's engine ports (`gitvault_security::ports`,
+//! `gitvault_code_scanning::ports`). State changes of secret scanning
+//! alerts go through the domain's `SecretDetector::{resolve_alert,
+//! allow_secret}`; these ports hold the surrounding read models and
+//! settings.
 
 use std::future::Future;
 
 use gitvault_core::auth::{CredentialGrant, RepoFacts};
 use gitvault_core::RepoId;
-use gitvault_security::code_scanning::DismissedReason;
 use gitvault_security::permissions::{OrgSecurityRole, SecurityActor};
 use gitvault_security::SecurityError;
 
 use crate::access::Perm;
 use crate::model::{
-    Analysis, BypassPlaceholder, CodeScanningAlertMeta, DependabotRecord, RepoSettings, SecretAlertMeta,
+    BypassPlaceholder, DependabotRecord, RepoSettings, SecretAlertMeta,
     SecurityOrg, SecurityRepo, SimpleUser,
 };
 
@@ -64,25 +63,6 @@ pub trait SecurityAuthz: Send + Sync {
     fn bypass_reviewer<'a>(&'a self, user: u64, repo: &'a SecurityRepo) -> impl Future<Output = Result<bool, SecurityError>> + Send + 'a;
     /// `Dependabot::SecurityProduct::DelegatedClosures#requires_dismissal_request?`
     fn dependabot_requires_dismissal_request<'a>(&'a self, user: u64, repo: &'a SecurityRepo) -> impl Future<Output = Result<bool, SecurityError>> + Send + 'a;
-}
-
-/// Code scanning read models and dismissal requests.
-pub trait CodeScanningStore: Send + Sync {
-    fn meta(&self, repo: RepoId, number: u64) -> impl Future<Output = Result<Option<CodeScanningAlertMeta>, SecurityError>> + Send + '_;
-    fn put_meta(&self, repo: RepoId, number: u64, meta: CodeScanningAlertMeta) -> impl Future<Output = Result<(), SecurityError>> + Send + '_;
-    fn analyses(&self, repo: RepoId) -> impl Future<Output = Result<Vec<Analysis>, SecurityError>> + Send + '_;
-    /// `AlertDismissalService.has_pending_request?`
-    fn pending_request(&self, repo: RepoId, number: u64) -> impl Future<Output = Result<bool, SecurityError>> + Send + '_;
-    /// `AlertDismissalService.request_dismissal`. A pending request is
-    /// `SecurityError::Api` 409 (`pending_request_exists`).
-    fn request_dismissal(
-        &self,
-        repo: RepoId,
-        number: u64,
-        requester: u64,
-        reason: DismissedReason,
-        comment: String,
-    ) -> impl Future<Output = Result<(), SecurityError>> + Send + '_;
 }
 
 /// Secret scanning read models and bypass placeholders.

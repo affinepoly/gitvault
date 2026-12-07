@@ -1463,9 +1463,14 @@ name = "gitvault-api-security"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
+ "flate2",
  "gitvault-api",
  "gitvault-authz",
+ "gitvault-blobs",
+ "gitvault-code-scanning",
  "gitvault-core",
+ "gitvault-jobs",
  "gitvault-security",
  "http-body-util",
  "serde",
@@ -1740,6 +1745,7 @@ dependencies = [
  "base64 0.22.1",
  "flate2",
  "futures-util",
+ "getrandom 0.4.3",
  "gitvault-blobs",
  "gitvault-core",
  "gitvault-jobs",

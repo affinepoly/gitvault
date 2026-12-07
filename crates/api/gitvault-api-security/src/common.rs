@@ -11,7 +11,7 @@ use gitvault_api::shared::node_id::node_id;
 use gitvault_api::shared::request::{principal, Authed};
 use gitvault_api::shared::time::xmlschema;
 use gitvault_api::shared::web_base_from_api;
-use gitvault_core::auth::Principal;
+use gitvault_core::auth::{CredentialKind, Principal};
 use gitvault_core::RepoId;
 use gitvault_security::permissions::SecurityActor;
 use gitvault_security::SecurityError;
@@ -105,7 +105,8 @@ pub async fn repo_caller<B: SecurityBackend>(b: &B, p: Principal, repo: &Securit
 
 /// User layer AND credential layer for a repository ability.
 pub fn verdict<B: SecurityBackend>(b: &B, c: &RepoCaller, repo: &SecurityRepo, perm: Perm) -> Verdict {
-    if has_user_layer(&c.principal) && !user_allows(&c.actor, repo, perm) {
+    let granular = c.principal.grant().is_some_and(|g| matches!(g.kind(), CredentialKind::FineGrainedToken | CredentialKind::App));
+    if has_user_layer(&c.principal) && !user_allows(&c.actor, repo, perm, granular) {
         return Verdict::Deny;
     }
     match c.principal.grant() {

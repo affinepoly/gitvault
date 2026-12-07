@@ -1,8 +1,12 @@
 //! Security endpoints over `gitvault-security`:
 //!
-//! * code scanning alerts (app/api/repository_code_scanning.rb,
-//!   organization_code_scanning.rb): list (repo, org), get, update state,
-//!   instances, analyses list/get;
+//! * code scanning (app/api/repository_code_scanning.rb,
+//!   repository_code_scanning_upload.rb,
+//!   repository_code_scanning_default_setup.rb,
+//!   organization_code_scanning.rb) over the `gitvault-code-scanning`
+//!   engine: SARIF upload and upload status, alerts list (repo, org), get,
+//!   update state, instances, analyses list/get (JSON or SARIF)/delete,
+//!   default setup;
 //! * secret scanning alerts (app/api/repository_secret_scanning.rb,
 //!   organization_secret_scanning.rb): list (repo, org), get, update
 //!   resolution, locations, push protection bypass creation;
@@ -19,6 +23,7 @@
 
 pub mod access;
 mod code_scanning;
+mod code_scanning_sarifs;
 mod common;
 mod dependabot;
 pub mod memory;
@@ -29,23 +34,25 @@ mod settings;
 
 use std::sync::Arc;
 
+use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, post};
 use axum::Router;
 
 use gitvault_api::platform::clock::Clock;
 use gitvault_api::ApiConfig;
 use gitvault_core::auth::Authenticator;
-use gitvault_security::ports::{CodeScanningEngine, SecretDetector};
+use gitvault_code_scanning::ports::CodeScanningEnv;
+use gitvault_security::ports::SecretDetector;
 
-use ports::{CodeScanningStore, DependabotStore, SecretScanningStore, SecurityAuthz, SecurityDirectory};
+use ports::{DependabotStore, SecretScanningStore, SecurityAuthz, SecurityDirectory};
 
 /// Everything the security endpoints need.
 pub trait SecurityBackend: Send + Sync + 'static {
     type Authn: Authenticator;
     type Directory: SecurityDirectory;
     type Authz: SecurityAuthz;
-    type Engine: CodeScanningEngine;
-    type CodeScanning: CodeScanningStore;
+    /// The code scanning engine's stores, blob store, git facts and checks.
+    type CodeScanning: CodeScanningEnv;
     type Detector: SecretDetector;
     type Secrets: SecretScanningStore;
     type Dependabot: DependabotStore;
@@ -55,8 +62,7 @@ pub trait SecurityBackend: Send + Sync + 'static {
     fn authn(&self) -> &Self::Authn;
     fn directory(&self) -> &Self::Directory;
     fn authz(&self) -> &Self::Authz;
-    /// Code scanning engine (alert lifecycle).
-    fn engine(&self) -> &Self::Engine;
+    /// The code scanning engine's environment.
     fn code_scanning(&self) -> &Self::CodeScanning;
     /// Token scanning service (secret alert lifecycle, bypasses).
     fn detector(&self) -> &Self::Detector;
@@ -79,8 +85,23 @@ pub fn routes<B: SecurityBackend>() -> Router<Arc<B>> {
         .route("/repositories/{id}/code-scanning/alerts/{number}/instances", get(code_scanning::instances::<B>))
         // code-scanning/list-recent-analyses
         .route("/repositories/{id}/code-scanning/analyses", get(code_scanning::analyses::<B>))
-        // code-scanning/get-analysis
-        .route("/repositories/{id}/code-scanning/analyses/{analysis}", get(code_scanning::analysis::<B>))
+        // code-scanning/get-analysis, code-scanning/delete-analysis
+        .route(
+            "/repositories/{id}/code-scanning/analyses/{analysis}",
+            get(code_scanning::analysis::<B>).delete(code_scanning::delete_analysis::<B>),
+        )
+        // code-scanning/upload-sarif (the handler bounds the body itself)
+        .route(
+            "/repositories/{id}/code-scanning/sarifs",
+            post(code_scanning_sarifs::upload::<B>).layer(DefaultBodyLimit::disable()),
+        )
+        // code-scanning/get-sarif
+        .route("/repositories/{id}/code-scanning/sarifs/{sarif}", get(code_scanning_sarifs::upload_status::<B>))
+        // code-scanning/get-default-setup, code-scanning/update-default-setup
+        .route(
+            "/repositories/{id}/code-scanning/default-setup",
+            get(code_scanning_sarifs::default_setup::<B>).patch(code_scanning_sarifs::update_default_setup::<B>),
+        )
         // code-scanning/list-alerts-for-org
         .route("/organizations/{id}/code-scanning/alerts", get(code_scanning::list_org::<B>))
         // secret-scanning/list-alerts-for-repo
