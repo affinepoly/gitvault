@@ -9,7 +9,7 @@
 //! `configuration_entries` and `retired_namespaces` in one database (every pool points at it).
 //! Table names are fixed constants, so the dynamic SQL is wrapped in `AssertSqlSafe`.
 //!
-//! These tests have **not been run yet**: no MySQL server was available when they were written.
+
 
 use gitvault_core::ports::{RepoDirectory, RulesetStore};
 use gitvault_core::rulesets::{BypassActorKind, RepoRole, Rule, Source};

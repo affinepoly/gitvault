@@ -38,10 +38,12 @@ pub mod config;
 pub mod legacy;
 pub mod repo;
 pub mod ruleset;
+pub mod ruleset_rows;
 
 pub use account::MysqlAccounts;
 pub use repo::{DefaultBranchSource, MysqlRepoStore, NoDefaultBranch};
 pub use ruleset::MysqlRulesetStore;
+pub use ruleset_rows::MysqlRulesetRows;
 
 pub use crate::map_error;
 

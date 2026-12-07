@@ -92,5 +92,9 @@ name = "repos"
 required-features = ["repos"]
 
 [[test]]
+name = "rulesets"
+required-features = ["repos"]
+
+[[test]]
 name = "webhooks"
 required-features = ["webhooks"]
