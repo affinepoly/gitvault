@@ -15,6 +15,7 @@ use gitvault_jobs::metrics::ReconcileMetrics;
 use gitvault_jobs::reconcile::{Reconciler, ReconcilerConfig};
 use gitvault_jobs::{OutboxWorker, RetryPolicy, Shared, Shutdown, SystemClock, Toggle, WorkerConfig};
 use gitvault_notify::memory::{MemDirectory, MemOutgoing};
+use gitvault_secrets::{AeadCodec, Keyring, PlaintextReads};
 use gitvault_store_mysql::MysqlTransactional;
 use gitvault_store_mysql::accounts::{MysqlUserStore, UserPools};
 use gitvault_store_mysql::jobs::{MysqlHistoryLookup, MysqlJobState, MysqlReconcileQueue};
@@ -31,7 +32,7 @@ use sqlx::mysql::MySqlPoolOptions;
 use sqlx::MySqlPool;
 
 type Webhooks = OutboxConsumer<
-    MysqlHookStore,
+    MysqlHookStore<Arc<AeadCodec>>,
     MysqlRepoContext,
     DerivedGuids,
     MysqlDeliveryLog,
@@ -71,7 +72,7 @@ fn retry(cfg: &Config) -> RetryPolicy {
     RetryPolicy { base: cfg.backoff_base, cap: cfg.backoff_cap, max_attempts: cfg.max_attempts }
 }
 
-fn relay(cfg: &Config, main: &MySqlPool, hooks: &MySqlPool, repos: &MySqlPool) -> Relay {
+fn relay(cfg: &Config, main: &MySqlPool, hooks: &MySqlPool, repos: &MySqlPool, codec: &Arc<AeadCodec>) -> Relay {
     let webhooks = cfg.consumers.webhooks.then(|| {
         let context = MysqlRepoContext {
             repos: MysqlRepoStore::new(Pools {
@@ -85,7 +86,7 @@ fn relay(cfg: &Config, main: &MySqlPool, hooks: &MySqlPool, repos: &MySqlPool) -
             base_url: cfg.web_base.clone().unwrap_or_default(),
         };
         Shared::new(OutboxConsumer {
-            hooks: MysqlHookStore::new(hooks.clone()),
+            hooks: MysqlHookStore::with_codec(hooks.clone(), codec.clone()),
             context,
             guids: DerivedGuids,
             log: MysqlDeliveryLog::new(hooks.clone()),
@@ -184,8 +185,21 @@ async fn main() -> ExitCode {
         }
     };
 
+    // A missing or unreadable keyring stops the worker before any work.
+    let keyring = match &cfg.secrets_keyring {
+        Some(path) => match Keyring::load(path) {
+            Ok(k) => k,
+            Err(e) => {
+                eprintln!("gitvault-worker: invalid configuration: GITVAULT_SECRETS_KEYRING: {e}");
+                return ExitCode::from(2);
+            }
+        },
+        None => Keyring::ephemeral(),
+    };
+    let plaintext = if cfg.secrets_accept_plaintext { PlaintextReads::Accept } else { PlaintextReads::Refuse };
+    let codec = Arc::new(AeadCodec::new(keyring, plaintext));
     let outbox = (cfg.consumers.webhooks || cfg.consumers.notify)
-        .then(|| Arc::new(relay(&cfg, &main_pool, &hooks_pool, &repos_pool)));
+        .then(|| Arc::new(relay(&cfg, &main_pool, &hooks_pool, &repos_pool, &codec)));
     let reconciler = match (&cfg.git_root, cfg.consumers.reconcile) {
         (Some(root), true) => {
             let r = repairer(&cfg, &main_pool, root);

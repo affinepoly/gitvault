@@ -15,7 +15,7 @@ use std::sync::Arc;
 use gitvault_auth::Clock;
 use gitvault_core::StorageError;
 
-use crate::codec::SecretCodec;
+use crate::codec::{SecretCodec, SecretField};
 use crate::limits::Limit;
 use crate::model::{ClientInfo, PendingSignIn, SessionState, WebSession};
 use crate::password::{PasswordHasher, Verification};
@@ -388,7 +388,8 @@ impl<P: SignInPorts> SignInService<P> {
     }
 
     pub(crate) async fn check_code(&self, encoded_secret: &[u8], user: u64, code: &str) -> Result<bool, StorageError> {
-        let secret = self.ports.codec().decode(crate::two_factor::OTP_SECRET_COLUMN, encoded_secret)?;
+        let row = user.to_string();
+        let secret = self.ports.codec().decode(SecretField::new(crate::two_factor::OTP_SECRET_COLUMN, &row), encoded_secret)?;
         let Some(totp) = Totp::from_base32(&secret) else { return Ok(false) };
         match totp.verify(code, self.now()) {
             Some(step) => self.ports.store().claim_totp_step(user, step).await,

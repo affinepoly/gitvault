@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 gitvault-core = { path = "../../core/gitvault-core" }
 gitvault-jobs = { path = "../../core/gitvault-jobs" }
+gitvault-secrets = { path = "../../core/gitvault-secrets" }
 gitvault-git = { path = "../../adapters/gitvault-git" }
 gitvault-notify = { path = "../../domain/gitvault-notify" }
 gitvault-repos = { path = "../../domain/gitvault-repos" }

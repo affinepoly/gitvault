@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 gitvault-core = { path = "../../core/gitvault-core" }
 gitvault-auth = { path = "../../domain/gitvault-auth" }
+gitvault-secrets = { path = "../../core/gitvault-secrets" }
 argon2 = "0.6"
 bcrypt = "0.19"
 ring = "0.17"

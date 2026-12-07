@@ -42,7 +42,7 @@ fn repo_target() -> HookTarget {
 #[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn hook_save_load_update_delete() {
     let pool = fresh_pool().await;
-    let store = MysqlHookStore::new(pool.clone());
+    let store = MysqlHookStore::with_codec(pool.clone(), gitvault_secrets::AeadCodec::ephemeral());
 
     let mut hook = Hook::new_web(repo_target(), "https://example.test/h", &["push", "create"]);
     hook.set_config("secret", "s3");
@@ -87,7 +87,7 @@ async fn hook_save_load_update_delete() {
 #[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
 async fn organization_hooks_are_stored_as_user() {
     let pool = fresh_pool().await;
-    let store = MysqlHookStore::new(pool.clone());
+    let store = MysqlHookStore::with_codec(pool.clone(), gitvault_secrets::AeadCodec::ephemeral());
     let target = HookTarget { kind: TargetKind::Organization, id: 7 };
     let mut hook = Hook::new_web(target, "https://example.test/o", &["push"]);
     let id = store.save(&mut hook, |_, _| vec![]).await.unwrap().unwrap();

@@ -21,7 +21,7 @@ pub mod legacy;
 pub mod processed;
 
 pub use deliveries::MysqlDeliveryLog;
-pub use hooks::{ConfigCodec, MysqlHookStore, PlaintextCodec};
+pub use hooks::{ConfigCodec, MysqlHookStore, CONFIG_COLUMN};
 pub use processed::{MysqlDeadLetters, MysqlProcessedLog, WEBHOOKS_CONSUMER};
 
 pub use crate::map_error;

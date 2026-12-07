@@ -29,9 +29,10 @@ use gitvault_core::StorageError;
 use gitvault_keys::ports::{PublicKeyStore, SigningKeyStore};
 use gitvault_signin::memory::{DirMailer, MemMailer, MemSignInStore};
 use gitvault_signin::{
-    CommonPasswords, CredentialRevoker, HashCost, Mail, Mailer, PasswordHasher, PlaintextCodec, Revoked, SignInAccount,
+    CommonPasswords, CredentialRevoker, HashCost, Mail, Mailer, PasswordHasher, Revoked, SignInAccount,
     SignInAccounts, SignInConfig, SignInPorts, SignInService, SignInStore,
 };
+use gitvault_secrets::AeadCodec;
 use gitvault_users::EmailState;
 use gitvault_web_signin::{ApiSessions, WebConfig, WebSignIn, WebSignInBackend};
 
@@ -53,6 +54,8 @@ pub struct SignInSettings {
     pub hash_cost: HashCost,
     /// The clock (tests advance it).
     pub clock: Arc<dyn Clock>,
+    /// The codec for TOTP seeds at rest (the deployment's keyring).
+    pub codec: Arc<AeadCodec>,
 }
 
 impl std::fmt::Debug for SignInSettings {
@@ -69,7 +72,8 @@ impl std::fmt::Debug for SignInSettings {
 
 impl SignInSettings {
     /// Defaults for a web base: secure cookies on an `https://` base, mail
-    /// in memory, no pepper, the default Argon2id cost, the system clock.
+    /// in memory, no pepper, the default Argon2id cost, the system clock,
+    /// a process-local key for secrets at rest.
     ///
     /// # Parameters:
     /// - `web_base`: `GitVault.url`.
@@ -84,6 +88,7 @@ impl SignInSettings {
             pepper: None,
             hash_cost: HashCost::default(),
             clock: Arc::new(SystemClock),
+            codec: Arc::new(AeadCodec::ephemeral()),
         }
     }
 }
@@ -194,7 +199,7 @@ pub struct AppPorts {
     pub accounts: AppAccounts,
     pub revoker: AppRevoker,
     pub mailer: AppMailer,
-    pub codec: PlaintextCodec,
+    pub codec: Arc<AeadCodec>,
     pub weak: CommonPasswords,
 }
 
@@ -203,7 +208,7 @@ impl SignInPorts for AppPorts {
     type Accounts = AppAccounts;
     type Revoker = AppRevoker;
     type Mailer = AppMailer;
-    type Codec = PlaintextCodec;
+    type Codec = Arc<AeadCodec>;
     type Weak = CommonPasswords;
 
     fn store(&self) -> &MemSignInStore {
@@ -218,7 +223,7 @@ impl SignInPorts for AppPorts {
     fn mailer(&self) -> &AppMailer {
         &self.mailer
     }
-    fn codec(&self) -> &PlaintextCodec {
+    fn codec(&self) -> &Arc<AeadCodec> {
         &self.codec
     }
     fn weak(&self) -> &CommonPasswords {
@@ -255,7 +260,7 @@ impl SignInMount {
             accounts: AppAccounts(users),
             revoker: AppRevoker { full: OnceLock::new() },
             mailer,
-            codec: PlaintextCodec,
+            codec: settings.codec.clone(),
             weak: CommonPasswords,
         };
         let service = SignInService::new(

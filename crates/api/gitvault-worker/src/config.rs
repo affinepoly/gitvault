@@ -14,6 +14,8 @@
 //! | `GITVAULT_WEB_BASE` | with `webhooks` | (`http(s)://host`, for payload URLs) |
 //! | `GITVAULT_WEBHOOKS_HTTP_ONLY` | with `webhooks` | must be `true`: this build delivers to `http://` URLs only |
 //! | `GITVAULT_WEBHOOKS_ALLOW_LOOPBACK` | no | `false` |
+//! | `GITVAULT_SECRETS_KEYRING` | with `webhooks` | (key directory or file, owner-only mode; see `gitvault_secrets::keyring`) |
+//! | `GITVAULT_SECRETS_ACCEPT_PLAINTEXT` | no | `false` (read unencrypted secret values until `gitvault-admin secrets reencrypt` has run) |
 //! | `GITVAULT_WORKER_BATCH` | no | `100` |
 //! | `GITVAULT_WORKER_CONCURRENCY` | no | `8` |
 //! | `GITVAULT_WORKER_LEASE_SECS` | no | `60` |
@@ -66,6 +68,10 @@ pub struct Config {
     pub git_root: Option<PathBuf>,
     pub web_base: Option<String>,
     pub allow_loopback: bool,
+    /// `GITVAULT_SECRETS_KEYRING`: where the keys for secrets at rest are.
+    pub secrets_keyring: Option<PathBuf>,
+    /// `GITVAULT_SECRETS_ACCEPT_PLAINTEXT`.
+    pub secrets_accept_plaintext: bool,
     pub batch: usize,
     pub concurrency: usize,
     pub lease_ttl: Duration,
@@ -207,6 +213,11 @@ impl Config {
             ));
         }
         let allow_loopback = boolean("GITVAULT_WEBHOOKS_ALLOW_LOOPBACK", get("GITVAULT_WEBHOOKS_ALLOW_LOOPBACK"))?;
+        let secrets_keyring = get("GITVAULT_SECRETS_KEYRING").map(PathBuf::from);
+        if consumers.webhooks && secrets_keyring.is_none() {
+            return Err(err("GITVAULT_SECRETS_KEYRING", "is required by the webhooks consumer (hook secrets are encrypted)"));
+        }
+        let secrets_accept_plaintext = boolean("GITVAULT_SECRETS_ACCEPT_PLAINTEXT", get("GITVAULT_SECRETS_ACCEPT_PLAINTEXT"))?;
 
         let n = |var: &'static str, default: u64| positive(var, get(var), default);
         let backoff_base = Duration::from_millis(n("GITVAULT_WORKER_BACKOFF_BASE_MS", 1_000)?);
@@ -225,6 +236,8 @@ impl Config {
             git_root,
             web_base,
             allow_loopback,
+            secrets_keyring,
+            secrets_accept_plaintext,
             batch: n("GITVAULT_WORKER_BATCH", 100)? as usize,
             concurrency: n("GITVAULT_WORKER_CONCURRENCY", 8)? as usize,
             lease_ttl: Duration::from_secs(n("GITVAULT_WORKER_LEASE_SECS", 60)?),
@@ -260,6 +273,7 @@ mod tests {
             ("GITVAULT_GIT_ROOT", tmp()),
             ("GITVAULT_WEB_BASE", "https://gitvault.example".into()),
             ("GITVAULT_WEBHOOKS_HTTP_ONLY", "true".into()),
+            ("GITVAULT_SECRETS_KEYRING", tmp()),
         ]
     }
 

@@ -33,7 +33,7 @@ pub mod service;
 pub mod totp;
 pub mod two_factor;
 
-pub use codec::{PlaintextCodec, SecretCodec};
+pub use codec::{AeadCodec, SecretCodec, SecretField};
 pub use memory::{DirMailer, MemMailer, MemSignInStore};
 pub use model::{ClientInfo, Passkey, WebSession};
 pub use password::{HashCost, PasswordHasher};

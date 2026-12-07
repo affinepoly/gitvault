@@ -27,7 +27,7 @@ repos = ["dep:gitvault-repos", "dep:serde_json", "dep:base64"]
 # SignInStore (web sessions, two-factor, password resets, attempt counters).
 signin = ["dep:gitvault-signin"]
 # HookStore, DeliveryLog, ProcessedEvents, ProcessedLog, DeadLetters.
-webhooks = ["dep:gitvault-webhooks", "dep:serde_json"]
+webhooks = ["dep:gitvault-webhooks", "dep:gitvault-secrets", "dep:serde_json"]
 
 [dependencies]
 gitvault-core = { path = "../../core/gitvault-core" }
@@ -44,6 +44,7 @@ gitvault-notify = { path = "../../domain/gitvault-notify", optional = true }
 gitvault-orgs = { path = "../../domain/gitvault-orgs", optional = true }
 gitvault-pulls = { path = "../../domain/gitvault-pulls", optional = true }
 gitvault-repos = { path = "../../domain/gitvault-repos", optional = true }
+gitvault-secrets = { path = "../../core/gitvault-secrets", optional = true }
 gitvault-signin = { path = "../../domain/gitvault-signin", optional = true }
 gitvault-timeline = { path = "../../domain/gitvault-timeline", optional = true }
 gitvault-users = { path = "../../domain/gitvault-users", optional = true }

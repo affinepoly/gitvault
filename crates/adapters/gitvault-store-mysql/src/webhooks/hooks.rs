@@ -15,10 +15,11 @@
 //! insert: `confirmed`, `creator_id`, `oauth_application_id`,
 //! `pinned_api_version`. `created_at` / `updated_at` are set to UTC now.
 //!
-//! `hook_config_attributes.value` is encrypted by Active Record
-//! (`encrypts :value`, hook_config_attribute.rb:6). Values pass through a
-//! [`ConfigCodec`]; the provided [`PlaintextCodec`] refuses anything that looks
-//! like an Active Record encryption envelope rather than returning ciphertext.
+//! `hook_config_attributes.value` is encrypted (legacy: `encrypts :value`,
+//! hook_config_attribute.rb:6). Values pass through a [`ConfigCodec`]; the
+//! implementation for `gitvault_secrets::AeadCodec` encrypts every value with
+//! the column key of [`CONFIG_COLUMN`], bound to the hook id and config key,
+//! and refuses Active Record ciphertext rather than returning it.
 //!
 //! # Atomicity
 //!
@@ -42,32 +43,53 @@ use gitvault_webhooks::hook::{Hook, HookError, HookTarget};
 use sqlx::mysql::MySqlRow;
 use sqlx::{MySqlConnection, MySqlPool, Row};
 
+use gitvault_secrets::{SecretCodec, SecretField};
+
 use crate::webhooks::legacy::{self, SUBSCRIBER_HOOK};
 use crate::webhooks::{bad_data, map_error, port_error};
 
+/// The column [`ConfigCodec`] values are stored in.
+pub const CONFIG_COLUMN: &str = "hook_config_attributes.value";
+
 /// Encrypts and decrypts `hook_config_attributes.value`.
 pub trait ConfigCodec: Send + Sync {
-    fn encode(&self, key: &str, value: &str) -> Result<Vec<u8>, StorageError>;
-    fn decode(&self, key: &str, raw: &[u8]) -> Result<String, StorageError>;
+    /// Encodes one config value.
+    ///
+    /// # Parameters:
+    /// - `hook_id`: the hook the value belongs to.
+    /// - `key`: the config key.
+    /// - `value`: the plaintext.
+    ///
+    /// # Returns
+    /// The bytes to store.
+    ///
+    /// # Errors
+    /// When the value cannot be encoded.
+    fn encode(&self, hook_id: u64, key: &str, value: &str) -> Result<Vec<u8>, StorageError>;
+
+    /// Decodes one stored config value.
+    ///
+    /// # Parameters:
+    /// - `hook_id`: the hook the row belongs to.
+    /// - `key`: the config key.
+    /// - `raw`: the stored bytes.
+    ///
+    /// # Returns
+    /// The plaintext.
+    ///
+    /// # Errors
+    /// When the bytes do not decode for this hook and key (fail closed).
+    fn decode(&self, hook_id: u64, key: &str, raw: &[u8]) -> Result<String, StorageError>;
 }
 
-/// Stores values as UTF-8 bytes. Refuses to decode an Active Record
-/// encryption envelope (`{"p":...,"h":{...}}`), so rows written by legacy are
-/// an error until a real codec exists, never ciphertext handed to a sender.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct PlaintextCodec;
-
-impl ConfigCodec for PlaintextCodec {
-    fn encode(&self, _key: &str, value: &str) -> Result<Vec<u8>, StorageError> {
-        Ok(value.as_bytes().to_vec())
+impl<T: SecretCodec> ConfigCodec for T {
+    fn encode(&self, hook_id: u64, key: &str, value: &str) -> Result<Vec<u8>, StorageError> {
+        SecretCodec::encode(self, SecretField::new(CONFIG_COLUMN, &format!("{hook_id}/{key}")), value)
     }
 
-    fn decode(&self, key: &str, raw: &[u8]) -> Result<String, StorageError> {
-        let s = std::str::from_utf8(raw).map_err(|_| bad_data(format!("hook config {key:?} is not UTF-8")))?;
-        if s.starts_with("{\"p\":") {
-            return Err(bad_data(format!("hook config {key:?} is Active Record ciphertext; no decrypting codec configured")));
-        }
-        Ok(s.to_owned())
+    fn decode(&self, hook_id: u64, key: &str, raw: &[u8]) -> Result<String, StorageError> {
+        SecretCodec::decode(self, SecretField::new(CONFIG_COLUMN, &format!("{hook_id}/{key}")), raw)
+            .map_err(|_| bad_data(format!("hook {hook_id} config {key:?} does not decrypt")))
     }
 }
 
@@ -239,19 +261,13 @@ async fn event_rows(conn: &mut MySqlConnection, hook_ids: &[u64], lock: bool) ->
 }
 
 #[derive(Clone)]
-pub struct MysqlHookStore<C = PlaintextCodec> {
+pub struct MysqlHookStore<C> {
     /// `hooks` keyspace.
     pool: MySqlPool,
     /// `usersd`, only to tell an organization from a user for a "User" row
     /// loaded by id ([`MysqlHookStore::get`]).
     users: Option<MySqlPool>,
     codec: C,
-}
-
-impl MysqlHookStore<PlaintextCodec> {
-    pub fn new(pool: MySqlPool) -> Self {
-        Self { pool, users: None, codec: PlaintextCodec }
-    }
 }
 
 impl<C: ConfigCodec> MysqlHookStore<C> {
@@ -276,7 +292,7 @@ impl<C: ConfigCodec> MysqlHookStore<C> {
         let ids: Vec<u64> = rows.iter().map(|r| r.id).collect();
         let mut configs: BTreeMap<u64, Vec<(String, String)>> = BTreeMap::new();
         for (_, hook_id, key, raw) in config_rows(conn, &ids, lock).await? {
-            let value = self.codec.decode(&key, &raw)?;
+            let value = self.codec.decode(hook_id, &key, &raw)?;
             configs.entry(hook_id).or_default().push((key, value));
         }
         let mut events: BTreeMap<u64, Vec<String>> = BTreeMap::new();
@@ -409,7 +425,7 @@ impl<C: ConfigCodec> MysqlHookStore<C> {
         // Siblings were loaded without this hook, so read its own rows again (already locked).
         let mut existing = Vec::new();
         for (row_id, _, key, raw) in config_rows(&mut tx, &[id], true).await? {
-            let value = self.codec.decode(&key, &raw)?;
+            let value = self.codec.decode(id, &key, &raw)?;
             existing.push((row_id, key, value));
         }
         for op in config_ops(&existing, &hook.config) {
@@ -419,7 +435,7 @@ impl<C: ConfigCodec> MysqlHookStore<C> {
                 }
                 ConfigOp::Update { id: row, key, value } => {
                     sqlx::query("UPDATE hook_config_attributes SET value = ? WHERE id = ?")
-                        .bind(self.codec.encode(&key, &value)?)
+                        .bind(self.codec.encode(id, &key, &value)?)
                         .bind(row)
                         .execute(&mut *tx)
                         .await
@@ -428,7 +444,7 @@ impl<C: ConfigCodec> MysqlHookStore<C> {
                     sqlx::query("INSERT INTO hook_config_attributes (hook_id, `key`, value) VALUES (?, ?, ?)")
                         .bind(id)
                         .bind(&key)
-                        .bind(self.codec.encode(&key, &value)?)
+                        .bind(self.codec.encode(id, &key, &value)?)
                         .execute(&mut *tx)
                         .await
                 }
@@ -562,11 +578,14 @@ mod tests {
     }
 
     #[test]
-    fn plaintext_codec_refuses_ciphertext() {
-        let c = PlaintextCodec;
-        assert_eq!(c.decode("url", b"https://x").unwrap(), "https://x");
-        assert!(c.decode("secret", br#"{"p":"abc","h":{"iv":"x"}}"#).is_err());
-        assert!(c.decode("secret", &[0xff, 0xfe]).is_err());
-        assert_eq!(c.encode("url", "v").unwrap(), b"v");
+    fn config_values_are_encrypted_per_hook_and_key() {
+        let c = gitvault_secrets::AeadCodec::ephemeral();
+        let raw = ConfigCodec::encode(&c, 5, "secret", "s3cr3t").unwrap();
+        assert!(!String::from_utf8_lossy(&raw).contains("s3cr3t"));
+        assert_eq!(ConfigCodec::decode(&c, 5, "secret", &raw).unwrap(), "s3cr3t");
+        assert!(ConfigCodec::decode(&c, 6, "secret", &raw).is_err());
+        assert!(ConfigCodec::decode(&c, 5, "url", &raw).is_err());
+        assert!(ConfigCodec::decode(&c, 5, "secret", br#"{"p":"abc","h":{"iv":"x"}}"#).is_err());
+        assert!(ConfigCodec::decode(&c, 5, "url", b"https://x").is_err());
     }
 }

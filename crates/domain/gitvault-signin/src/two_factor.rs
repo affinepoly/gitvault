@@ -5,7 +5,7 @@
 
 use gitvault_core::StorageError;
 
-use crate::codec::SecretCodec;
+use crate::codec::{SecretCodec, SecretField};
 use crate::model::TwoFactorRecord;
 use crate::ports::SignInStore;
 use crate::recovery::RecoveryCodes;
@@ -97,7 +97,8 @@ impl<P: SignInPorts> SignInService<P> {
             return Ok(Err(TwoFactorError::WrongState));
         }
         let secret = Totp::generate_secret();
-        let encoded = self.ports.codec().encode(OTP_SECRET_COLUMN, &secret)?;
+        let row = user.to_string();
+        let encoded = self.ports.codec().encode(SecretField::new(OTP_SECRET_COLUMN, &row), &secret)?;
         self.ports.store().put_two_factor(TwoFactorRecord { user_id: user, otp_secret: encoded, enabled_at: None, last_step: None }).await?;
         let provisioning_uri = Totp::provisioning_uri(&self.config.issuer, &current.account.login, &secret);
         Ok(Ok(TwoFactorSetup { secret, provisioning_uri }))
