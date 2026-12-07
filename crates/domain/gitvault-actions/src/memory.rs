@@ -6,10 +6,12 @@ use std::sync::Mutex;
 
 use gitvault_core::StorageError;
 
+use crate::config::{OrgActionsConfig, RepoActionsConfig};
 use crate::ports::{
-    ComputeService, Credential, CredentialKind, CredentialStore, RunService, RunStore, RunnerService, SecretKeys,
-    StoreOutcome, TokenSigner, Upstream,
+    ActionsConfigStore, CacheStore, ComputeService, Credential, CredentialKind, CredentialStore, RunService, RunStore,
+    RunnerService, SecretKeys, StoreOutcome, TokenSigner, Upstream,
 };
+use crate::storage::CacheEntry;
 use crate::run::{Conclusion, RerunPlan, Status, WorkflowRun};
 use crate::runners::{Label, LabelType, Runner, RunnerGroup, RunnerOwner};
 use crate::secrets::{base64_strict_encode, PublicKey, SecretOwner, Visibility};
@@ -162,6 +164,123 @@ impl RunnerService for MemRunners {
     fn list_groups(&self, owner: RunnerOwner) -> impl Future<Output = Result<Vec<RunnerGroup>, Upstream>> + Send + '_ {
         ready(Ok(self.groups.lock().unwrap().iter().filter(|g| g.owner == owner).cloned().collect()))
     }
+
+    fn get_group(&self, owner: RunnerOwner, id: u64) -> impl Future<Output = Result<Option<RunnerGroup>, Upstream>> + Send + '_ {
+        ready(Ok(self.groups.lock().unwrap().iter().find(|g| g.owner == owner && g.id == id).cloned()))
+    }
+
+    fn create_group(&self, owner: RunnerOwner, mut group: RunnerGroup) -> impl Future<Output = Result<RunnerGroup, Upstream>> + Send + '_ {
+        let mut groups = self.groups.lock().unwrap();
+        let r = if groups.iter().any(|g| g.owner == owner && g.name.eq_ignore_ascii_case(&group.name)) {
+            Err(Upstream { status: 409, message: Some("Runner group name already exists".into()) })
+        } else {
+            group.id = groups.iter().map(|g| g.id).max().unwrap_or(crate::runners::DEFAULT_GROUP_ID).max(1) + 1;
+            group.owner = owner;
+            groups.push(group.clone());
+            Ok(group)
+        };
+        ready(r)
+    }
+
+    fn update_group(&self, owner: RunnerOwner, group: RunnerGroup) -> impl Future<Output = Result<Option<RunnerGroup>, Upstream>> + Send + '_ {
+        let mut groups = self.groups.lock().unwrap();
+        let clash = groups.iter().any(|g| g.owner == owner && g.id != group.id && g.name.eq_ignore_ascii_case(&group.name));
+        let r = if clash {
+            Err(Upstream { status: 409, message: Some("Runner group name already exists".into()) })
+        } else {
+            Ok(groups.iter_mut().find(|g| g.owner == owner && g.id == group.id).map(|g| {
+                *g = RunnerGroup { owner, ..group };
+                g.clone()
+            }))
+        };
+        ready(r)
+    }
+
+    fn delete_group(&self, owner: RunnerOwner, id: u64) -> impl Future<Output = Result<bool, Upstream>> + Send + '_ {
+        let mut groups = self.groups.lock().unwrap();
+        let before = groups.len();
+        groups.retain(|g| !(g.owner == owner && g.id == id));
+        ready(Ok(groups.len() < before))
+    }
+
+    fn move_runner(&self, owner: RunnerOwner, runner_id: u64, group_id: u64) -> impl Future<Output = Result<bool, Upstream>> + Send + '_ {
+        let mut runners = self.runners.lock().unwrap();
+        let found = runners.iter_mut().find(|r| r.owner == owner && r.id == runner_id).map(|r| r.runner_group_id = Some(group_id));
+        ready(Ok(found.is_some()))
+    }
+}
+
+/// In-memory [`ActionsConfigStore`]: one row per organization and per
+/// repository.
+#[derive(Default)]
+pub struct MemActionsConfig {
+    orgs: Mutex<BTreeMap<u64, OrgActionsConfig>>,
+    repos: Mutex<BTreeMap<u64, RepoActionsConfig>>,
+}
+
+impl ActionsConfigStore for MemActionsConfig {
+    fn org_config(&self, org: u64) -> impl Future<Output = Result<OrgActionsConfig, StorageError>> + Send + '_ {
+        ready(Ok(self.orgs.lock().unwrap().get(&org).cloned().unwrap_or_default()))
+    }
+
+    fn save_org_config(&self, org: u64, config: OrgActionsConfig) -> impl Future<Output = Result<(), StorageError>> + Send + '_ {
+        self.orgs.lock().unwrap().insert(org, config);
+        ready(Ok(()))
+    }
+
+    fn repo_config(&self, repo: u64) -> impl Future<Output = Result<RepoActionsConfig, StorageError>> + Send + '_ {
+        ready(Ok(self.repos.lock().unwrap().get(&repo).cloned().unwrap_or_default()))
+    }
+
+    fn save_repo_config(&self, repo: u64, config: RepoActionsConfig) -> impl Future<Output = Result<(), StorageError>> + Send + '_ {
+        self.repos.lock().unwrap().insert(repo, config);
+        ready(Ok(()))
+    }
+}
+
+/// In-memory [`CacheStore`].
+#[derive(Default)]
+pub struct MemCaches {
+    entries: Mutex<BTreeMap<u64, Vec<CacheEntry>>>,
+}
+
+impl MemCaches {
+    /// Adds a cache entry.
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository id.
+    /// - `entry`: the entry.
+    pub fn add(&self, repo: u64, entry: CacheEntry) {
+        self.entries.lock().unwrap().entry(repo).or_default().push(entry);
+    }
+}
+
+impl CacheStore for MemCaches {
+    fn caches(&self, repo: u64) -> impl Future<Output = Result<Vec<CacheEntry>, Upstream>> + Send + '_ {
+        ready(Ok(self.entries.lock().unwrap().get(&repo).cloned().unwrap_or_default()))
+    }
+
+    fn delete_cache(&self, repo: u64, id: u64) -> impl Future<Output = Result<bool, Upstream>> + Send + '_ {
+        let mut entries = self.entries.lock().unwrap();
+        let removed = entries.get_mut(&repo).is_some_and(|v| {
+            let before = v.len();
+            v.retain(|e| e.id != id);
+            v.len() < before
+        });
+        ready(Ok(removed))
+    }
+
+    fn delete_caches(&self, repo: u64, key: String, scope: Option<String>) -> impl Future<Output = Result<Vec<CacheEntry>, Upstream>> + Send + '_ {
+        let mut entries = self.entries.lock().unwrap();
+        let mut gone = Vec::new();
+        if let Some(v) = entries.get_mut(&repo) {
+            let (out, keep): (Vec<_>, Vec<_>) =
+                v.drain(..).partition(|e| e.key == key && scope.as_ref().is_none_or(|s| *s == e.scope));
+            *v = keep;
+            gone = out;
+        }
+        ready(Ok(gone))
+    }
 }
 
 #[derive(Default)]
@@ -199,7 +318,9 @@ impl SecretKeys for MemSecretKeys {
 
 type CredentialRows = BTreeMap<(CredentialKind, String), BTreeMap<String, (Credential, String)>>;
 
-/// Kredz fake. Enforces `limit` per (kind, owner) like Kredz's `out_of_range`.
+/// Kredz fake. Enforces a count limit per (kind, owner) like Kredz's
+/// `out_of_range`: the owner type's limit (`SecretOwner::max_secrets`),
+/// capped by `limit`.
 pub struct MemCredentials {
     rows: Mutex<CredentialRows>,
     pub limit: usize,
@@ -208,6 +329,14 @@ pub struct MemCredentials {
 impl MemCredentials {
     pub fn with_limit(limit: usize) -> Self {
         Self { rows: Mutex::default(), limit }
+    }
+
+    /// A store with the owner types' limits only.
+    ///
+    /// # Returns
+    /// The store.
+    pub fn per_owner() -> Self {
+        Self::with_limit(usize::MAX)
     }
 
     /// The raw stored value (for secrets, the packed base64 Rails sent).
@@ -239,7 +368,7 @@ impl CredentialStore for MemCredentials {
             }
             *v = value;
             Ok(StoreOutcome::Updated)
-        } else if m.len() >= self.limit {
+        } else if m.len() >= self.limit.min(owner.max_secrets(false).unwrap_or(usize::MAX)) {
             Err(Upstream { status: 422, message: Some("out_of_range".into()) })
         } else {
             let shown = (kind == CredentialKind::Variable).then(|| value.clone());

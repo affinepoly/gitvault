@@ -102,9 +102,11 @@ pub fn check_workflow_permissions_update(
 
 // ---- Enabling Actions and allowed actions -------------------------------------------------
 
-/// `Configurable::ActionsAccess` values (actions_access.rb:8-10).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// `Configurable::ActionsAccess` values (actions_access.rb:8-10). `All` is
+/// the default (`DEFAULT_VALUE`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ActionsAccess {
+    #[default]
     All,
     Selected,
     None,
@@ -116,6 +118,22 @@ impl ActionsAccess {
             Self::All => "all",
             Self::Selected => "selected",
             Self::None => "none",
+        }
+    }
+
+    /// The API value.
+    ///
+    /// # Parameters:
+    /// - `s`: `all`, `selected` or `none`.
+    ///
+    /// # Returns
+    /// The value, or `None` for anything else.
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "all" => Some(Self::All),
+            "selected" => Some(Self::Selected),
+            "none" => Some(Self::None),
+            _ => None,
         }
     }
 }

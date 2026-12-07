@@ -18,11 +18,15 @@
 //! - `runners`: runner and runner group model, labels, registration tokens.
 //! - `storage`: artifacts retention, retention limit, cache size limit.
 //! - `policy`: GITVAULT_TOKEN default permissions, allowed actions, fork PR approvals.
+//! - `config`: organization and repository Actions configuration and its cascade.
+//! - `oidc`: OIDC subject claim templates.
 //! - `ports`, `memory`: external services and their in-memory fakes.
 //! - `service`: cancel / rerun / approve / token issuance through the ports.
 
+pub mod config;
 pub mod error;
 pub mod memory;
+pub mod oidc;
 pub mod policy;
 pub mod ports;
 pub mod run;

@@ -5,8 +5,10 @@ use std::future::Future;
 
 use gitvault_core::StorageError;
 
+use crate::config::{OrgActionsConfig, RepoActionsConfig};
 use crate::run::{RerunPlan, WorkflowRun};
 use crate::runners::{Runner, RunnerGroup, RunnerOwner};
+use crate::storage::CacheEntry;
 use crate::secrets::{PublicKey, SecretOwner, Visibility};
 use crate::Timestamp;
 
@@ -55,6 +57,168 @@ pub trait RunnerService {
         -> impl Future<Output = Result<Runner, Upstream>> + Send + '_;
     fn delete_runner(&self, owner: RunnerOwner, id: u64) -> impl Future<Output = Result<(), Upstream>> + Send + '_;
     fn list_groups(&self, owner: RunnerOwner) -> impl Future<Output = Result<Vec<RunnerGroup>, Upstream>> + Send + '_;
+
+    /// One runner group of an owner (`get_runner_group`), inherited groups
+    /// included.
+    ///
+    /// # Parameters:
+    /// - `owner`: the organization (or enterprise).
+    /// - `id`: the group id.
+    ///
+    /// # Returns
+    /// The group, or `None`.
+    ///
+    /// # Errors
+    /// The service's failure.
+    fn get_group(&self, owner: RunnerOwner, id: u64) -> impl Future<Output = Result<Option<RunnerGroup>, Upstream>> + Send + '_;
+
+    /// Creates a group (`add_runner_group`); the service assigns the id
+    /// (`group.id` is ignored).
+    ///
+    /// # Parameters:
+    /// - `owner`: the owner.
+    /// - `group`: the new group.
+    ///
+    /// # Returns
+    /// The stored group.
+    ///
+    /// # Errors
+    /// The service's failure (409 for a name in use).
+    fn create_group(&self, owner: RunnerOwner, group: RunnerGroup) -> impl Future<Output = Result<RunnerGroup, Upstream>> + Send + '_;
+
+    /// Replaces a group's settings (`update_runner_group`,
+    /// `set_runner_group_permissions`).
+    ///
+    /// # Parameters:
+    /// - `owner`: the owner.
+    /// - `group`: the group with its new values.
+    ///
+    /// # Returns
+    /// The stored group, or `None` when the owner has no such group.
+    ///
+    /// # Errors
+    /// The service's failure.
+    fn update_group(&self, owner: RunnerOwner, group: RunnerGroup) -> impl Future<Output = Result<Option<RunnerGroup>, Upstream>> + Send + '_;
+
+    /// Deletes a group (`delete_runner_group`).
+    ///
+    /// # Parameters:
+    /// - `owner`: the owner.
+    /// - `id`: the group id.
+    ///
+    /// # Returns
+    /// Whether a group was deleted.
+    ///
+    /// # Errors
+    /// The service's failure.
+    fn delete_group(&self, owner: RunnerOwner, id: u64) -> impl Future<Output = Result<bool, Upstream>> + Send + '_;
+
+    /// Moves a runner into a group (`add_runners_to_group`;
+    /// `remove_runner_from_group` moves it back to the default group).
+    ///
+    /// # Parameters:
+    /// - `owner`: the owner.
+    /// - `runner_id`: the runner.
+    /// - `group_id`: the group it joins.
+    ///
+    /// # Returns
+    /// Whether the owner has that runner.
+    ///
+    /// # Errors
+    /// The service's failure.
+    fn move_runner(&self, owner: RunnerOwner, runner_id: u64, group_id: u64) -> impl Future<Output = Result<bool, Upstream>> + Send + '_;
+}
+
+/// The Rails-owned Actions configuration of organizations and repositories
+/// (configuration entries and allowlist rows; see [`crate::config`]).
+pub trait ActionsConfigStore: Send + Sync {
+    /// An organization's values.
+    ///
+    /// # Parameters:
+    /// - `org`: the organization id.
+    ///
+    /// # Returns
+    /// The stored values; defaults when none were stored.
+    ///
+    /// # Errors
+    /// The store's failure.
+    fn org_config(&self, org: u64) -> impl Future<Output = Result<OrgActionsConfig, StorageError>> + Send + '_;
+
+    /// Replaces an organization's values.
+    ///
+    /// # Parameters:
+    /// - `org`: the organization id.
+    /// - `config`: the new values.
+    ///
+    /// # Errors
+    /// The store's failure.
+    fn save_org_config(&self, org: u64, config: OrgActionsConfig) -> impl Future<Output = Result<(), StorageError>> + Send + '_;
+
+    /// A repository's values.
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository id.
+    ///
+    /// # Returns
+    /// The stored values; defaults when none were stored.
+    ///
+    /// # Errors
+    /// The store's failure.
+    fn repo_config(&self, repo: u64) -> impl Future<Output = Result<RepoActionsConfig, StorageError>> + Send + '_;
+
+    /// Replaces a repository's values.
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository id.
+    /// - `config`: the new values.
+    ///
+    /// # Errors
+    /// The store's failure.
+    fn save_repo_config(&self, repo: u64, config: RepoActionsConfig) -> impl Future<Output = Result<(), StorageError>> + Send + '_;
+}
+
+/// The cache service (`ActionsResults::Twirp.cache_client`): cache entries
+/// per repository.
+pub trait CacheStore: Send + Sync {
+    /// Every cache entry of a repository.
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository id.
+    ///
+    /// # Returns
+    /// The entries, in no particular order.
+    ///
+    /// # Errors
+    /// The service's failure.
+    fn caches(&self, repo: u64) -> impl Future<Output = Result<Vec<CacheEntry>, Upstream>> + Send + '_;
+
+    /// `delete_cache_by_id`.
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository id.
+    /// - `id`: the cache id.
+    ///
+    /// # Returns
+    /// Whether an entry was deleted.
+    ///
+    /// # Errors
+    /// The service's failure.
+    fn delete_cache(&self, repo: u64, id: u64) -> impl Future<Output = Result<bool, Upstream>> + Send + '_;
+
+    /// `delete_caches_by_key`: every entry with exactly this key (and ref,
+    /// when given).
+    ///
+    /// # Parameters:
+    /// - `repo`: the repository id.
+    /// - `key`: the cache key.
+    /// - `scope`: the ref, if any.
+    ///
+    /// # Returns
+    /// The deleted entries.
+    ///
+    /// # Errors
+    /// The service's failure.
+    fn delete_caches(&self, repo: u64, key: String, scope: Option<String>) -> impl Future<Output = Result<Vec<CacheEntry>, Upstream>> + Send + '_;
 }
 
 /// The compute side of hosted runners (larger runners, images). Legacy talks
