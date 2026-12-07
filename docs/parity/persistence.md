@@ -122,9 +122,15 @@ The server prints this list at startup. Every legacy keyspace is one database: e
 | issues, labels, milestones | `issues::MysqlIssueStore` | `gitvault_app::stores::AnyIssues` |
 | comments, reactions, events | `issues::MysqlTimelineStore` | `AnyComments`, `AnyReactions`, `AnyEvents` |
 | classic branch protections | `protection_rows::MysqlProtectionRows` | `AnyProtections` |
-| rulesets, pulls, reviews, review and commit comments, checks, apps, webhooks, notifications, releases, gists, repo admin, and every other domain | in memory (EPHEMERAL) | none yet |
+| rulesets (repository and organization) | `repos::MysqlRulesetRows` | `AnyRulesets` |
+| pull requests, reviews, review requests | `pulls::MysqlPullStore` (with `pulls::queries`) | `AnyPulls` |
+| review comments, commit comments, checks, apps, webhooks, notifications, releases, gists, repo admin, and every other domain | in memory (EPHEMERAL) | none yet |
 
 The collab outbox (`gitvault_app::mount::collab::outbox`) stays in process. On MySQL, the ref-update envelopes are the worker's to relay, so the in-process relay sees none of them, and push activity events and search updates from pushes are not produced by the server alone. The repository settings store (`has_discussions`, merge settings) is still in memory.
+
+Rulesets are written as legacy writes them: an organization source as `source_type = 'User'` (the polymorphic base class; `Organization` is read and matched too), conditions with `condition_type = 'fnmatch'`, bypass actor `type` `*BypassActor` with NULL actor columns for `OrganizationAdmin` and `DeployKey`. The rule engine reads the records through `RulesetRecord::to_core` on both backends, so push and merge enforcement match the API's view; `repos::MysqlRulesetStore` (the legacy-faithful reader, with business rulesets and role names from `roles`) is not used by the server. One mismatch remains in the API layer: it treats `RepositoryRole` bypass ids 2, 4 and 5 as maintain, write and admin (the dotcom role ids), while `gitvault-admin setup` numbers the system roles in `system_roles.yml` order. MySQL's JSON type does not keep object key order, so rule parameters read back with sorted keys.
+
+Pull requests on MySQL: the store writes the `merged` issue event in the merge transaction, so the recorder does not add a second one. Review and review request ids are reserved as placeholder rows (`pull_request_id = 0`) that the save claims; an unused reservation stays as an orphan row that no read returns. `created_at`, `updated_at` and `merged_at` are `pull_requests` columns; `closed_at` and the lock come from the backing issue.
 
 Apps in classic protections are a deliberate deviation. Legacy stores an app's installation (`IntegrationInstallation` allowances, and for push restrictions a `permissions` row on `ProtectedBranch/contents`), while the API model carries the app id. `protection_rows` stores apps as `actor_type = 'Integration'` rows holding the app id, in the same tables. The push rule engine reads `User` rows only, so these rows grant nothing at push time.
 
@@ -163,6 +169,6 @@ Run on 2026-12-06 against MySQL 8, with `--ignored --test-threads=1`:
 ## 6. What is needed
 
 1. Done: schemas for the tables queried without one (3.1); the crate-local branch_protections copy is removed.
-2. Done for repos, accounts, abilities, tokens, protections, issues, timeline, `MysqlTransactional` and `MysqlReconcileQueue` (4.1). Still to wire: rulesets, pulls, checks, apps, webhooks. Each needs a MySQL implementation of its API-side port (`RulesetWriter`, `PullQueries`, the app registry, the webhook `DeliveryStore`), and the collab outbox needs a MySQL append path.
+2. Done for repos, accounts, abilities, tokens, protections, issues, timeline, `MysqlTransactional` and `MysqlReconcileQueue` (4.1). Rulesets (`AnyRulesets`) and pull requests (`AnyPulls`) are wired too. Still to wire: checks, apps, webhooks. Each needs a MySQL implementation of its API-side port ( the app registry, the webhook `DeliveryStore`), and the collab outbox needs a MySQL append path.
 3. Write adapters and schemas for the in-memory-only domains. Suggested order: releases, gists, repo-admin (stars, topics, deploy keys, invitations, transfers), commit comments, review comments, actions (workflow_runs/workflows/check_steps), environments, deployments, discussions, projects, packages, pages, security, billing.
 4. Run the ignored integration suites in CI.

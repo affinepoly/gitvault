@@ -12,20 +12,18 @@ use std::sync::Arc;
 
 use axum::Router;
 
-use gitvault_api_protection::memory::{
-    MemActors, MemPolicy, MemRuleSuites, MemRulesetStore,
-};
+use gitvault_api_protection::memory::{MemActors, MemPolicy, MemRuleSuites};
 use gitvault_api_protection::ruleset::{RulesetRecord, RulesetSource};
 use gitvault_api_protection::{ProtectionBackend, ProtectionSettings, RulesetWriter};
 use gitvault_core::ids::RepoId;
 use gitvault_core::ports::RulesetStore;
-use gitvault_core::rulesets::RepositoryRulesets;
+use gitvault_core::rulesets::{RepositoryRulesets, Target};
 use gitvault_core::StorageError;
 use gitvault_repos::model::AccountKind;
 use gitvault_repos::store::RepoStore;
 
 use crate::state::{Core, Full};
-use crate::stores::AnyProtections;
+use crate::stores::{AnyProtections, AnyRulesets};
 
 pub struct Stores {
     pub protections: AnyProtections,
@@ -41,7 +39,7 @@ impl Stores {
         Self {
             protections: AnyProtections::default(),
             rulesets: LinkedRulesets {
-                inner: MemRulesetStore::default(),
+                inner: AnyRulesets::default(),
                 core: core.clone(),
             },
             actors: MemActors::default(),
@@ -61,7 +59,7 @@ impl Stores {
 /// read from the repository store on every lookup, so repositories created
 /// or renamed later are seen as they are now.
 pub struct LinkedRulesets {
-    pub inner: MemRulesetStore,
+    pub inner: AnyRulesets,
     core: Arc<Core>,
 }
 
@@ -89,16 +87,26 @@ impl RulesetWriter for LinkedRulesets {
 
 impl RulesetStore for LinkedRulesets {
     async fn rulesets(&self, repo: RepoId) -> Result<RepositoryRulesets, StorageError> {
-        match self.core.repos.get(repo).await {
-            Ok(Some(r)) => {
-                let org = (r.owner_kind == AccountKind::Organization).then_some(r.owner_id);
-                self.inner.link_repo(r.repo_info(), org);
-            }
-            Ok(None) => {}
+        let row = match self.core.repos.get(repo).await {
+            Ok(r) => r,
             // An unreadable repository row must not read as "no rulesets".
             Err(e) => return Err(StorageError::Other(format!("repository store: {e:?}"))),
-        }
-        self.inner.rulesets(repo).await
+        };
+        let org = row.as_ref().and_then(|r| (r.owner_kind == AccountKind::Organization).then_some(r.owner_id));
+        let name = row.as_ref().map(|r| r.name.clone()).unwrap_or_default();
+        let rulesets = self
+            .inner
+            .candidates(repo, org)
+            .await?
+            .iter()
+            .filter(|r| match r.source {
+                RulesetSource::Repository(_) => true,
+                RulesetSource::Organization(_) => r.applies_to_repo(repo, &name),
+            })
+            .map(RulesetRecord::to_core)
+            .filter(|r| matches!(r.target, Target::Branch | Target::Tag))
+            .collect();
+        Ok(RepositoryRulesets { default_branch: row.map(|r| r.default_branch), rulesets })
     }
 }
 

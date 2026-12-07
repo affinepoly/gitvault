@@ -73,6 +73,8 @@ impl Full {
             protection.protections = crate::stores::AnyProtections::Mysql(
                 gitvault_store_mysql::protection_rows::MysqlProtectionRows::new(pool.clone()),
             );
+            protection.rulesets.inner =
+                crate::stores::AnyRulesets::Mysql(gitvault_store_mysql::repos::MysqlRulesetRows::new(pool.clone()));
         }
         Self {
             protection,

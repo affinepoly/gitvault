@@ -14,7 +14,6 @@ use gitvault_api::repos::body::{repository_hash, HashOptions};
 use gitvault_api::repos::ReposBackend;
 use gitvault_issues::ids::UserId;
 use gitvault_issues::{Issue, IssueKind};
-use gitvault_api_pulls::PullQueries;
 use gitvault_timeline::association::Associable;
 use gitvault_api_issues::IssuesBackend;
 use gitvault_authz::RepoRole;
@@ -26,7 +25,7 @@ use gitvault_repos::store::AccountLookup;
 use serde_json::Value;
 
 use super::issue_writes::OutboxIssues;
-use super::{association, now_or_never, repo_row, user_role};
+use super::{association, repo_row, user_role};
 use crate::mount::people::simple_user_json;
 use crate::state::Full;
 
@@ -66,7 +65,7 @@ impl IssuesBackend for Full {
     /// The pull request's `merged_at`.
     fn merged_at(&self, issue: &Issue) -> Option<i64> {
         let IssueKind::PullRequest(id) = issue.kind else { return None };
-        let meta = now_or_never(self.collab.pulls.inner.meta(id)).and_then(Result::ok)?;
+        let meta = self.collab.pulls.inner.meta_now(id)?;
         meta.merged_at.map(|t| t as i64)
     }
 

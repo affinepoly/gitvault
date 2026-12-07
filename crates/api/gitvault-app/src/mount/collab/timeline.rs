@@ -306,7 +306,7 @@ impl TimelineBackend for Full {
             out.push(ExtraItem { at: x.created_at, priority: 2, id: x.id.0, type_name: "CrossReferencedEvent", json });
         }
         let IssueKind::PullRequest(pid) = issue.kind else { return out };
-        let Some(pull) = self.collab.pulls.inner.all().into_iter().find(|p| p.id == pid) else { return out };
+        let Some(pull) = self.collab.pulls.inner.by_id(pid).await.ok().flatten() else { return out };
         let secs = |t: i64| Timestamp(t.saturating_mul(1_000_000));
         for c in gitvault_api_pulls::timeline::TimelineItem::commits(self, repo, &pull).await {
             out.push(ExtraItem { at: secs(c.at), priority: 3, id: c.id, type_name: "PullRequestCommit", json: c.json });

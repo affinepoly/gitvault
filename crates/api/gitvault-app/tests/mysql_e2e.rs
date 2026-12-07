@@ -141,7 +141,7 @@ fn schema_files() -> Vec<String> {
     out
 }
 
-/// A bare repository with one commit on `main`.
+/// A bare repository with one commit on `main` and a second on `feature`.
 fn bare_repo(dir: &Path) {
     let git = |args: &[&str], stdin: &str| -> String {
         let mut child = Command::new("git")
@@ -168,6 +168,10 @@ fn bare_repo(dir: &Path) {
     let tree = git(&["mktree"], &format!("100644 blob {blob}\tREADME\n"));
     let c0 = git(&["commit-tree", &tree, "-m", "c0"], "");
     git(&["update-ref", "refs/heads/main", &c0], "");
+    let blob = git(&["hash-object", "-w", "--stdin"], "hello, feature\n");
+    let tree = git(&["mktree"], &format!("100644 blob {blob}\tREADME\n"));
+    let c1 = git(&["commit-tree", &tree, "-p", &c0, "-m", "c1"], "");
+    git(&["update-ref", "refs/heads/feature", &c1], "");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -249,6 +253,31 @@ async fn api_writes_survive_a_rebuild() {
             )
             .await;
         assert_eq!(s, StatusCode::OK, "{b}");
+        let (s, b) = a
+            .send(
+                "POST",
+                "/repos/octo/hello/rulesets",
+                t,
+                Some(json!({
+                    "name": "no deletes",
+                    "target": "branch",
+                    "enforcement": "active",
+                    "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+                    "rules": [{"type": "deletion"}],
+                    "bypass_actors": [{"actor_id": null, "actor_type": "OrganizationAdmin", "bypass_mode": "always"}]
+                })),
+            )
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+        let (s, b) = a
+            .send("POST", "/repos/octo/hello/pulls", t, Some(json!({"title": "Feature", "head": "feature", "base": "main", "body": "pr body"})))
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+        assert_eq!(b["number"], 2);
+        let (s, b) = a
+            .send("POST", "/repos/octo/hello/pulls/2/reviews", t, Some(json!({"event": "COMMENT", "body": "looks fine"})))
+            .await;
+        assert!(s.is_success(), "{s} {b}");
         let (s, b) = a.send("POST", "/credentials/revoke", None, Some(json!({"credentials": [revoked.clone()]}))).await;
         assert!(s.is_success(), "{s} {b}");
         (token, revoked)
@@ -279,4 +308,34 @@ async fn api_writes_survive_a_rebuild() {
     assert_eq!(prot["required_pull_request_reviews"]["required_approving_review_count"], 2);
     assert_eq!(prot["required_status_checks"]["contexts"][0], "ci");
     assert_eq!(prot["enforce_admins"]["enabled"], true);
+
+    let (s, rulesets) = b.send("GET", "/repos/octo/hello/rulesets", t, None).await;
+    assert_eq!(s, StatusCode::OK, "{rulesets}");
+    assert_eq!(rulesets[0]["name"], "no deletes", "{rulesets}");
+    let id = rulesets[0]["id"].as_u64().unwrap();
+    let (s, rs) = b.send("GET", &format!("/repos/octo/hello/rulesets/{id}"), t, None).await;
+    assert_eq!(s, StatusCode::OK, "{rs}");
+    assert_eq!(rs["rules"][0]["type"], "deletion", "{rs}");
+    assert_eq!(rs["bypass_actors"][0]["actor_type"], "OrganizationAdmin", "{rs}");
+    // The rule engine enforces the stored ruleset: main cannot be deleted.
+    let (s, repo) = b.send("GET", "/repos/octo/hello", t, None).await;
+    assert_eq!(s, StatusCode::OK, "{repo}");
+    let rid = repo["id"].as_u64().unwrap();
+    let (s, del) = b.send("DELETE", &format!("/repositories/{rid}/git/refs/heads/main"), t, None).await;
+    assert!(s.is_client_error() && s != StatusCode::NOT_FOUND, "deleting main must be refused by the ruleset: {s} {del}");
+    let (s, main) = b.send("GET", &format!("/repositories/{rid}/git/ref/heads/main"), t, None).await;
+    assert_eq!(s, StatusCode::OK, "main still exists: {main}");
+
+    let (s, pull) = b.send("GET", "/repos/octo/hello/pulls/2", t, None).await;
+    assert_eq!(s, StatusCode::OK, "{pull}");
+    assert_eq!(pull["title"], "Feature");
+    assert_eq!(pull["head"]["ref"], "feature");
+    assert_eq!(pull["state"], "open");
+    let (s, pulls) = b.send("GET", "/repos/octo/hello/pulls", t, None).await;
+    assert_eq!(s, StatusCode::OK, "{pulls}");
+    assert_eq!(pulls.as_array().unwrap().len(), 1, "{pulls}");
+    let (s, reviews) = b.send("GET", "/repos/octo/hello/pulls/2/reviews", t, None).await;
+    assert_eq!(s, StatusCode::OK, "{reviews}");
+    assert_eq!(reviews[0]["body"], "looks fine", "{reviews}");
+    assert_eq!(reviews[0]["state"], "COMMENTED", "{reviews}");
 }

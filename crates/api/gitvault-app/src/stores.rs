@@ -518,3 +518,560 @@ mod protections {
         }
     }
 }
+
+// ---------------------------------------------------------------- rulesets
+
+/// Repository and organization rulesets: the API's records.
+///
+/// # Note
+/// On MySQL the records are the legacy ruleset tables
+/// (`MysqlRulesetRows`); the rule engine reads them through
+/// `RulesetRecord::to_core`, as in memory, so both backends enforce the
+/// same rules.
+pub enum AnyRulesets {
+    Memory(gitvault_api_protection::memory::MemRulesetStore),
+    Mysql(gitvault_store_mysql::repos::MysqlRulesetRows),
+}
+
+impl Default for AnyRulesets {
+    fn default() -> Self {
+        Self::Memory(Default::default())
+    }
+}
+
+mod rulesets {
+    use gitvault_api_protection::ruleset::{BypassActorRecord, Condition, Enforcement, RuleConfig, RulesetRecord, RulesetSource};
+    use gitvault_api_protection::{Json, RulesetWriter};
+    use gitvault_core::ids::RepoId;
+    use gitvault_core::StorageError;
+    use gitvault_store_mysql::repos::ruleset_rows::{BypassRow, ConditionRow, RuleRow, RulesetRow};
+
+    use super::AnyRulesets;
+
+    impl AnyRulesets {
+        /// The rulesets that may apply to a repository, from synchronous
+        /// code: its own and, when it belongs to an organization, the
+        /// organization's.
+        ///
+        /// # Parameters:
+        /// - `repo`: the repository.
+        /// - `org`: the owning organization, if any.
+        ///
+        /// # Returns
+        /// Ok() and the records in id order on success, Err() otherwise.
+        ///
+        /// # Errors
+        /// When the store fails, or cannot be waited for (no multi-threaded
+        /// runtime).
+        pub fn candidates_now(&self, repo: RepoId, org: Option<u64>) -> Result<Vec<RulesetRecord>, StorageError> {
+            match self {
+                Self::Memory(m) => {
+                    let mut rows: Vec<RulesetRecord> = m
+                        .all()
+                        .into_iter()
+                        .filter(|r| match r.source {
+                            RulesetSource::Repository(id) => id == repo,
+                            RulesetSource::Organization(o) => Some(o) == org,
+                        })
+                        .collect();
+                    rows.sort_by_key(|r| r.id);
+                    Ok(rows)
+                }
+                Self::Mysql(_) => gitvault_api::stores::wait_now(self.candidates(repo, org))
+                    .unwrap_or_else(|| Err(StorageError::Other("ruleset store did not answer".into()))),
+            }
+        }
+
+        /// The rulesets that may apply to a repository: its own and, when
+        /// it belongs to an organization, the organization's.
+        ///
+        /// # Parameters:
+        /// - `repo`: the repository.
+        /// - `org`: the owning organization, if any.
+        ///
+        /// # Returns
+        /// Ok() and the records in id order on success, Err() otherwise.
+        ///
+        /// # Errors
+        /// When the store fails.
+        pub async fn candidates(&self, repo: RepoId, org: Option<u64>) -> Result<Vec<RulesetRecord>, StorageError> {
+            let mut rows = RulesetWriter::list(self, RulesetSource::Repository(repo)).await?;
+            if let Some(o) = org {
+                rows.extend(RulesetWriter::list(self, RulesetSource::Organization(o)).await?);
+            }
+            rows.sort_by_key(|r| r.id);
+            Ok(rows)
+        }
+    }
+
+    impl RulesetWriter for AnyRulesets {
+        async fn list(&self, source: RulesetSource) -> Result<Vec<RulesetRecord>, StorageError> {
+            match self {
+                Self::Memory(m) => m.list(source).await,
+                Self::Mysql(s) => {
+                    let rows = s.list(RowCodec::source_types(source), source.id()).await?;
+                    rows.into_iter().map(|r| RowCodec::from_row(source, r)).collect()
+                }
+            }
+        }
+
+        async fn save(&self, rec: RulesetRecord) -> Result<RulesetRecord, StorageError> {
+            match self {
+                Self::Memory(m) => m.save(rec).await,
+                Self::Mysql(s) => {
+                    let source = rec.source;
+                    let row = s.save(RowCodec::to_row(&rec)?).await?;
+                    RowCodec::from_row(source, row)
+                }
+            }
+        }
+
+        async fn delete(&self, source: RulesetSource, id: u64) -> Result<bool, StorageError> {
+            match self {
+                Self::Memory(m) => m.delete(source, id).await,
+                Self::Mysql(s) => s.delete(RowCodec::source_type(source), source.id(), id).await,
+            }
+        }
+    }
+
+    /// Converts between the API record and the legacy rows: numeric
+    /// targets, enforcement and bypass modes, `*BypassActor` types, and an
+    /// organization source stored as `User` (the polymorphic base class).
+    struct RowCodec;
+
+    /// `(API target, legacy number)` (`repository_ruleset.rb` `target` enum).
+    const TARGETS: [(&str, u8); 5] = [("branch", 0), ("tag", 1), ("push", 2), ("repository", 3), ("actions", 4)];
+
+    /// `(API condition key, legacy number)` (`repository_rule_condition.rb` `target` enum).
+    const CONDITIONS: [(&str, u8); 7] = [
+        ("ref_name", 0),
+        ("repository_name", 1),
+        ("repository_id", 2),
+        ("repository_property", 3),
+        ("organization_name", 4),
+        ("organization_id", 5),
+        ("organization_property", 6),
+    ];
+
+    /// `(API bypass mode, legacy number)`.
+    const MODES: [(&str, u8); 3] = [("always", 0), ("pull_request", 1), ("exempt", 2)];
+
+    /// `(API actor_type, legacy type)`; the actor columns are NULL for the
+    /// two that are not associations (`OrganizationAdmin`, `DeployKey`).
+    const ACTORS: [(&str, &str); 6] = [
+        ("User", "UserBypassActor"),
+        ("RepositoryRole", "RepositoryRoleBypassActor"),
+        ("Team", "TeamBypassActor"),
+        ("Integration", "IntegrationBypassActor"),
+        ("OrganizationAdmin", "OrganizationAdminBypassActor"),
+        ("DeployKey", "DeployKeyBypassActor"),
+    ];
+
+    impl RowCodec {
+        fn source_type(source: RulesetSource) -> &'static str {
+            match source {
+                RulesetSource::Repository(_) => "Repository",
+                RulesetSource::Organization(_) => "User",
+            }
+        }
+
+        fn source_types(source: RulesetSource) -> &'static [&'static str] {
+            match source {
+                RulesetSource::Repository(_) => &["Repository"],
+                RulesetSource::Organization(_) => &["User", "Organization"],
+            }
+        }
+
+        fn bad(what: &str, v: impl std::fmt::Display) -> StorageError {
+            StorageError::Other(format!("ruleset: unknown {what} {v}"))
+        }
+
+        fn number(table: &[(&str, u8)], what: &str, name: &str) -> Result<u8, StorageError> {
+            table.iter().find(|(n, _)| *n == name).map(|(_, v)| *v).ok_or_else(|| Self::bad(what, name))
+        }
+
+        fn name(table: &[(&str, u8)], what: &str, v: u8) -> Result<String, StorageError> {
+            table.iter().find(|(_, n)| *n == v).map(|(s, _)| (*s).to_owned()).ok_or_else(|| Self::bad(what, v))
+        }
+
+        fn enforcement(e: Enforcement) -> u8 {
+            match e {
+                Enforcement::Disabled => 0,
+                Enforcement::Active => 1,
+                Enforcement::Evaluate => 2,
+            }
+        }
+
+        fn enforcement_of(v: u8) -> Result<Enforcement, StorageError> {
+            match v {
+                0 => Ok(Enforcement::Disabled),
+                1 => Ok(Enforcement::Active),
+                2 => Ok(Enforcement::Evaluate),
+                other => Err(Self::bad("enforcement", other)),
+            }
+        }
+
+        fn to_row(r: &RulesetRecord) -> Result<RulesetRow, StorageError> {
+            let mut bypass_actors = Vec::with_capacity(r.bypass_actors.len());
+            for a in &r.bypass_actors {
+                let kind = ACTORS
+                    .iter()
+                    .find(|(t, _)| *t == a.actor_type)
+                    .map(|(_, k)| (*k).to_owned())
+                    .ok_or_else(|| Self::bad("bypass actor type", &a.actor_type))?;
+                let association = !matches!(a.actor_type.as_str(), "OrganizationAdmin" | "DeployKey");
+                bypass_actors.push(BypassRow {
+                    kind,
+                    actor_type: association.then(|| a.actor_type.clone()),
+                    actor_id: if association { a.actor_id } else { None },
+                    bypass_mode: Self::number(&MODES, "bypass mode", &a.bypass_mode)?,
+                });
+            }
+            let mut conditions = Vec::with_capacity(r.conditions.len());
+            for c in &r.conditions {
+                conditions.push(ConditionRow {
+                    target: Self::number(&CONDITIONS, "condition", &c.target)?,
+                    parameters: c.parameters.to_value(),
+                });
+            }
+            Ok(RulesetRow {
+                id: r.id,
+                source_type: Self::source_type(r.source).to_owned(),
+                source_id: r.source.id(),
+                name: r.name.clone(),
+                target: Self::number(&TARGETS, "target", &r.target)?,
+                enforcement: Self::enforcement(r.enforcement),
+                created_at: r.created_at,
+                updated_at: r.updated_at,
+                rules: r
+                    .rules
+                    .iter()
+                    .map(|c| RuleRow { rule_type: c.rule_type.clone(), parameters: Some(c.parameters.to_value()) })
+                    .collect(),
+                conditions,
+                bypass_actors,
+            })
+        }
+
+        fn from_row(source: RulesetSource, r: RulesetRow) -> Result<RulesetRecord, StorageError> {
+            let mut rec = RulesetRecord::new(source);
+            rec.id = r.id;
+            rec.name = r.name;
+            rec.target = Self::name(&TARGETS, "target", r.target)?;
+            rec.enforcement = Self::enforcement_of(r.enforcement)?;
+            rec.created_at = r.created_at;
+            rec.updated_at = r.updated_at;
+            rec.rules = r
+                .rules
+                .into_iter()
+                .map(|c| RuleConfig {
+                    rule_type: c.rule_type,
+                    parameters: Json::from_value(&c.parameters.unwrap_or_else(|| serde_json::json!({}))),
+                })
+                .collect();
+            for c in r.conditions {
+                rec.conditions.push(Condition {
+                    target: Self::name(&CONDITIONS, "condition", c.target)?,
+                    parameters: Json::from_value(&c.parameters),
+                });
+            }
+            for b in r.bypass_actors {
+                let actor_type = ACTORS
+                    .iter()
+                    .find(|(_, k)| *k == b.kind)
+                    .map(|(t, _)| (*t).to_owned())
+                    .ok_or_else(|| Self::bad("bypass actor type", &b.kind))?;
+                let bypass_mode = Self::name(&MODES, "bypass mode", b.bypass_mode)?;
+                rec.bypass_actors.push(BypassActorRecord { actor_id: b.actor_id, actor_type, bypass_mode });
+            }
+            Ok(rec)
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn record_row_round_trip() {
+            let org = RulesetSource::Organization(9);
+            let mut rec = RulesetRecord::new(org);
+            rec.id = 3;
+            rec.name = "n".into();
+            rec.target = "tag".into();
+            rec.enforcement = Enforcement::Evaluate;
+            rec.conditions.push(Condition {
+                target: "repository_name".into(),
+                parameters: Json::from_value(&serde_json::json!({"include": ["a"], "exclude": []})),
+            });
+            rec.rules.push(RuleConfig { rule_type: "deletion".into(), parameters: Json::from_value(&serde_json::json!({})) });
+            rec.bypass_actors.push(BypassActorRecord { actor_id: Some(4), actor_type: "Team".into(), bypass_mode: "exempt".into() });
+            rec.bypass_actors.push(BypassActorRecord { actor_id: None, actor_type: "OrganizationAdmin".into(), bypass_mode: "always".into() });
+            let row = RowCodec::to_row(&rec).unwrap();
+            assert_eq!((row.source_type.as_str(), row.source_id, row.target, row.enforcement), ("User", 9, 1, 2));
+            assert_eq!(row.conditions[0].target, 1);
+            assert_eq!(row.bypass_actors[0].kind, "TeamBypassActor");
+            assert_eq!(row.bypass_actors[1].actor_type, None);
+            assert_eq!(RowCodec::from_row(org, row).unwrap(), rec);
+
+            let mut bad = rec.clone();
+            bad.target = "nope".into();
+            assert!(RowCodec::to_row(&bad).is_err());
+        }
+    }
+}
+
+// ------------------------------------------------------------ pull requests
+
+/// Pull requests, reviews and review requests.
+///
+/// # Note
+/// On MySQL the store writes the `merged` issue event itself when a pull
+/// request is merged ([`AnyPulls::records_merge_event`]); review and review
+/// request ids are reserved rows (see `gitvault_store_mysql::pulls::queries`).
+/// The memory variant is the larger; there is one instance per process.
+#[allow(clippy::large_enum_variant)]
+pub enum AnyPulls {
+    Memory(gitvault_api_pulls::memory::MemPulls),
+    Mysql(gitvault_store_mysql::pulls::MysqlPullStore),
+}
+
+impl Default for AnyPulls {
+    fn default() -> Self {
+        Self::Memory(Default::default())
+    }
+}
+
+mod pulls {
+    use gitvault_api_pulls::{PullMeta, PullQueries};
+    use gitvault_core::ids::RepoId;
+    use gitvault_core::StorageError;
+    use gitvault_issues::ids::{IssueNumber, PullRequestId};
+    use gitvault_pulls::model::{Merged, PullRequest};
+    use gitvault_pulls::ports::{DuplicateKey, PullStore};
+    use gitvault_pulls::review_requests::{ReviewRequest, ReviewRequestId};
+    use gitvault_pulls::reviews::{Review, ReviewDismissed, ReviewId};
+    use gitvault_store_mysql::pulls::PullTimes;
+
+    use super::AnyPulls;
+
+    impl AnyPulls {
+        /// Whether `mark_merged` also records the `merged` issue event (the
+        /// MySQL store does, in its transaction), so the caller must not
+        /// record a second one.
+        ///
+        /// # Returns
+        /// `true` on MySQL.
+        pub fn records_merge_event(&self) -> bool {
+            matches!(self, Self::Mysql(_))
+        }
+
+        /// One pull request by id.
+        ///
+        /// # Parameters:
+        /// - `id`: the pull request.
+        ///
+        /// # Returns
+        /// Ok() and the pull request or None on success, Err() otherwise.
+        ///
+        /// # Errors
+        /// When the store fails.
+        pub async fn by_id(&self, id: PullRequestId) -> Result<Option<PullRequest>, StorageError> {
+            match self {
+                Self::Memory(m) => Ok(m.all().into_iter().find(|p| p.id == id)),
+                Self::Mysql(s) => s.by_id(id).await,
+            }
+        }
+
+        /// One pull request by id, from synchronous code.
+        ///
+        /// # Parameters:
+        /// - `id`: the pull request.
+        ///
+        /// # Returns
+        /// The pull request, or None when there is none or the store fails.
+        pub fn by_id_now(&self, id: PullRequestId) -> Option<PullRequest> {
+            gitvault_api::stores::wait_now(self.by_id(id)).and_then(Result::ok).flatten()
+        }
+
+        /// The pull request's timestamps, from synchronous code.
+        ///
+        /// # Parameters:
+        /// - `id`: the pull request.
+        ///
+        /// # Returns
+        /// The meta, or None when the store fails.
+        pub fn meta_now(&self, id: PullRequestId) -> Option<PullMeta> {
+            gitvault_api::stores::wait_now(PullQueries::meta(self, id)).and_then(Result::ok)
+        }
+
+        /// How many pull requests an author opened, from synchronous code:
+        /// open ones in a repository, and all of them.
+        ///
+        /// # Parameters:
+        /// - `author`: the user id.
+        /// - `repo`: the repository for the open count.
+        ///
+        /// # Returns
+        /// `(open in repo, site-wide)`; zeros when the store fails.
+        pub fn author_counts_now(&self, author: u64, repo: RepoId) -> (u64, u64) {
+            match self {
+                Self::Memory(m) => m.all().iter().filter(|p| p.author.0 == author).fold((0, 0), |(open, all), p| {
+                    (open + u64::from(p.repo == repo && p.issue_open), all + 1)
+                }),
+                Self::Mysql(s) => {
+                    gitvault_api::stores::wait_now(s.author_counts(author, repo)).and_then(Result::ok).unwrap_or((0, 0))
+                }
+            }
+        }
+
+        /// The pull request a review belongs to.
+        ///
+        /// # Parameters:
+        /// - `review`: the review.
+        ///
+        /// # Returns
+        /// Ok() and the pull request or None on success, Err() otherwise.
+        ///
+        /// # Errors
+        /// When the store fails.
+        pub async fn review_pull(&self, review: ReviewId) -> Result<Option<PullRequestId>, StorageError> {
+            match self {
+                Self::Memory(m) => Ok(m.all().into_iter().find(|p| m.reviews_of(p.id).iter().any(|r| r.id == review)).map(|p| p.id)),
+                Self::Mysql(s) => s.review_pull(review.0).await,
+            }
+        }
+    }
+
+    impl PullStore for AnyPulls {
+        async fn open_duplicate_exists(&self, key: &DuplicateKey) -> Result<bool, StorageError> {
+            match self {
+                Self::Memory(m) => m.open_duplicate_exists(key).await,
+                Self::Mysql(s) => s.open_duplicate_exists(key).await,
+            }
+        }
+        async fn insert(&self, pull: &PullRequest) -> Result<PullRequestId, StorageError> {
+            match self {
+                Self::Memory(m) => m.insert(pull).await,
+                Self::Mysql(s) => s.insert(pull).await,
+            }
+        }
+        async fn get(&self, repo: RepoId, number: IssueNumber) -> Result<Option<PullRequest>, StorageError> {
+            match self {
+                Self::Memory(m) => PullStore::get(m, repo, number).await,
+                Self::Mysql(s) => PullStore::get(s, repo, number).await,
+            }
+        }
+        async fn mark_merged(&self, pull: PullRequestId, merged: &Merged) -> Result<(), StorageError> {
+            match self {
+                Self::Memory(m) => m.mark_merged(pull, merged).await,
+                Self::Mysql(s) => s.mark_merged(pull, merged).await,
+            }
+        }
+        async fn reviews(&self, pull: PullRequestId) -> Result<Vec<Review>, StorageError> {
+            match self {
+                Self::Memory(m) => m.reviews(pull).await,
+                Self::Mysql(s) => s.reviews(pull).await,
+            }
+        }
+        async fn save_review(&self, review: &Review) -> Result<(), StorageError> {
+            match self {
+                Self::Memory(m) => m.save_review(review).await,
+                Self::Mysql(s) => s.save_review(review).await,
+            }
+        }
+        async fn record_dismissal(&self, event: &ReviewDismissed) -> Result<(), StorageError> {
+            match self {
+                Self::Memory(m) => m.record_dismissal(event).await,
+                Self::Mysql(s) => s.record_dismissal(event).await,
+            }
+        }
+        async fn review_requests(&self, pull: PullRequestId) -> Result<Vec<ReviewRequest>, StorageError> {
+            match self {
+                Self::Memory(m) => m.review_requests(pull).await,
+                Self::Mysql(s) => s.review_requests(pull).await,
+            }
+        }
+        async fn save_review_request(&self, request: &ReviewRequest) -> Result<(), StorageError> {
+            match self {
+                Self::Memory(m) => m.save_review_request(request).await,
+                Self::Mysql(s) => s.save_review_request(request).await,
+            }
+        }
+    }
+
+    impl PullQueries for AnyPulls {
+        async fn list(&self, repo: RepoId) -> Result<Vec<PullRequest>, StorageError> {
+            match self {
+                Self::Memory(m) => m.list(repo).await,
+                Self::Mysql(s) => s.list(repo).await,
+            }
+        }
+        async fn update(&self, pull: &PullRequest) -> Result<(), StorageError> {
+            match self {
+                Self::Memory(m) => m.update(pull).await,
+                Self::Mysql(s) => s.update(pull).await,
+            }
+        }
+        async fn meta(&self, pull: PullRequestId) -> Result<PullMeta, StorageError> {
+            match self {
+                Self::Memory(m) => m.meta(pull).await,
+                Self::Mysql(s) => {
+                    let t = s.times(pull).await?;
+                    Ok(PullMeta {
+                        created_at: t.created_at,
+                        updated_at: t.updated_at,
+                        closed_at: t.closed_at,
+                        merged_at: t.merged_at,
+                        locked: t.locked,
+                    })
+                }
+            }
+        }
+        async fn set_meta(&self, pull: PullRequestId, meta: PullMeta) -> Result<(), StorageError> {
+            match self {
+                Self::Memory(m) => m.set_meta(pull, meta).await,
+                Self::Mysql(s) => {
+                    let t = PullTimes {
+                        created_at: meta.created_at,
+                        updated_at: meta.updated_at,
+                        closed_at: meta.closed_at,
+                        merged_at: meta.merged_at,
+                        locked: meta.locked,
+                    };
+                    s.set_times(pull, t).await
+                }
+            }
+        }
+        async fn delete_review(&self, review: ReviewId) -> Result<bool, StorageError> {
+            match self {
+                Self::Memory(m) => m.delete_review(review).await,
+                Self::Mysql(s) => s.delete_review(review.0).await,
+            }
+        }
+        async fn review_submitted_at(&self, review: ReviewId) -> Result<Option<u64>, StorageError> {
+            match self {
+                Self::Memory(m) => m.review_submitted_at(review).await,
+                Self::Mysql(s) => s.review_submitted_at(review.0).await,
+            }
+        }
+        async fn set_review_submitted_at(&self, review: ReviewId, at: u64) -> Result<(), StorageError> {
+            match self {
+                Self::Memory(m) => m.set_review_submitted_at(review, at).await,
+                Self::Mysql(s) => s.set_review_submitted_at(review.0, at).await,
+            }
+        }
+        async fn next_review_id(&self) -> Result<ReviewId, StorageError> {
+            match self {
+                Self::Memory(m) => m.next_review_id().await,
+                Self::Mysql(s) => s.reserve_review_id().await.map(ReviewId),
+            }
+        }
+        async fn next_review_request_id(&self) -> Result<ReviewRequestId, StorageError> {
+            match self {
+                Self::Memory(m) => m.next_review_request_id().await,
+                Self::Mysql(s) => s.reserve_review_request_id().await.map(ReviewRequestId),
+            }
+        }
+    }
+}

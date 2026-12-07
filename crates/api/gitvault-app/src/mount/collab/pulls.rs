@@ -29,7 +29,7 @@ use gitvault_pulls::ports::{
 };
 use gitvault_pulls::review_requests::{ReviewRequest, ReviewRequestId};
 use gitvault_pulls::reviews::{Review, ReviewDismissed, ReviewId, ReviewPolicy};
-use gitvault_api_pulls::memory::{GitMergeCommits, MemPulls};
+use gitvault_api_pulls::memory::GitMergeCommits;
 use gitvault_api_pulls::{
     AssociationSubject, People, Person, PersonKind, PullCounts, PullMeta, PullQueries, PullsBackend, ReviewPolicyLookup,
 };
@@ -119,7 +119,7 @@ impl IssueBacking for IssueBacked {
 /// The crate's in-memory pull request store, with the backing issue kept
 /// in step and the outbox events of each write.
 pub struct Pulls {
-    pub inner: MemPulls,
+    pub inner: crate::stores::AnyPulls,
     issues: Arc<AnyIssues>,
     outbox: Arc<Outbox>,
     recorder: Recorder,
@@ -134,11 +134,11 @@ impl Pulls {
     /// - `recorder`: records merges, review requests, edits and the issues
     ///   a merge closes.
     pub fn new(issues: Arc<AnyIssues>, outbox: Arc<Outbox>, recorder: Recorder) -> Self {
-        Self { inner: MemPulls::default(), issues, outbox, recorder }
+        Self { inner: crate::stores::AnyPulls::default(), issues, outbox, recorder }
     }
 
-    fn by_id(&self, id: PullRequestId) -> Option<PullRequest> {
-        self.inner.all().into_iter().find(|p| p.id == id)
+    async fn by_id(&self, id: PullRequestId) -> Option<PullRequest> {
+        self.inner.by_id(id).await.ok().flatten()
     }
 
     /// The backing issue of a pull request.
@@ -148,7 +148,7 @@ impl Pulls {
 
     /// `issue.changed` for the pull request with this id.
     async fn changed(&self, id: PullRequestId, change: IssueChange) -> Result<(), StorageError> {
-        let Some(pull) = self.by_id(id) else { return Ok(()) };
+        let Some(pull) = self.by_id(id).await else { return Ok(()) };
         if let Some(issue) = self.backing(&pull).await? {
             issue_changed(&self.outbox, &issue, change);
         }
@@ -200,10 +200,12 @@ impl PullStore for Pulls {
     /// pull request closes (`Recorder::close_referenced`).
     async fn mark_merged(&self, pull: PullRequestId, merged: &Merged) -> Result<(), StorageError> {
         self.inner.mark_merged(pull, merged).await?;
-        if let Some(p) = self.by_id(pull) {
+        if let Some(p) = self.by_id(pull).await {
             if let Some(issue) = self.backing(&p).await? {
                 let sha = Some(merged.merge_commit_sha.as_str().to_owned());
-                self.recorder.event(&issue, EventType::Merged, Some(merged.by), sha, EventPayload::None);
+                if !self.inner.records_merge_event() {
+                    self.recorder.event(&issue, EventType::Merged, Some(merged.by), sha, EventPayload::None);
+                }
                 let base_repo = p.base.repo.unwrap_or(p.repo);
                 let commits = Some((base_repo, merged.base_sha.clone(), p.head.sha.clone()));
                 self.recorder.close_referenced(&issue, p.base.ref_short(), p.body.as_deref(), commits, merged.by).await;
@@ -251,7 +253,7 @@ impl PullStore for Pulls {
             gitvault_pulls::review_requests::Reviewer::Team(t) => Some(TimelineReviewer::Team(t)),
             gitvault_pulls::review_requests::Reviewer::BusinessTeam(_) => None,
         };
-        if let (Some(event), Some(reviewer), Some(p)) = (event, reviewer, self.by_id(request.pull)) {
+        if let (Some(event), Some(reviewer), Some(p)) = (event, reviewer, self.by_id(request.pull).await) {
             if let Some(issue) = self.backing(&p).await? {
                 self.recorder.event(&issue, event, None, None, EventPayload::ReviewRequest { reviewer });
             }
@@ -265,7 +267,7 @@ impl PullQueries for Pulls {
         self.inner.list(repo).await
     }
     async fn update(&self, pull: &PullRequest) -> Result<(), StorageError> {
-        let before = self.by_id(pull.id);
+        let before = self.by_id(pull.id).await;
         let issue_before = match &before {
             Some(p) => self.backing(p).await?,
             None => None,
@@ -310,10 +312,10 @@ impl PullQueries for Pulls {
         Ok(())
     }
     async fn delete_review(&self, review: ReviewId) -> Result<bool, StorageError> {
-        let pull = self.inner.all().into_iter().find(|p| self.inner.reviews_of(p.id).iter().any(|r| r.id == review));
+        let pull = self.inner.review_pull(review).await?;
         let deleted = self.inner.delete_review(review).await?;
         if let (true, Some(p)) = (deleted, pull) {
-            self.changed(p.id, IssueChange::Reviews).await?;
+            self.changed(p, IssueChange::Reviews).await?;
         }
         Ok(deleted)
     }
@@ -528,10 +530,13 @@ pub fn review_policy(full: &Full, repo: RepoId, base_ref: &str) -> ReviewPolicyL
         }
     }
 
-    let rulesets = full.protection.rulesets.inner.all();
+    let row = repo_row(full, repo);
+    let org = row.as_ref().and_then(|r| (r.owner_kind == AccountKind::Organization).then_some(r.owner_id));
+    let Ok(rulesets) = full.protection.rulesets.inner.candidates_now(repo, org) else {
+        return ReviewPolicyLookup::Unknown;
+    };
     if !rulesets.is_empty() {
-        let Some(row) = repo_row(full, repo) else { return ReviewPolicyLookup::Unknown };
-        let org = (row.owner_kind == AccountKind::Organization).then_some(row.owner_id);
+        let Some(row) = row else { return ReviewPolicyLookup::Unknown };
         for rec in rulesets {
             let applies = match rec.source {
                 RulesetSource::Repository(r) => r == repo,

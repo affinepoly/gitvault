@@ -39,9 +39,7 @@ pub fn facts(full: &Full, repo: RepoId, author: Option<u64>, viewer: Option<u64>
     let author_role = author.and_then(|a| user_role(full, a, repo));
     let viewer_is_org_member = viewer.is_some_and(org_member);
     let (open_in_repo, sitewide) = match author {
-        Some(a) => full.collab.pulls.inner.all().iter().filter(|p| p.author.0 == a).fold((0, 0), |(open, all), p| {
-            (open + u64::from(p.repo == repo && p.issue_open), all + 1)
-        }),
+        Some(a) => full.collab.pulls.inner.author_counts_now(a, repo),
         None => (0, 0),
     };
     AssociationFacts {

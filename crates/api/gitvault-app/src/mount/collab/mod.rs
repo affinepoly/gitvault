@@ -178,7 +178,13 @@ impl Stores {
             issue_writes: issue_writes::OutboxIssues::new(issues.clone(), outbox.clone(), recorder.clone()),
             repo_writes: repos::OutboxRepos { inner: core.repos.clone(), outbox: outbox.clone() },
             issue_backing: pulls::IssueBacked { issues: issues.clone(), outbox: outbox.clone(), recorder: recorder.clone() },
-            pulls: pulls::Pulls::new(issues.clone(), outbox.clone(), recorder.clone()),
+            pulls: {
+                let mut p = pulls::Pulls::new(issues.clone(), outbox.clone(), recorder.clone());
+                if let Some(m) = mysql {
+                    p.inner = crate::stores::AnyPulls::Mysql(gitvault_store_mysql::pulls::MysqlPullStore::new(m.pool.clone()));
+                }
+                p
+            },
             merger,
             accounts: pulls::Accounts(crate::identity::Identities::new(
                 core.clone(),

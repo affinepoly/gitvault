@@ -50,6 +50,7 @@ use gitvault_core::ports::RepoInfo;
 use gitvault_orgs::OrgStore;
 
 pub use handlers::{dispatch_branch_suffix, BranchEndpoint};
+pub use serial::Json;
 use model::ProtectionRecord;
 use ruleset::{RulesetRecord, RulesetSource};
 
