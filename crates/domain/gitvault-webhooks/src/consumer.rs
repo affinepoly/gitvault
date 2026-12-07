@@ -7,12 +7,15 @@
 //! deleted one. Each event gets its own GUID and goes to every active hook
 //! that `call?`s it (`hook/event.rb:415-440`, `823-842`).
 //!
-//! Fundamental 08: the consumer is idempotent by outbox event id. Deliveries
-//! are external effects and cannot share a transaction with the processed-id
-//! record, so a crash between the two re-sends the delivery. GUIDs derive
-//! from the event id and the envelope's position, so a re-send carries the
-//! same `X-GitVault-Delivery` and receivers can deduplicate. (Legacy uses a
-//! fresh time-based UUID per delivery, `event.rb:337`.)
+//! Fundamental 08: the consumer is idempotent by outbox event id. It does
+//! not send: it puts one job per (envelope, hook) on the
+//! [`DeliveryQueue`], and the [`crate::worker::DeliveryWorker`] sends,
+//! records and retries. GUIDs derive from the event id and the envelope's
+//! position, so a consumer that runs twice (a crash before the processed
+//! marker) queues nothing new (the queue deduplicates first deliveries by
+//! hook and guid), and any re-send carries the same `X-GitVault-Delivery`
+//! for receivers to deduplicate. (Legacy uses a fresh time-based UUID per
+//! delivery, `event.rb:337`.)
 //!
 //! The envelope carries `before`, `after`, the actor and `forced`, so the
 //! consumer no longer reads `ref_history` to rebuild the update.
@@ -22,9 +25,10 @@ use std::future::Future;
 use gitvault_core::outbox::{EventId, HandlerError, OutboxHandler, OutboxPayload, OutboxRecord};
 use gitvault_core::RepoId;
 
-use crate::delivery::{self, DeliveryPolicy, DeliveryRecord, HttpSender, Resolver};
+use crate::delivery::DeliveryRecord;
 use crate::hook::Hook;
 use crate::payload::{self, Envelope, Pusher, RefUpdate, RepoInfo};
+use crate::queue::{DeliveryQueue, NewDelivery};
 
 /// The outbox kind written by `UpdateRefService` (`gitvault-core/src/service.rs`).
 pub const REF_UPDATED: &str = gitvault_core::outbox::kind::REF_UPDATED;
@@ -77,7 +81,8 @@ pub enum Outcome {
     AlreadyProcessed,
     /// Not a kind this consumer handles, or the repository is gone.
     Skipped,
-    Delivered(Vec<DeliveryRecord>),
+    /// `(hook id, guid, event)` of each queued delivery.
+    Queued(Vec<(u64, String, String)>),
 }
 
 /// Errors are `Retryable` in the sense of fundamental 04: the row stays
@@ -88,26 +93,22 @@ pub enum ConsumerError {
     Port(String),
 }
 
-pub struct OutboxConsumer<H, C, G, L, P, S, R> {
+pub struct OutboxConsumer<H, C, G, Q, P> {
     pub hooks: H,
     pub context: C,
     pub guids: G,
-    pub log: L,
+    /// Where deliveries go; the delivery worker sends them.
+    pub queue: Q,
     pub processed: P,
-    pub sender: S,
-    pub resolver: R,
-    pub policy: DeliveryPolicy,
 }
 
-impl<H, C, G, L, P, S, R> OutboxConsumer<H, C, G, L, P, S, R>
+impl<H, C, G, Q, P> OutboxConsumer<H, C, G, Q, P>
 where
     H: HookStore,
     C: RepoContext,
     G: GuidSource,
-    L: DeliveryLog,
+    Q: DeliveryQueue,
     P: ProcessedEvents,
-    S: HttpSender,
-    R: Resolver,
 {
     /// Builds the envelopes for one ref update: `push`, then `create` or `delete`.
     pub fn envelopes(&self, event: EventId, repo: &RepoInfo, update: &RefUpdate) -> Vec<Envelope> {
@@ -154,30 +155,30 @@ where
         };
         let hooks = self.hooks.hooks_for_repo(env.repo).await.map_err(port)?;
 
-        let mut records = Vec::new();
+        let mut queued = Vec::new();
+        let now = gitvault_core::outbox::UnixMillis::now();
         for envelope in self.envelopes(record.id, &repo, &update) {
             for hook in hooks.iter().filter(|h| h.call(&envelope.event)) {
-                let record = delivery::deliver(hook, &envelope, false, &self.sender, &self.resolver, &self.policy).await;
-                self.log.record(&envelope, &record).await.map_err(port)?;
-                records.push(record);
+                let Some(hook_id) = hook.id else { continue };
+                let job = NewDelivery { hook_id, envelope: envelope.clone(), redelivery: false };
+                self.queue.enqueue(job, now).await.map_err(|e| ConsumerError::Port(format!("{e:?}")))?;
+                queued.push((hook_id, envelope.guid.clone(), envelope.event.clone()));
             }
         }
         self.processed.mark_processed(event_id).await.map_err(port)?;
-        Ok(Outcome::Delivered(records))
+        Ok(Outcome::Queued(queued))
     }
 }
 
 /// Plugs the consumer into the core relay. Port errors are retryable.
 #[allow(clippy::manual_async_fn)] // explicit `Send` future, as the trait requires
-impl<H, C, G, L, P, S, R> OutboxHandler for OutboxConsumer<H, C, G, L, P, S, R>
+impl<H, C, G, Q, P> OutboxHandler for OutboxConsumer<H, C, G, Q, P>
 where
     H: HookStore + Sync,
     C: RepoContext + Sync,
     G: GuidSource + Sync,
-    L: DeliveryLog + Sync,
+    Q: DeliveryQueue,
     P: ProcessedEvents + Sync,
-    S: HttpSender + Sync,
-    R: Resolver + Sync,
 {
     fn name(&self) -> &'static str {
         "webhooks"
@@ -197,7 +198,7 @@ where
 #[allow(clippy::manual_async_fn)] // trait impls mirror the port signatures
 mod tests {
     use super::*;
-    use crate::delivery::testing::{public, FakeSender, FakeResolver};
+    use crate::queue::MemDeliveryQueue;
     use crate::events::TargetKind;
     use crate::hook::HookTarget;
     use crate::payload::NULL_OID;
@@ -243,15 +244,6 @@ mod tests {
     }
 
     #[derive(Default)]
-    struct Log(Mutex<Vec<(String, u64)>>);
-    impl DeliveryLog for Log {
-        fn record<'a>(&'a self, e: &'a Envelope, r: &'a DeliveryRecord) -> impl Future<Output = Result<(), String>> + Send + 'a {
-            self.0.lock().unwrap().push((e.event.clone(), r.hook_id));
-            async { Ok(()) }
-        }
-    }
-
-    #[derive(Default)]
     struct Processed(Mutex<HashSet<u64>>);
     impl ProcessedEvents for Processed {
         fn is_processed<'a>(&'a self, id: u64) -> impl Future<Output = Result<bool, String>> + Send + 'a {
@@ -273,17 +265,18 @@ mod tests {
         h
     }
 
-    fn consumer(hooks: Vec<Hook>) -> OutboxConsumer<Hooks, Ctx, Guids, Log, Processed, FakeSender, FakeResolver> {
+    fn consumer(hooks: Vec<Hook>) -> OutboxConsumer<Hooks, Ctx, Guids, MemDeliveryQueue, Processed> {
         OutboxConsumer {
             hooks: Hooks(hooks),
             context: Ctx { repo_exists: true },
             guids: Guids,
-            log: Log::default(),
+            queue: MemDeliveryQueue::default(),
             processed: Processed::default(),
-            sender: FakeSender::default(),
-            resolver: public(),
-            policy: DeliveryPolicy::default(),
         }
+    }
+
+    async fn queued(c: &OutboxConsumer<Hooks, Ctx, Guids, MemDeliveryQueue, Processed>) -> Vec<crate::queue::DeliveryJob> {
+        c.queue.claim("t", UnixMillis(u64::MAX / 2), std::time::Duration::from_secs(1), 100).await.unwrap()
     }
 
     fn push(id: u64, before: &str, actor: Option<u64>) -> OutboxRecord {
@@ -303,10 +296,6 @@ mod tests {
         }
     }
 
-    fn header<'a>(h: &'a [(String, String)], n: &str) -> &'a str {
-        h.iter().find(|(k, _)| k == n).map(|(_, v)| v.as_str()).unwrap()
-    }
-
     #[tokio::test]
     async fn push_fans_out_to_subscribed_active_hooks_once() {
         let before = "a".repeat(40);
@@ -314,40 +303,34 @@ mod tests {
         inactive.active = false;
         let c = consumer(vec![hook(1, &["push"]), hook(2, &["issues"]), inactive, hook(4, &["*"])]);
         let rec = push(10, &before, Some(7));
-        let Outcome::Delivered(records) = c.handle(&rec).await.unwrap() else { panic!() };
-        assert_eq!(records.iter().map(|r| r.hook_id).collect::<Vec<_>>(), [1, 4]);
-        assert!(records.iter().all(|r| r.guid == "guid-10-0" && r.event == "push"));
-        let sent = c.sender.sent.lock().unwrap().clone();
-        let body: serde_json::Value = serde_json::from_slice(&sent[0].body).unwrap();
-        assert_eq!(body["before"], before);
-        assert_eq!(body["after"], "b".repeat(40));
-        assert_eq!(body["pusher"]["name"], "octo");
-        assert_eq!(header(&sent[0].headers, "X-GitVault-Event"), "push");
-        assert_eq!(header(&sent[0].headers, "X-GitVault-Hook-ID"), "1");
+        let Outcome::Queued(q) = c.handle(&rec).await.unwrap() else { panic!() };
+        assert_eq!(q.iter().map(|(h, _, _)| *h).collect::<Vec<_>>(), [1, 4]);
+        assert!(q.iter().all(|(_, g, e)| g == "guid-10-0" && e == "push"));
+        let jobs = queued(&c).await;
+        assert_eq!(jobs[0].envelope.payload["before"], before);
+        assert_eq!(jobs[0].envelope.payload["after"], "b".repeat(40));
+        assert_eq!(jobs[0].envelope.payload["pusher"]["name"], "octo");
         assert_eq!(c.handle(&rec).await.unwrap(), Outcome::AlreadyProcessed);
-        assert_eq!(c.sender.sent.lock().unwrap().len(), 2);
+        assert_eq!(queued(&c).await.len(), 0, "nothing new queued");
     }
 
     #[tokio::test]
     async fn created_ref_also_sends_create() {
         let c = consumer(vec![hook(1, &["push", "create", "delete"])]);
-        let Outcome::Delivered(records) = c.handle(&push(1, NULL_OID, None)).await.unwrap() else { panic!() };
-        let events: Vec<_> = records.iter().map(|r| (r.event.as_str(), r.guid.as_str())).collect();
+        let Outcome::Queued(q) = c.handle(&push(1, NULL_OID, None)).await.unwrap() else { panic!() };
+        let events: Vec<_> = q.iter().map(|(_, g, e)| (e.as_str(), g.as_str())).collect();
         assert_eq!(events, [("push", "guid-1-0"), ("create", "guid-1-1")]);
-        assert_eq!(c.log.0.lock().unwrap().len(), 2);
     }
 
     #[tokio::test]
-    async fn redelivery_after_crash_reuses_guids() {
+    async fn rerun_after_crash_queues_nothing_new() {
         let c = consumer(vec![hook(1, &["push"])]);
         let rec = push(5, &"a".repeat(40), Some(7));
         c.handle(&rec).await.unwrap();
-        // Crash before the processed marker: forget it and deliver again.
+        // Crash before the processed marker: forget it and run again.
         c.processed.0.lock().unwrap().clear();
         c.handle(&rec).await.unwrap();
-        let sent = c.sender.sent.lock().unwrap().clone();
-        assert_eq!(sent.len(), 2);
-        assert_eq!(header(&sent[0].headers, "X-GitVault-Delivery"), header(&sent[1].headers, "X-GitVault-Delivery"));
+        assert_eq!(c.queue.len(), 1);
     }
 
     #[tokio::test]
@@ -365,7 +348,7 @@ mod tests {
         let mut c = consumer(vec![hook(1, &["push"])]);
         c.context.repo_exists = false;
         assert_eq!(c.handle(&push(2, NULL_OID, None)).await.unwrap(), Outcome::Skipped);
-        assert!(c.sender.sent.lock().unwrap().is_empty());
+        assert!(c.queue.is_empty());
     }
 
     #[test]

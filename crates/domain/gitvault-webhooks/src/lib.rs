@@ -13,12 +13,18 @@
 //! - [`signature`]: `X-Hub-Signature` (sha1) and `X-Hub-Signature-256`.
 //! - [`payload`]: the push payload and the delivery envelope and headers.
 //! - [`delivery`]: the HTTP sender port, delivery policy, status labels, redelivery.
-//! - [`consumer`]: the outbox consumer that turns outbox `RefUpdated` envelopes into deliveries.
+//! - [`consumer`]: the outbox consumer that turns outbox `RefUpdated` envelopes into queued deliveries.
+//! - [`queue`]: the delivery queue (leases, retry times) and its in-memory version.
+//! - [`worker`]: the delivery worker: sends queued deliveries, logs every attempt, retries with backoff.
+//! - [`log`]: an in-memory delivery log.
 
 pub mod consumer;
 pub mod delivery;
 pub mod events;
 pub mod hook;
+pub mod log;
 pub mod payload;
+pub mod queue;
 pub mod signature;
 pub mod url_rules;
+pub mod worker;

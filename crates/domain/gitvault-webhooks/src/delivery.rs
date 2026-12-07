@@ -161,29 +161,63 @@ pub fn safe_hook_url(raw: &str) -> String {
 
 /// Resolves and SSRF-checks the hook URL. Returns the allowed addresses.
 pub async fn resolve_target<R: Resolver>(raw_url: &str, resolver: &R, allow_loopback: bool) -> Result<Vec<IpAddr>, String> {
-    let u = url::Url::parse(raw_url).map_err(|e| format!("invalid url: {e}"))?;
-    if !matches!(u.scheme(), "http" | "https") {
-        return Err(format!("unsupported scheme {}", u.scheme()));
-    }
-    let port = u.port_or_known_default().unwrap_or(80);
-    let addrs = match u.host() {
-        Some(url::Host::Ipv4(ip)) => vec![IpAddr::V4(ip)],
-        Some(url::Host::Ipv6(ip)) => vec![IpAddr::V6(ip)],
-        Some(url::Host::Domain(d)) => {
-            if !allow_loopback && url_rules::is_loopback_host(d) {
-                return Err(format!("blocked host {d}"));
-            }
-            resolver.resolve(d, port).await?
+    Target::resolve(raw_url, resolver, allow_loopback).await.map_err(|e| e.message)
+}
+
+/// Why a hook URL cannot be delivered to right now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TargetError {
+    /// What is recorded as the delivery status.
+    pub message: String,
+    /// Whether a later attempt may succeed (a DNS failure), as opposed to a
+    /// refused URL or address.
+    pub retryable: bool,
+}
+
+/// Delivery targets: resolution and the SSRF check.
+pub struct Target;
+
+impl Target {
+    /// Resolves the hook URL's host once and checks every address.
+    ///
+    /// # Parameters:
+    /// - `raw_url`: the hook URL.
+    /// - `resolver`: DNS.
+    /// - `allow_loopback`: whether loopback addresses are allowed.
+    ///
+    /// # Returns
+    /// The checked addresses; the sender connects only to these, so a
+    /// second (rebinding) resolution never happens.
+    ///
+    /// # Errors
+    /// A [`TargetError`] for an invalid URL, a blocked host or address
+    /// (any blocked address refuses the delivery), or a DNS failure.
+    pub async fn resolve<R: Resolver>(raw_url: &str, resolver: &R, allow_loopback: bool) -> Result<Vec<IpAddr>, TargetError> {
+        let refused = |message: String| TargetError { message, retryable: false };
+        let u = url::Url::parse(raw_url).map_err(|e| refused(format!("invalid url: {e}")))?;
+        if !matches!(u.scheme(), "http" | "https") {
+            return Err(refused(format!("unsupported scheme {}", u.scheme())));
         }
-        None => return Err("missing host".into()),
-    };
-    if addrs.is_empty() {
-        return Err("host did not resolve".into());
+        let port = u.port_or_known_default().unwrap_or(80);
+        let addrs = match u.host() {
+            Some(url::Host::Ipv4(ip)) => vec![IpAddr::V4(ip)],
+            Some(url::Host::Ipv6(ip)) => vec![IpAddr::V6(ip)],
+            Some(url::Host::Domain(d)) => {
+                if !allow_loopback && url_rules::is_loopback_host(d) {
+                    return Err(refused(format!("blocked host {d}")));
+                }
+                resolver.resolve(d, port).await.map_err(|message| TargetError { message, retryable: true })?
+            }
+            None => return Err(refused("missing host".into())),
+        };
+        if addrs.is_empty() {
+            return Err(TargetError { message: "host did not resolve".into(), retryable: true });
+        }
+        for a in &addrs {
+            url_rules::check_resolved_addr(*a, allow_loopback).map_err(|b| refused(format!("blocked address {}", b.0)))?;
+        }
+        Ok(addrs)
     }
-    for a in &addrs {
-        url_rules::check_resolved_addr(*a, allow_loopback).map_err(|b| format!("blocked address {}", b.0))?;
-    }
-    Ok(addrs)
 }
 
 /// Delivers one envelope to one hook and returns the record. Never panics on
@@ -196,6 +230,42 @@ pub async fn deliver<S: HttpSender, R: Resolver>(
     resolver: &R,
     policy: &DeliveryPolicy,
 ) -> DeliveryRecord {
+    attempt(hook, envelope, redelivery, sender, resolver, policy).await.record
+}
+
+/// One delivery attempt and whether it is worth retrying.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attempt {
+    /// What is recorded in the delivery log.
+    pub record: DeliveryRecord,
+    /// `true` for failures a later attempt may fix: no connection, a
+    /// timeout, a TLS failure, a DNS failure, or status 408, 429 or 5xx.
+    /// Refused URLs and addresses, oversized payloads, redirects and other
+    /// statuses are final.
+    pub retryable: bool,
+}
+
+/// Delivers one envelope to one hook, like [`deliver`], and classifies the
+/// outcome for retries.
+///
+/// # Parameters:
+/// - `hook`: the hook, with its current config.
+/// - `envelope`: what to send.
+/// - `redelivery`: flag the record as a redelivery.
+/// - `sender`: the HTTP port.
+/// - `resolver`: the DNS port.
+/// - `policy`: timeouts and limits.
+///
+/// # Returns
+/// The attempt.
+pub async fn attempt<S: HttpSender, R: Resolver>(
+    hook: &Hook,
+    envelope: &Envelope,
+    redelivery: bool,
+    sender: &S,
+    resolver: &R,
+    policy: &DeliveryPolicy,
+) -> Attempt {
     let signed = payload::build_request(hook, envelope, &policy.agent_version);
     deliver_signed(hook, envelope, signed, redelivery, sender, resolver, policy).await
 }
@@ -208,7 +278,7 @@ async fn deliver_signed<S: HttpSender, R: Resolver>(
     sender: &S,
     resolver: &R,
     policy: &DeliveryPolicy,
-) -> DeliveryRecord {
+) -> Attempt {
     let mut record = DeliveryRecord {
         guid: envelope.guid.clone(),
         hook_id: hook.id.unwrap_or(0),
@@ -232,13 +302,13 @@ async fn deliver_signed<S: HttpSender, R: Resolver>(
             signed.body.len(),
             policy.payload_size_limit
         );
-        return record;
+        return Attempt { record, retryable: false };
     }
-    let addrs = match resolve_target(&signed.url, resolver, policy.allow_loopback).await {
+    let addrs = match Target::resolve(&signed.url, resolver, policy.allow_loopback).await {
         Ok(a) => a,
         Err(e) => {
-            record.status = e;
-            return record;
+            record.status = e.message;
+            return Attempt { record, retryable: e.retryable };
         }
     };
     let req = HttpRequest {
@@ -253,6 +323,10 @@ async fn deliver_signed<S: HttpSender, R: Resolver>(
     let start = Instant::now();
     let result = sender.send(&req).await;
     record.duration = start.elapsed();
+    let retryable = match &result {
+        Ok(resp) => matches!(resp.status, 408 | 429 | 500..=599),
+        Err(_) => true,
+    };
     match result {
         Ok(mut resp) => {
             if resp.body.len() > policy.max_response_body {
@@ -275,7 +349,7 @@ async fn deliver_signed<S: HttpSender, R: Resolver>(
         Err(SendError::Connect(e)) => record.status = format!("failed to connect: {e}"),
         Err(SendError::Tls(e)) => record.status = format!("tls error: {e}"),
     }
-    record
+    Attempt { record, retryable }
 }
 
 /// Redelivers a past delivery (`Hook::DeliverySystem.redeliver`,
