@@ -160,6 +160,7 @@ where
                 path: placement.path,
                 commit_id: end.clone(),
                 original_commit_id: end.clone(),
+                original_base_commit_id: Some(merge_base.clone()),
                 position: placement.position,
                 original_position: placement.position,
                 diff_hunk: placement.diff_hunk,
@@ -290,6 +291,7 @@ impl NewComment {
             path: placement.path,
             commit_id: end.clone(),
             original_commit_id: end,
+            original_base_commit_id: Some(merge_base),
             position: placement.position,
             original_position: placement.position,
             diff_hunk: placement.diff_hunk,
@@ -480,6 +482,8 @@ mod tests {
         assert_eq!(reviews.len(), 1);
         assert_eq!((reviews[0].state, reviews[0].comment_count), (ReviewState::Commented, 1));
         assert_eq!(t.review, Some(reviews[0].id));
+        // The comparison the thread was placed on: merge base to head.
+        assert_eq!((t.original_base_commit_id.clone(), t.original_commit_id.clone()), (Some(oid('a')), p.head.sha.clone()));
     }
 
     #[tokio::test]

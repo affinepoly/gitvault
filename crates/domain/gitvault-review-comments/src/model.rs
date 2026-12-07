@@ -37,6 +37,12 @@ pub struct Thread {
     pub path: String,
     pub commit_id: Oid,
     pub original_commit_id: Oid,
+    /// The comparison's start (the merge base) when the thread was created:
+    /// `original_base_commit_id`, and the `base_commit_oid` legacy writes
+    /// into `original_positioning`/`latest_positioning` (positioner
+    /// processors `blobs.rb`, `diff_relative.rb`). `original_commit_id` is
+    /// their `head_commit_oid`. `None` for threads stored without it.
+    pub original_base_commit_id: Option<Oid>,
     /// Diff position in the current diff; `None` when outdated or on a file.
     pub position: Option<u32>,
     pub original_position: Option<u32>,

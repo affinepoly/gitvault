@@ -1,6 +1,6 @@
 //! MySQL adapters for the GitVault ports, one module per domain
 //! ([`accounts`], [`checks`], [`credentials`], [`issues`], [`jobs`],
-//! [`notify`], [`pulls`], [`repos`], [`webhooks`]), over the tables in
+//! [`notify`], [`pulls`], [`repos`], [`review_comments`], [`webhooks`]), over the tables in
 //! `schemas/`. The crate root holds what they share: [`map_error`], the
 //! `Transactional` and `OutboxSource` implementation ([`MysqlTransactional`])
 //! and [`MysqlProtectionStore`].
@@ -42,6 +42,8 @@ pub mod notify;
 pub mod pulls;
 #[cfg(feature = "repos")]
 pub mod repos;
+#[cfg(feature = "review_comments")]
+pub mod review_comments;
 #[cfg(feature = "signin")]
 pub mod signin;
 #[cfg(feature = "signin")]
