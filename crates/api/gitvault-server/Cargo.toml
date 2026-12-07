@@ -20,6 +20,7 @@ gitvault-git-ssh = { path = "../gitvault-git-ssh" }
 ring = "0.17"
 gitvault-users = { path = "../../domain/gitvault-users" }
 gitvault-setup = { path = "../../core/gitvault-setup" }
+gitvault-signin = { path = "../../domain/gitvault-signin" }
 serde_json = "1"
 tower = { version = "0.5", default-features = false, features = ["util"] }
 http-body-util = "0.1"

@@ -30,10 +30,16 @@
 //! | `GITVAULT_LFS_TOKEN_SECRET_FILE` | no | a random key per process (LFS links and SSH LFS grants then stop working on restart and do not work across replicas). A file of at least 32 bytes, mode 0600, read at startup; its content is never printed |
 //! | `GITVAULT_LFS_MAX_OBJECT_BYTES` | no | `5368709120` (5 GiB): the largest LFS object accepted |
 //!
+//! | `GITVAULT_SECURE_COOKIES` | no | `true` on an `https://` web base, `false` on `http://`. Session and CSRF cookies are `Secure` and `__Host-` prefixed when true. `false` is refused on an `https://` web base; it exists only for plain-HTTP development, where browsers drop `Secure` cookies |
+//! | `GITVAULT_TRUST_CLIENT_IP_HEADER` | no | `false`: the client address for sign-in limits and session records is the TCP peer. `true` takes `X-Client-IP`, only behind a proxy that sets it and strips the client's own |
+//! | `GITVAULT_PASSWORD_PEPPER_FILE` | no | none. A file (not readable by group or others) whose contents are mixed into every password hash; changing it invalidates every password |
+//! | `GITVAULT_DEV_MAIL_DIR` | no | none: mail (password reset links, notices) is kept in memory and never sent. When set, each message is written to a mode-0600 `.eml` file in this directory. Development only |
+//! | `GITVAULT_DEV_SEED_PASSWORD_FILE` | no | none. With the development seed, a random password for the development user is written to this path (which must not exist yet), and the user gets the verified email `dev@example.invalid` |
+//!
 //! The MySQL URL holds a password: it is read from the file or variable,
 //! kept in a [`Secret`] (redacted in `Debug`), and never echoed in errors or logs.
-//! `GITVAULT_LFS_TOKEN_SECRET_FILE` names a file that holds a secret; its
-//! content is never printed.
+//! `GITVAULT_LFS_TOKEN_SECRET_FILE` and `GITVAULT_PASSWORD_PEPPER_FILE` name
+//! files that hold a secret; their content is never printed.
 
 use std::fmt;
 use std::net::SocketAddr;
@@ -86,6 +92,16 @@ pub struct Config {
     pub schemas_dir: PathBuf,
     /// The git transports and LFS.
     pub git: GitHostConfig,
+    /// `GITVAULT_SECURE_COOKIES`.
+    pub secure_cookies: bool,
+    /// `GITVAULT_TRUST_CLIENT_IP_HEADER`.
+    pub trust_client_ip_header: bool,
+    /// `GITVAULT_PASSWORD_PEPPER_FILE`.
+    pub password_pepper_file: Option<PathBuf>,
+    /// `GITVAULT_DEV_MAIL_DIR`.
+    pub dev_mail_dir: Option<PathBuf>,
+    /// `GITVAULT_DEV_SEED_PASSWORD_FILE`.
+    pub dev_seed_password_file: Option<PathBuf>,
 }
 
 /// Settings of git over HTTP and SSH, and of LFS.
@@ -282,7 +298,45 @@ impl Config {
         }
         let allow_ephemeral_writes = flag(get("GITVAULT_ALLOW_EPHEMERAL_WRITES"), "GITVAULT_ALLOW_EPHEMERAL_WRITES")?;
         let git = GitHostConfig::from_lookup(&get, &web_base)?;
+        let opt_flag = |variable: &'static str| -> Result<Option<bool>, ConfigError> {
+            match get(variable).as_deref() {
+                None => Ok(None),
+                Some("false" | "0") => Ok(Some(false)),
+                Some("true" | "1") => Ok(Some(true)),
+                Some(_) => Err(err(variable, "must be true, false, 1 or 0")),
+            }
+        };
+        let https = web_base.starts_with("https://");
+        let secure_cookies = match opt_flag("GITVAULT_SECURE_COOKIES")? {
+            None => https,
+            Some(false) if https => {
+                return Err(err("GITVAULT_SECURE_COOKIES", "cannot be false on an https:// web base"));
+            }
+            Some(v) => v,
+        };
+        let trust_client_ip_header = opt_flag("GITVAULT_TRUST_CLIENT_IP_HEADER")?.unwrap_or(false);
+        let password_pepper_file = get("GITVAULT_PASSWORD_PEPPER_FILE").map(PathBuf::from);
+        if let Some(f) = &password_pepper_file {
+            if !f.is_file() {
+                return Err(err("GITVAULT_PASSWORD_PEPPER_FILE", "is not a file"));
+            }
+        }
+        let dev_mail_dir = get("GITVAULT_DEV_MAIL_DIR").map(PathBuf::from);
+        let dev_seed_password_file = get("GITVAULT_DEV_SEED_PASSWORD_FILE").map(PathBuf::from);
+        if let Some(f) = &dev_seed_password_file {
+            if dev_seed_token_file.is_none() {
+                return Err(err("GITVAULT_DEV_SEED_PASSWORD_FILE", "needs GITVAULT_DEV_SEED_TOKEN_FILE"));
+            }
+            if f.exists() {
+                return Err(err("GITVAULT_DEV_SEED_PASSWORD_FILE", "already exists; remove it or pick a new path"));
+            }
+        }
         Ok(Self {
+            secure_cookies,
+            trust_client_ip_header,
+            password_pepper_file,
+            dev_mail_dir,
+            dev_seed_password_file,
             bind,
             api_base,
             docs_base,
@@ -520,6 +574,29 @@ mod tests {
         assert_eq!(with(&[("GITVAULT_GIT_MAX_CONCURRENT", "0")]).unwrap_err().variable, "GITVAULT_GIT_MAX_CONCURRENT");
         assert_eq!(with(&[("GITVAULT_LFS_ROOT", "/definitely/not/here")]).unwrap_err().variable, "GITVAULT_LFS_ROOT");
         assert_eq!(with(&[("GITVAULT_LFS_ROOT", &root)]).unwrap().git.lfs_root, Some(PathBuf::from(&root)));
+    }
+
+    #[test]
+    fn cookie_security_follows_the_web_base() {
+        let root = tmp();
+        let with = |base: &str, v: Option<&str>| {
+            let mut pairs = vec![("GITVAULT_API_BASE", base), ("GITVAULT_GIT_ROOT", root.as_str())];
+            if let Some(v) = v {
+                pairs.push(("GITVAULT_SECURE_COOKIES", v));
+            }
+            load(&pairs)
+        };
+        assert!(with("https://api.x.test", None).unwrap().secure_cookies);
+        assert!(!with("http://127.0.0.1:8099", None).unwrap().secure_cookies);
+        assert!(with("http://127.0.0.1:8099", Some("true")).unwrap().secure_cookies);
+        assert_eq!(with("https://api.x.test", Some("false")).unwrap_err().variable, "GITVAULT_SECURE_COOKIES");
+        let e = load(&[
+            ("GITVAULT_API_BASE", "https://x.test"),
+            ("GITVAULT_GIT_ROOT", &root),
+            ("GITVAULT_DEV_SEED_PASSWORD_FILE", "/nonexistent/pw"),
+        ])
+        .unwrap_err();
+        assert_eq!(e.variable, "GITVAULT_DEV_SEED_PASSWORD_FILE");
     }
 
     fn with(extra: &[(&str, &str)]) -> Result<Config, ConfigError> {

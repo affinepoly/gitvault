@@ -167,6 +167,22 @@ pub async fn seed(full: &Arc<Full>, locator: &FlatLocator, token_file: &Path, no
     seed_repository(full, &token.raw, mysql).await
 }
 
+/// The development user's verified email (for password reset).
+pub const DEV_USER_EMAIL: &str = "dev@example.invalid";
+
+/// Gives the development user a random password, written to
+/// `password_file` (mode 0600, must not exist), and a verified email.
+pub async fn seed_password(full: &Arc<Full>, password_file: &Path) -> Result<(), String> {
+    use gitvault_users::{EmailId, EmailRole, EmailState, UserEmail, UserStore};
+    let password = gitvault_signin::secret::SecretToken::generate().raw;
+    full.signin.set_password(DEV_USER_ID, &password).await.map_err(|_| "could not store the development password".to_string())?;
+    let mut email = UserEmail::new(EmailId(0), gitvault_users::UserId(DEV_USER_ID), DEV_USER_EMAIL);
+    email.state = EmailState::Verified;
+    email.roles.insert(EmailRole::Primary);
+    full.people.accounts.users.store.add_email(&email).await.map_err(|_| "could not store the development email".to_string())?;
+    write_token(password_file, &password)
+}
+
 /// `create_new` with mode 0600: an existing file is an error, never
 /// overwritten.
 fn write_token(token_file: &Path, raw: &str) -> Result<(), String> {

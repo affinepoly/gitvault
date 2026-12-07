@@ -19,6 +19,7 @@ use std::sync::Arc;
 
 use gitvault_api::app::{AppConfig, AppState};
 use gitvault_app::mount::git::GitConfig;
+use gitvault_app::mount::signin::SignInSettings;
 use gitvault_app::{AnyHooks, Full};
 use gitvault_git_http::GitHttpSettings;
 use gitvault_git_ssh::host_key::HostKey;
@@ -71,7 +72,15 @@ async fn main() {
             std::process::exit(2);
         }
     };
-    let full = Arc::new(Full::with_persistence(core, &persistence).with_git(git_config));
+    let full = match signin_settings(&cfg)
+        .and_then(|s| Full::with_persistence(core, &persistence).with_git(git_config).with_signin(s).map_err(|e| format!("GITVAULT_DEV_MAIL_DIR: {e}")))
+    {
+        Ok(f) => Arc::new(f),
+        Err(e) => {
+            eprintln!("gitvault-server: invalid configuration: {e}");
+            std::process::exit(2);
+        }
+    };
     match startup.seed_plan(&persistence).await {
         Ok(SeedPlan::Off) => {}
         Ok(SeedPlan::Seed) => seed_if_configured(&cfg, &full, &locator).await,
@@ -192,6 +201,28 @@ fn app_config(cfg: &Config) -> AppConfig {
     }
 }
 
+/// Web sign-in settings; reads the pepper file (never printed).
+fn signin_settings(cfg: &Config) -> Result<SignInSettings, String> {
+    let mut s = SignInSettings::for_web_base(&cfg.web_base);
+    s.secure_cookies = cfg.secure_cookies;
+    s.trust_client_ip_header = cfg.trust_client_ip_header;
+    s.mail_dir = cfg.dev_mail_dir.clone();
+    if let Some(path) = &cfg.password_pepper_file {
+        use std::os::unix::fs::PermissionsExt;
+        let meta = std::fs::metadata(path).map_err(|e| format!("GITVAULT_PASSWORD_PEPPER_FILE: {e}"))?;
+        if meta.permissions().mode() & 0o077 != 0 {
+            return Err("GITVAULT_PASSWORD_PEPPER_FILE: must not be readable by group or others".into());
+        }
+        let raw = std::fs::read(path).map_err(|e| format!("GITVAULT_PASSWORD_PEPPER_FILE: {e}"))?;
+        let pepper = raw.trim_ascii().to_vec();
+        if pepper.len() < 16 {
+            return Err("GITVAULT_PASSWORD_PEPPER_FILE: must hold at least 16 bytes".into());
+        }
+        s.pepper = Some(pepper);
+    }
+    Ok(s)
+}
+
 /// Runs the development seed when `GITVAULT_DEV_SEED_TOKEN_FILE` is set; a
 /// failure stops the server before it binds.
 async fn seed_if_configured(cfg: &Config, full: &Arc<Full>, locator: &FlatLocator) {
@@ -202,6 +233,13 @@ async fn seed_if_configured(cfg: &Config, full: &Arc<Full>, locator: &FlatLocato
     if let Err(e) = dev_seed::seed(full, locator, file, now).await {
         eprintln!("gitvault-server: development seed failed: {e}");
         std::process::exit(2);
+    }
+    if let Some(pw_file) = &cfg.dev_seed_password_file {
+        if let Err(e) = dev_seed::seed_password(full, pw_file).await {
+            eprintln!("gitvault-server: development seed failed: {e}");
+            std::process::exit(2);
+        }
+        eprintln!("gitvault-server: DEVELOPMENT SEED: password for {:?} written to {}", dev_seed::DEV_USER_LOGIN, pw_file.display());
     }
     eprintln!(
         "gitvault-server: DEVELOPMENT SEED: user {:?}, repository {}/{} (id {}) with issues, a pull request{}, organization {:?}; token written to {}",
@@ -219,9 +257,10 @@ async fn serve(cfg: &Config, state: Arc<Full>, writes: bool) -> std::io::Result<
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;
     // Config holds no secrets, so the summary is safe to print.
     eprintln!(
-        "gitvault-server: listening on {} (api {}, git root {}, hooks {}, writes {})",
+        "gitvault-server: listening on {} (api {}, web {}, git root {}, hooks {}, writes {}, cookies {}, mail {})",
         listener.local_addr()?,
         cfg.api_base,
+        cfg.web_base,
         cfg.git_root.display(),
         cfg.hooks_dir.as_ref().map_or("none".into(), |d| d.display().to_string()),
         match (writes, cfg.mysql_url.is_some()) {
@@ -229,6 +268,8 @@ async fn serve(cfg: &Config, state: Arc<Full>, writes: bool) -> std::io::Result<
             (true, false) => "ENABLED (in memory, lost on exit)",
             (true, true) => "enabled",
         },
+        if cfg.secure_cookies { "secure" } else { "NOT SECURE (plain-HTTP development)" },
+        cfg.dev_mail_dir.as_ref().map_or("in memory".into(), |d| d.display().to_string()),
     );
     let router = gitvault_app::app(state);
     axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>())
