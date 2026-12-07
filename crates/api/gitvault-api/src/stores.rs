@@ -481,6 +481,11 @@ impl TokenStore for AnyTokens {
     fn bump(&self, id: u64, now: u64) -> Result<(), gitvault_auth::StoreError> {
         delegate!(self, s => s.bump(id, now))
     }
+    /// The MySQL store has no user-wide revocation yet, so it keeps the
+    /// trait's default and a password reset fails closed there.
+    fn revoke_all_for_actor(&self, actor: u64, now: u64) -> Result<u64, gitvault_auth::StoreError> {
+        delegate!(self, s => s.revoke_all_for_actor(actor, now))
+    }
 }
 
 // ------------------------------------------------- ref history and outbox
