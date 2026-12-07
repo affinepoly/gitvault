@@ -117,6 +117,29 @@ async fn upload_is_processed_into_analyses_and_alerts() {
 
     let r = w.send_as("GET", "/repos/octo/hello/code-scanning/analyses/1", Some(&w.token), None).await;
     assert_eq!(r.body["tool"]["name"], "CodeQL");
+
+    // The SARIF download passes media type negotiation for this route only.
+    let sarif_get = |path: &'static str| {
+        let w = &w;
+        async move {
+            let req = axum::http::Request::get(path)
+                .header("authorization", format!("token {}", w.token))
+                .header("accept", "application/sarif+json")
+                .body(axum::body::Body::empty())
+                .unwrap();
+            let res = tower::ServiceExt::oneshot(w.app.clone(), req).await.unwrap();
+            let status = res.status();
+            let ct = res.headers().get("content-type").map(|v| v.to_str().unwrap().to_owned());
+            let bytes = http_body_util::BodyExt::collect(res.into_body()).await.unwrap().to_bytes();
+            (status, ct, serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null))
+        }
+    };
+    let (status, ct, doc) = sarif_get("/repos/octo/hello/code-scanning/analyses/1").await;
+    assert_eq!(status, StatusCode::OK, "{doc}");
+    assert_eq!(ct.as_deref(), Some("application/sarif+json"));
+    assert_eq!(doc["runs"][0]["tool"]["driver"]["name"], "CodeQL", "{doc}");
+    let (status, _, _) = sarif_get("/repos/octo/hello/code-scanning/alerts").await;
+    assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
 }
 
 #[tokio::test]

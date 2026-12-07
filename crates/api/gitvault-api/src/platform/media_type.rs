@@ -19,6 +19,9 @@ use crate::response::ApiError;
 /// (release asset download) accepts.
 const OCTET_STREAM: &str = "application/octet-stream";
 
+/// The SARIF media type code-scanning/get-analysis also accepts.
+const SARIF_JSON: &str = "application/sarif+json";
+
 /// `Api::MediaType::V3`, the default semantic version.
 pub const V3: &str = "v3";
 /// `Api::MediaType::V4`, the GraphQL default.
@@ -261,6 +264,39 @@ impl AcceptedMediaTypes {
                 .any(|m| m.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case(OCTET_STREAM))
     }
 
+    /// Whether a code scanning analysis SARIF download may skip the 415.
+    ///
+    /// Legacy `repository_code_scanning.rb:246` runs
+    /// `allow_media("application/sarif+json")` for code-scanning/get-analysis,
+    /// so `unacceptable_media_types?` finds the type acceptable there. The
+    /// handler then serves the analysis's SARIF.
+    ///
+    /// # Parameters:
+    /// - `method`: the request method.
+    /// - `path`: the request path.
+    ///
+    /// # Returns
+    /// True for a GET or HEAD on
+    /// `/repos/{owner}/{repo}/code-scanning/analyses/{id}` or
+    /// `/repositories/{id}/code-scanning/analyses/{id}` whose Accept names
+    /// `application/sarif+json`.
+    pub fn allows_sarif_download(&self, method: &axum::http::Method, path: &str) -> bool {
+        if method != axum::http::Method::GET && method != axum::http::Method::HEAD {
+            return false;
+        }
+        let segs: Vec<&str> = path.trim_matches('/').split('/').collect();
+        let analysis_route = match segs.as_slice() {
+            ["repos", _, _, "code-scanning", "analyses", id] | ["repositories", _, "code-scanning", "analyses", id] => !id.is_empty(),
+            _ => false,
+        };
+        analysis_route
+            && self
+                .raw
+                .iter()
+                .flat_map(|v| v.split(','))
+                .any(|m| m.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case(SARIF_JSON))
+    }
+
     /// `to_http_header`, the `X-GitVault-Media-Type` value.
     pub fn to_http_header(&self) -> String {
         self.types
@@ -292,7 +328,10 @@ pub async fn negotiate(State(p): State<Arc<Platform>>, mut req: Request, next: N
     let medias = AcceptedMediaTypes::parse(&accept, req.uri().path());
     let media_header = HeaderValue::from_str(&medias.to_http_header()).ok();
 
-    if !medias.acceptable() && !medias.allows_asset_download(req.method(), req.uri().path()) {
+    if !medias.acceptable()
+        && !medias.allows_asset_download(req.method(), req.uri().path())
+        && !medias.allows_sarif_download(req.method(), req.uri().path())
+    {
         // Legacy has no API media type to report here; the 415 body is the
         // only signal.
         let entries: Vec<&str> = medias.raw.iter().map(|s| s.trim()).collect();
@@ -352,6 +391,20 @@ mod tests {
         assert!(!a.allows_asset_download(&Method::DELETE, "/repos/o/r/releases/assets/7"));
         let json = AcceptedMediaTypes::parse("text/html", "/x");
         assert!(!json.allows_asset_download(&Method::GET, "/repos/o/r/releases/assets/7"));
+    }
+
+    #[test]
+    fn sarif_is_acceptable_only_for_analysis_downloads() {
+        use axum::http::Method;
+        let a = AcceptedMediaTypes::parse("application/sarif+json", "/x");
+        assert!(!a.acceptable());
+        assert!(a.allows_sarif_download(&Method::GET, "/repos/o/r/code-scanning/analyses/3"));
+        assert!(a.allows_sarif_download(&Method::GET, "/repositories/1/code-scanning/analyses/3"));
+        assert!(!a.allows_sarif_download(&Method::GET, "/repos/o/r/code-scanning/analyses"));
+        assert!(!a.allows_sarif_download(&Method::GET, "/repos/o/r/code-scanning/alerts/3"));
+        assert!(!a.allows_sarif_download(&Method::DELETE, "/repos/o/r/code-scanning/analyses/3"));
+        let html = AcceptedMediaTypes::parse("text/html", "/x");
+        assert!(!html.allows_sarif_download(&Method::GET, "/repos/o/r/code-scanning/analyses/3"));
     }
 
     #[test]
