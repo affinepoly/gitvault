@@ -69,7 +69,9 @@ pub struct PagesEngineSettings {
 
 /// The site store: in memory, or on disk under `GITVAULT_PAGES_ROOT`.
 pub enum AppSiteStore {
+    /// In memory (no `GITVAULT_PAGES_ROOT`).
     Memory(MemSiteStore),
+    /// Files under `GITVAULT_PAGES_ROOT`.
     Disk(FsSiteStore),
 }
 
@@ -130,11 +132,17 @@ impl SiteStore for AppSiteStore {
 
 /// The engine's stores.
 pub struct EngineStores {
+    /// Queued builds.
     pub queue: Arc<MemBuildQueue>,
+    /// Deployment statuses, by repository and deployment id.
     pub statuses: Arc<MemDeploymentStatuses>,
+    /// Built sites and which one is active per site.
     pub sites: Arc<AppSiteStore>,
+    /// The API's `PagesBuilder`: queues builds.
     pub builder: QueueingBuilder<Arc<MemBuildQueue>>,
+    /// The API's `PagesDeployer`: reads and writes `statuses`.
     pub deployer: EngineDeployer<Arc<MemDeploymentStatuses>>,
+    /// The settings.
     pub settings: PagesEngineSettings,
 }
 
@@ -241,6 +249,7 @@ impl Full {
 /// [`PagesEngineSettings::in_process`] is on, and does nothing otherwise
 /// (production runs it in `gitvault-worker`).
 pub struct InProcessPages<'a> {
+    /// The application.
     pub full: &'a Full,
 }
 
@@ -266,6 +275,7 @@ impl OutboxHandler for InProcessPages<'_> {
 
 /// Which site a host names, from the repositories and the Pages store.
 pub struct AppSiteDirectory<'a> {
+    /// The application.
     pub full: &'a Full,
 }
 
