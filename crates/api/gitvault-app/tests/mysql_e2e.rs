@@ -396,3 +396,180 @@ async fn api_writes_survive_a_rebuild() {
     let merged_events = events.as_array().unwrap().iter().filter(|e| e["event"] == "merged").count();
     assert_eq!(merged_events, 1, "exactly one merged event: {events}");
 }
+
+/// `octo` and the public `octo/hello` (git in `root`), through the stores.
+///
+/// # Parameters:
+/// - `a`: the instance.
+/// - `root`: the git root.
+///
+/// # Returns
+/// A token for `octo`.
+async fn seed_octo_hello(a: &Instance, root: &Path) -> String {
+    let users = a.full.core.users.as_ref().expect("users on MySQL");
+    let octo = users
+        .create_user(&NewUser { login: "octo".into(), account_type: AccountType::User, enterprise_managed: false })
+        .await
+        .unwrap();
+    let repo_id = a.full.core.repos.allocate_id().await.unwrap();
+    let network = a.full.core.repos.allocate_network().await.unwrap();
+    bare_repo(&FlatLocator::new(root).path_for(repo_id));
+    a.full.core.repos.put(Repository {
+        id: repo_id,
+        owner_id: octo.id.0,
+        owner_login: "octo".into(),
+        owner_kind: gitvault_repos::model::AccountKind::User,
+        name: "hello".into(),
+        description: None,
+        homepage: None,
+        visibility: Visibility::Public,
+        archived: false,
+        locked: false,
+        default_branch: "main".into(),
+        parent_id: None,
+        network_id: network,
+        active: true,
+        is_template: false,
+        has_issues: true,
+        has_projects: true,
+        has_wiki: true,
+        created_at: 1_600_000_000,
+        updated_at: 1_600_000_000,
+        pushed_at: None,
+    });
+    a.token(1, octo.id.0)
+}
+
+/// The `field` of every object in `v[key]`.
+fn names(v: &Value, key: &str, field: &str) -> Vec<String> {
+    v[key].as_array().unwrap_or(&Vec::new()).iter().filter_map(|x| x[field].as_str().map(str::to_owned)).collect()
+}
+
+/// The writes the web app's e2e pass makes (labels, assignees, comment
+/// edit, closing a pull request, repository features, rename, branch
+/// protection), each read back at once and again after a rebuild; plus
+/// the counters and the search index a rebuilt instance must serve.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs MySQL 8: set GITVAULT_TEST_MYSQL_URL and pass --ignored"]
+async fn ui_writes_read_back_and_survive_a_rebuild() {
+    {
+        let pool = common::connect().await;
+        let files = schema_files();
+        let refs: Vec<&str> = files.iter().map(String::as_str).collect();
+        common::reset(&pool, &refs).await;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    const ISSUE: &str = "/repos/octo/hello/issues/1";
+    const PROTECTION: &str = "/repos/octo/hello/branches/main/protection";
+
+    let token = {
+        let a = Instance::build(root).await;
+        let token = seed_octo_hello(&a, root).await;
+        let t = Some(token.as_str());
+        let (s, b) = a.send("POST", "/repos/octo/hello/labels", t, Some(json!({"name": "bug", "color": "d73a4a"}))).await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+        let (s, b) = a.send("POST", "/repos/octo/hello/issues", t, Some(json!({"title": "One", "labels": ["bug"]}))).await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+        let (s, b) = a.send("POST", "/repos/octo/hello/issues", t, Some(json!({"title": "Two"}))).await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+
+        // Labels: remove, then re-add (the sidebar sends the whole list).
+        for want in [vec![], vec!["bug"]] {
+            let (s, b) = a.send("PATCH", ISSUE, t, Some(json!({ "labels": want }))).await;
+            assert_eq!(s, StatusCode::OK, "{b}");
+            assert_eq!(names(&a.send("GET", ISSUE, t, None).await.1, "labels", "name"), want);
+        }
+        // Assignees: assign, unassign, assign again.
+        for want in [vec!["octo"], vec![], vec!["octo"]] {
+            let (s, b) = a.send("PATCH", ISSUE, t, Some(json!({ "assignees": want }))).await;
+            assert_eq!(s, StatusCode::OK, "{b}");
+            assert_eq!(names(&a.send("GET", ISSUE, t, None).await.1, "assignees", "login"), want);
+        }
+
+        // A comment, edited.
+        let (s, c) = a.send("POST", "/repos/octo/hello/issues/1/comments", t, Some(json!({"body": "first"}))).await;
+        assert_eq!(s, StatusCode::CREATED, "{c}");
+        let comment = format!("/repos/octo/hello/issues/comments/{}", c["id"].as_u64().unwrap());
+        let (s, b) = a.send("PATCH", &comment, t, Some(json!({"body": "first (edited)"}))).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        assert_eq!(a.send("GET", &comment, t, None).await.1["body"], "first (edited)");
+
+        // A pull request, closed.
+        let (s, b) = a
+            .send("POST", "/repos/octo/hello/pulls", t, Some(json!({"title": "Close me", "head": "feature", "base": "main"})))
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+        assert_eq!(b["number"], 3);
+        let (s, b) = a.send("PATCH", "/repos/octo/hello/pulls/3", t, Some(json!({"state": "closed"}))).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        let (_, p) = a.send("GET", "/repos/octo/hello/pulls/3", t, None).await;
+        assert_eq!(p["state"], "closed", "{p}");
+
+        // Repository features, and a rename there and back.
+        let (s, b) = a.send("PATCH", "/repos/octo/hello", t, Some(json!({"has_projects": false}))).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        let (_, r) = a.send("GET", "/repos/octo/hello", t, None).await;
+        assert_eq!(r["has_projects"], false, "{r}");
+        let (s, b) = a.send("PATCH", "/repos/octo/hello", t, Some(json!({"name": "hello2"}))).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        let (s, r) = a.send("GET", "/repos/octo/hello2", t, None).await;
+        assert_eq!((s, r["name"].as_str()), (StatusCode::OK, Some("hello2")), "{r}");
+        let (s, b) = a.send("PATCH", "/repos/octo/hello2", t, Some(json!({"name": "hello"}))).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        let (s, r) = a.send("GET", "/repos/octo/hello", t, None).await;
+        assert_eq!((s, r["name"].as_str()), (StatusCode::OK, Some("hello")), "{r}");
+
+        // Branch protection: create, read, delete, read.
+        let rule = json!({
+            "required_status_checks": null,
+            "enforce_admins": true,
+            "required_pull_request_reviews": {"required_approving_review_count": 1},
+            "restrictions": null
+        });
+        let (s, b) = a.send("PUT", PROTECTION, t, Some(rule)).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        let (s, b) = a.send("GET", PROTECTION, t, None).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        let (s, b) = a.send("DELETE", PROTECTION, t, None).await;
+        assert_eq!(s, StatusCode::NO_CONTENT, "{b}");
+        let (s, b) = a.send("GET", PROTECTION, t, None).await;
+        assert_eq!(s, StatusCode::NOT_FOUND, "{b}");
+
+        let (_, u) = a.send("GET", "/users/octo", t, None).await;
+        assert_eq!(u["public_repos"], 1, "{u}");
+        token
+    };
+
+    // ---- a fresh instance over the same database.
+    let b = Instance::build(root).await;
+    assert_eq!(b.full.reindex_search().await, 1);
+    let t = Some(token.as_str());
+    let (_, i) = b.send("GET", ISSUE, t, None).await;
+    assert_eq!(names(&i, "labels", "name"), ["bug"], "{i}");
+    assert_eq!(names(&i, "assignees", "login"), ["octo"], "{i}");
+    let (_, tl) = b.send("GET", "/repos/octo/hello/issues/1/timeline", t, None).await;
+    let events: Vec<&str> = tl.as_array().unwrap().iter().filter_map(|e| e["event"].as_str()).collect();
+    for e in ["unlabeled", "labeled", "assigned", "unassigned", "commented"] {
+        assert!(events.contains(&e), "{e} missing from {events:?}");
+    }
+    let (_, cs) = b.send("GET", "/repos/octo/hello/issues/1/comments", t, None).await;
+    assert_eq!(cs[0]["body"], "first (edited)", "{cs}");
+    let (_, p) = b.send("GET", "/repos/octo/hello/pulls/3", t, None).await;
+    assert_eq!(p["state"], "closed", "{p}");
+    let (s, r) = b.send("GET", "/repos/octo/hello", t, None).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["has_projects"], false, "{r}");
+    let (s, _) = b.send("GET", PROTECTION, t, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (_, u) = b.send("GET", "/users/octo", t, None).await;
+    assert_eq!(u["public_repos"], 1, "{u}");
+
+    // The rebuilt search index: the repository's open issues, by label.
+    let (s, found) =
+        b.send("GET", "/search/issues?q=repo:octo/hello+is:issue+is:open+label:bug+author:octo", t, None).await;
+    assert_eq!(s, StatusCode::OK, "{found}");
+    assert_eq!(found["total_count"], 1, "{found}");
+    let (_, open) = b.send("GET", "/search/issues?q=repo:octo/hello+is:issue+is:open", t, None).await;
+    assert_eq!(open["total_count"], 2, "{open}");
+}
