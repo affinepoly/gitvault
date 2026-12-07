@@ -251,7 +251,14 @@ impl<S: AbilityStore> Authorizer for AbilityAuthorizer<S> {
             | Action::ReadSecrets
             | Action::WriteSecrets
             | Action::ReadVariables
-            | Action::WriteVariables => Level::Write,
+            | Action::WriteVariables
+            // `contents.writable_by?(user) ||
+            // can_write_repository_actions_environments?(user)` (environment
+            // secrets and variables); admins hold write.
+            | Action::ReadEnvironments
+            | Action::WriteEnvironments => Level::Write,
+            // `resources.administration.readable_by?(user)`.
+            Action::ReadAdministration => Level::Admin,
             // `async_can_toggle_page_settings?`, `async_can_manage_webhooks?`.
             Action::AdminPages | Action::ReadRepoHooks | Action::WriteRepoHooks | Action::AdminRepoHooks => {
                 Level::Admin

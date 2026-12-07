@@ -425,6 +425,23 @@ pub enum Action {
     /// Change repository variables (`repo_actions_variables_writer`,
     /// `roles.rb:4275`): `actions_variables: write`.
     WriteVariables,
+    /// Read an environment's secrets (names only) and variables
+    /// (`environment_secrets_reader` / `environment_variables_reader`,
+    /// `roles.rb:3972-3984`, `4260-4272`): never public; users need write
+    /// access (`contents` writable, or `write_repository_actions_environments`,
+    /// which admins hold); classic tokens the `repo` scope, as the
+    /// repository secrets; granular actors `environments: read`.
+    ReadEnvironments,
+    /// Create, update or delete an environment's secrets and variables
+    /// (`environment_secrets_writer` / `environment_variables_writer`,
+    /// `roles.rb:3958-3969`, `4246-4257`): as `ReadEnvironments` with
+    /// `environments: write`.
+    WriteEnvironments,
+    /// Read repository administration settings (`repo_administration_reader`,
+    /// `roles.rb:634-642`, `control_access :read_admin_actions`): never
+    /// public; users need admin; classic tokens `oauth_allows_access?`;
+    /// granular actors `administration: read`.
+    ReadAdministration,
     /// Read the Pages site (`read_pages`, `repos_access.rb:455`,
     /// `repo_pages_reader`, `roles.rb:728`): never public (a signed-in
     /// user); `pages: read`.

@@ -382,8 +382,11 @@ impl From<Action> for ActionKey {
             | Action::ReadSecrets
             | Action::WriteSecrets
             | Action::ReadVariables
-            | Action::WriteVariables => Self::Write,
+            | Action::WriteVariables
+            | Action::ReadEnvironments
+            | Action::WriteEnvironments => Self::Write,
             Action::AdminRepo
+            | Action::ReadAdministration
             | Action::BypassBranchProtection
             | Action::EditRepo
             | Action::DeleteRepo

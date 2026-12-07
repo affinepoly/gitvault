@@ -70,6 +70,9 @@ fn resource_permission(action: Action) -> Option<(&'static str, PermissionLevel)
         Action::WriteSecrets => ("secrets", Write),
         Action::ReadVariables => ("actions_variables", Read),
         Action::WriteVariables => ("actions_variables", Write),
+        Action::ReadEnvironments => ("environments", Read),
+        Action::WriteEnvironments => ("environments", Write),
+        Action::ReadAdministration => ("administration", Read),
         Action::ReadPages => ("pages", Read),
         Action::WritePages => ("pages", Write),
         Action::ReadRepoHooks => ("repository_hooks", Read),
@@ -122,9 +125,14 @@ impl CredentialGrant for TokenGrant {
                     Action::ReadChecks => base,
                     // Secrets and variables: `repo` whatever the visibility
                     // (a `public_repo` token never reaches them).
-                    Action::ReadSecrets | Action::WriteSecrets | Action::ReadVariables | Action::WriteVariables => {
-                        has(scopes, "repo")
-                    }
+                    // Environment secrets and variables follow the
+                    // repository ones (the docs ask for `repo`).
+                    Action::ReadSecrets
+                    | Action::WriteSecrets
+                    | Action::ReadVariables
+                    | Action::WriteVariables
+                    | Action::ReadEnvironments
+                    | Action::WriteEnvironments => has(scopes, "repo"),
                     // `role :repo_hook_*, scope: "...:repo_hook"`
                     // (roles.rb:1028-1052), without `oauth_allows_access?`.
                     Action::ReadRepoHooks => has(scopes, "read:repo_hook"),
@@ -135,6 +143,7 @@ impl CredentialGrant for TokenGrant {
                     | Action::WriteRef
                     | Action::AdminRepo
                     | Action::EditRepo
+                    | Action::ReadAdministration
                     | Action::BypassBranchProtection
                     | Action::ReadIssues
                     | Action::WriteIssues
@@ -192,6 +201,9 @@ impl CredentialGrant for TokenGrant {
                     | Action::WriteSecrets
                     | Action::ReadVariables
                     | Action::WriteVariables
+                    | Action::ReadEnvironments
+                    | Action::WriteEnvironments
+                    | Action::ReadAdministration
                     | Action::ReadPages
                     | Action::WritePages
                     | Action::ReadRepoHooks
@@ -615,6 +627,11 @@ mod tests {
             (&["public_repo"], Action::ReadSecrets, true, false),
             (&["public_repo"], Action::WriteVariables, true, false),
             (&["repo"], Action::WriteVariables, false, true),
+            (&["public_repo"], Action::ReadEnvironments, true, false),
+            (&["repo"], Action::WriteEnvironments, false, true),
+            (&[], Action::ReadAdministration, true, false),
+            (&["public_repo"], Action::ReadAdministration, true, true),
+            (&["repo"], Action::ReadAdministration, false, true),
             // Pages: `oauth_allows_access?`, never public by itself.
             (&[], Action::ReadPages, true, false),
             (&["public_repo"], Action::AdminPages, true, true),
@@ -659,6 +676,8 @@ mod tests {
             ("actions", Action::ReadActions, Action::WriteActions),
             ("secrets", Action::ReadSecrets, Action::WriteSecrets),
             ("actions_variables", Action::ReadVariables, Action::WriteVariables),
+            ("environments", Action::ReadEnvironments, Action::WriteEnvironments),
+            ("administration", Action::ReadAdministration, Action::EditRepo),
             ("pages", Action::ReadPages, Action::WritePages),
             ("repository_hooks", Action::ReadRepoHooks, Action::WriteRepoHooks),
         ];

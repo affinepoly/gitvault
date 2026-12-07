@@ -80,6 +80,9 @@ pub fn required_permission(action: Action) -> Option<(&'static str, Level)> {
         Action::WriteSecrets => Some(("secrets", Level::Write)),
         Action::ReadVariables => Some(("actions_variables", Level::Read)),
         Action::WriteVariables => Some(("actions_variables", Level::Write)),
+        Action::ReadEnvironments => Some(("environments", Level::Read)),
+        Action::WriteEnvironments => Some(("environments", Level::Write)),
+        Action::ReadAdministration => Some(("administration", Level::Read)),
         Action::ReadPages => Some(("pages", Level::Read)),
         Action::WritePages => Some(("pages", Level::Write)),
         // `pages: write`, plus `administration: write` (`decide`).
@@ -307,6 +310,8 @@ mod tests {
             ("actions", Action::ReadActions, Action::WriteActions),
             ("secrets", Action::ReadSecrets, Action::WriteSecrets),
             ("actions_variables", Action::ReadVariables, Action::WriteVariables),
+            ("environments", Action::ReadEnvironments, Action::WriteEnvironments),
+            ("administration", Action::ReadAdministration, Action::EditRepo),
             ("pages", Action::ReadPages, Action::WritePages),
             ("repository_hooks", Action::ReadRepoHooks, Action::AdminRepoHooks),
         ];
@@ -322,7 +327,14 @@ mod tests {
         for a in [Action::ReadIssues, Action::ReadPullRequests, Action::ReadDiscussions, Action::ReadActions] {
             assert_eq!(decide(&none, a, r1, owner, true), Decision::Allow, "{a:?} public");
         }
-        for a in [Action::ReadSecrets, Action::ReadVariables, Action::ReadPages, Action::ReadRepoHooks] {
+        for a in [
+            Action::ReadSecrets,
+            Action::ReadVariables,
+            Action::ReadEnvironments,
+            Action::ReadAdministration,
+            Action::ReadPages,
+            Action::ReadRepoHooks,
+        ] {
             assert_eq!(decide(&none, a, r1, owner, true), Decision::Deny, "{a:?} never public");
         }
         let pages = grant(&[("pages", Level::Write)], sel());
