@@ -56,6 +56,8 @@ pub struct SignInSettings {
     pub clock: Arc<dyn Clock>,
     /// The codec for TOTP seeds at rest (the deployment's keyring).
     pub codec: Arc<AeadCodec>,
+    /// An SMTP relay for account mail; takes precedence over `mail_dir`.
+    pub smtp: Option<gitvault_outbound::SmtpConfig>,
 }
 
 impl std::fmt::Debug for SignInSettings {
@@ -66,6 +68,7 @@ impl std::fmt::Debug for SignInSettings {
             .field("mail_dir", &self.mail_dir)
             .field("pepper", &self.pepper.as_ref().map(|_| "[REDACTED]"))
             .field("hash_cost", &self.hash_cost)
+            .field("smtp", &self.smtp.as_ref().map(|c| (&c.host, c.port, c.security)))
             .finish_non_exhaustive()
     }
 }
@@ -89,14 +92,17 @@ impl SignInSettings {
             hash_cost: HashCost::default(),
             clock: Arc::new(SystemClock),
             codec: Arc::new(AeadCodec::ephemeral()),
+            smtp: None,
         }
     }
 }
 
-/// Mail: kept in memory, or written to a development directory.
+/// Mail: kept in memory, written to a development directory, or sent
+/// through an SMTP relay.
 pub enum AppMailer {
     Memory(MemMailer),
     Directory(DirMailer),
+    Smtp(Box<gitvault_outbound::SmtpMailer>),
 }
 
 impl Mailer for AppMailer {
@@ -104,6 +110,7 @@ impl Mailer for AppMailer {
         match self {
             AppMailer::Memory(m) => m.send(mail).await,
             AppMailer::Directory(m) => m.send(mail).await,
+            AppMailer::Smtp(m) => m.send(mail).await,
         }
     }
 }
@@ -249,11 +256,13 @@ impl SignInMount {
     /// The mount.
     ///
     /// # Errors
-    /// When the development mail directory cannot be created.
+    /// When the development mail directory cannot be created, or the SMTP
+    /// settings are unusable (such as CA roots that are not PEM).
     pub fn new(users: CoreUsers, web_base: &str, settings: SignInSettings) -> std::io::Result<Self> {
-        let mailer = match &settings.mail_dir {
-            Some(dir) => AppMailer::Directory(DirMailer::new(dir)?),
-            None => AppMailer::Memory(MemMailer::default()),
+        let mailer = match (&settings.smtp, &settings.mail_dir) {
+            (Some(cfg), _) => AppMailer::Smtp(Box::new(gitvault_outbound::SmtpMailer::new(cfg).map_err(std::io::Error::other)?)),
+            (None, Some(dir)) => AppMailer::Directory(DirMailer::new(dir)?),
+            (None, None) => AppMailer::Memory(MemMailer::default()),
         };
         let ports = AppPorts {
             store: MemSignInStore::new(),
@@ -304,7 +313,7 @@ impl SignInMount {
     pub fn sent_mail(&self) -> Vec<Mail> {
         match &self.service.ports.mailer {
             AppMailer::Memory(m) => m.sent(),
-            AppMailer::Directory(_) => Vec::new(),
+            AppMailer::Directory(_) | AppMailer::Smtp(_) => Vec::new(),
         }
     }
 

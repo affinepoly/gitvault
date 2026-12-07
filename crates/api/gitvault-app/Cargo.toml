@@ -92,6 +92,9 @@ gitvault-api-search = { path = "../gitvault-api-search" }
 gitvault-api-sso = { path = "../gitvault-api-sso" }
 gitvault-api-timeline = { path = "../gitvault-api-timeline" }
 gitvault-api-webhooks = { path = "../gitvault-api-webhooks" }
+gitvault-webhooks = { path = "../../domain/gitvault-webhooks" }
+gitvault-jobs = { path = "../../core/gitvault-jobs" }
+gitvault-outbound = { path = "../../adapters/gitvault-outbound" }
 gitvault-api-wikis = { path = "../gitvault-api-wikis" }
 gitvault-lfs = { path = "../gitvault-lfs" }
 gitvault-git-http = { path = "../gitvault-git-http" }
@@ -100,7 +103,7 @@ gitvault-git-transport = { path = "../../adapters/gitvault-git-transport" }
 gitvault-web-signin = { path = "../gitvault-web-signin" }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "process"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "process", "io-util"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 tempfile = "3"

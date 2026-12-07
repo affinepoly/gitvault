@@ -20,7 +20,9 @@
 //! idempotent by event id through `Idempotent` and by construction, since
 //! it rebuilds documents from the stores) and the activity feeds
 //! (`gitvault_activity::consumer::ActivityHandler`, idempotent through
-//! `Idempotent` and its store's source key). Ref updates commit through
+//! `Idempotent` and its store's source key), and, as a development option,
+//! the webhooks consumer (`mount::repo::webhooks::InProcessWebhooks`, which
+//! only queues deliveries). Ref updates commit through
 //! the core transaction, whose outbox is imported into this one before
 //! each drain ([`Outbox::import_ref_updates`]). A retryable failure leaves
 //! the row for the next drain; permanent failures are dead-lettered.
@@ -123,6 +125,7 @@ pub async fn relay(full: &Full) {
                     },
                     processed: &outbox.processed,
                 },
+                crate::mount::repo::webhooks::InProcessWebhooks { full },
             ),
             dead_letters: &outbox.dead,
             batch: BATCH,
