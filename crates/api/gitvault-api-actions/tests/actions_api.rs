@@ -350,7 +350,7 @@ async fn jobs_and_artifacts() {
 }
 
 /// `store_routes` leaves out what needs Launch, the token signer, the
-/// results service or the `environments` permission.
+/// results service; environment credentials are store routes.
 #[tokio::test]
 async fn store_routes_hold_back_external_services() {
     let (_, b) = world();
@@ -367,8 +367,6 @@ async fn store_routes_hold_back_external_services() {
         ("GET", "/actions/runs/1/attempts/1/logs"),
         ("POST", "/actions/runners/registration-token"),
         ("POST", "/actions/runners/remove-token"),
-        ("GET", "/environments/prod/secrets"),
-        ("GET", "/environments/prod/variables"),
     ] {
         let r = call(&app, method, path, Some("admin"), None).await;
         assert!(r.status == 404 || r.status == 405, "{method} {path}: {}", r.status);
@@ -377,6 +375,11 @@ async fn store_routes_hold_back_external_services() {
     assert_eq!(call(&app, "GET", "/actions/workflows", Some("reader"), None).await.status, 200);
     assert_eq!(call(&app, "GET", "/actions/runners", Some("admin"), None).await.status, 200);
     assert_eq!(call(&app, "DELETE", "/actions/runs/1/logs", Some("writer"), None).await.status, 204);
+    // Environment secrets and variables are served (an unknown environment
+    // is a 404 with a body).
+    let r = call(&app, "GET", "/environments/nope/secrets", Some("admin"), None).await;
+    assert_eq!(r.status, 404);
+    assert!(!r.text.is_empty());
 }
 
 #[tokio::test]
