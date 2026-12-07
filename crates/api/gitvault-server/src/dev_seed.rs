@@ -23,7 +23,8 @@
 //! created through the users store and the repository id is allocated,
 //! and either differing is an error. The release is left out there,
 //! because releases are still in memory and would not survive the restart
-//! that the issues and the pull request do.
+//! that the issues and the pull request do; its tag `v0.1.0` (in git) is
+//! created alone.
 //!
 //! Accounts, the repository row, the token and the organization and team
 //! go straight into the domain stores: no endpoint creates them. Everything
@@ -277,7 +278,11 @@ async fn seed_repository(full: &Arc<Full>, token: &str, mysql: bool) -> Result<(
     )
     .await?;
     if mysql {
-        // Releases are in memory (see the module docs).
+        // Releases are in memory (see the module docs); the tag lives in
+        // git, so it is created alone.
+        let main = api.get(&format!("{repo}/git/ref/heads/main")).await?.ok_or("main is missing")?;
+        let sha = main["object"]["sha"].as_str().ok_or("main has no sha")?.to_owned();
+        api.call("POST", &format!("{repo}/git/refs"), json!({ "ref": "refs/tags/v0.1.0", "sha": sha })).await?;
         return Ok(());
     }
 
