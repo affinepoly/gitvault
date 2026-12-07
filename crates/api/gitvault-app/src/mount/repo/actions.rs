@@ -37,16 +37,17 @@ use std::sync::Mutex;
 
 use serde_json::Value;
 
-use gitvault_actions::memory::{MemCredentials, MemRunners, MemRuns};
+use gitvault_actions::memory::{MemActionsConfig, MemCaches, MemCredentials, MemRunners, MemRuns};
 use gitvault_actions::ports::{RunService, SecretKeys, TokenSigner, Upstream};
 use gitvault_actions::run::{RerunPlan, WorkflowRun};
-use gitvault_actions::secrets::{base64_strict_encode, PublicKey, SecretOwner, SECRET_REPO_MAX};
+use gitvault_actions::secrets::{base64_strict_encode, PublicKey, SecretOwner};
 use gitvault_actions::Timestamp;
 use gitvault_api::app::{AppAuthz, StoreDirectory};
 use gitvault_api::ApiConfig;
-use gitvault_api_actions::{ActionsBackend, MemActionsStore, WorkflowDispatcher};
+use gitvault_api_actions::{ActionsBackend, MemActionsStore, OrgRepo, WorkflowDispatcher};
+use gitvault_audit::MemAuditLog;
 use gitvault_auth::TokenAuthenticator;
-use gitvault_api::stores::{AnyRepos, AnyTokens};
+use gitvault_api::stores::{AnyOrgs, AnyRepos, AnyTokens};
 use gitvault_core::ids::RepoId;
 use gitvault_core::StorageError;
 
@@ -59,6 +60,10 @@ pub struct Stores {
     pub keys: RepoSecretKeys,
     pub credentials: MemCredentials,
     pub services: NoServices,
+    /// Organization and repository Actions settings.
+    pub settings: MemActionsConfig,
+    /// The cache service: nothing writes caches yet, so it stays empty.
+    pub caches: MemCaches,
 }
 
 impl Default for Stores {
@@ -68,8 +73,10 @@ impl Default for Stores {
             runs: MemRuns::default(),
             runners: MemRunners::default(),
             keys: RepoSecretKeys::default(),
-            credentials: MemCredentials::with_limit(SECRET_REPO_MAX),
+            credentials: MemCredentials::per_owner(),
             services: NoServices,
+            settings: MemActionsConfig::default(),
+            caches: MemCaches::default(),
         }
     }
 }
@@ -161,6 +168,10 @@ impl ActionsBackend for Full {
     type Keys = RepoSecretKeys;
     type Creds = MemCredentials;
     type Dispatch = NoServices;
+    type Settings = MemActionsConfig;
+    type Caches = MemCaches;
+    type Orgs = AnyOrgs;
+    type Audit = MemAuditLog;
 
     fn authn(&self) -> &Self::Authn {
         &self.core.tokens
@@ -197,6 +208,38 @@ impl ActionsBackend for Full {
     }
     fn config(&self) -> &ApiConfig {
         self.api_config()
+    }
+    fn settings(&self) -> &MemActionsConfig {
+        &self.repo.actions.settings
+    }
+    fn caches(&self) -> &MemCaches {
+        &self.repo.actions.caches
+    }
+    fn orgs(&self) -> &AnyOrgs {
+        &self.core.orgs
+    }
+    fn audit(&self) -> &MemAuditLog {
+        &self.people.audit_log
+    }
+    fn repo_org(&self, repo: RepoId) -> Option<u64> {
+        let row = super::repo_row(self, repo)?;
+        (row.owner_kind == gitvault_repos::model::AccountKind::Organization).then_some(row.owner_id)
+    }
+    fn org_repositories(&self, org: u64) -> Vec<OrgRepo> {
+        use gitvault_repos::RepoStore;
+        let rows = gitvault_api::stores::wait_now(self.core.repos.list_by_owner(org)).and_then(Result::ok).unwrap_or_default();
+        rows.into_iter()
+            .filter(|r| r.active)
+            .map(|r| OrgRepo {
+                id: r.id.get(),
+                full_name: format!("{}/{}", r.owner_login, r.name),
+                public: r.visibility == gitvault_repos::model::Visibility::Public,
+                json: self.repository_json(r.id),
+            })
+            .collect()
+    }
+    fn user_login(&self, user_id: u64) -> Option<String> {
+        self.people.accounts.users.store.user_now(user_id).map(|u| u.login)
     }
     fn now(&self) -> i64 {
         Full::now(self)
