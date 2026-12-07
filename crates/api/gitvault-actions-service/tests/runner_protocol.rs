@@ -268,6 +268,14 @@ impl FakeRunner {
             id: r["id"].as_u64().unwrap(),
         };
         runner.login(app, router).await;
+        // The service client reads connection data from the tenant first.
+        let (st, c) = call(router, "GET", "/_services/actions/pipelines/_apis/connectionData?connectOptions=1", runner.bearer(), Value::Null).await;
+        assert_eq!(st, 200, "{c}");
+        assert_eq!(c["locationServiceData"]["accessMappings"][0]["accessPoint"], format!("{BASE}/_services/actions/pipelines"));
+        let req = Request::builder().uri("/_services/actions/pipelines/_apis/connectionData").body(Body::empty()).unwrap();
+        let res = router.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), 401, "connection data needs a runner token");
+        assert_eq!(res.headers()["www-authenticate"], "Bearer", "the client gets its token after a bearer challenge");
         let (st, s) = call(router, "POST", &format!("{}session", runner.broker), runner.bearer(), json!({ "ownerName": "host", "agent": { "id": runner.id } })).await;
         assert_eq!(st, 200, "{s}");
         runner.session = s["sessionId"].as_str().unwrap().to_owned();
@@ -373,6 +381,12 @@ async fn runner_registers_runs_a_job_uploads_logs_and_completes() {
     assert_eq!(vars["DEPLOY_KEY"]["isSecret"], true);
     assert_eq!(vars_context(&job), vec!["GREETING".to_string()], "trusted runs see configuration variables");
     assert_eq!(job["steps"].as_array().unwrap().len(), 1);
+    // The runner reads the runtime token's claims, so it is shaped as a JWT.
+    let runtime = runtime_token(&job);
+    let parts: Vec<&str> = runtime.split('.').collect();
+    assert_eq!(parts.len(), 3);
+    let claims: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(parts[1]).unwrap()).unwrap();
+    assert!(claims["orchid"].as_str().unwrap().ends_with(".hello"), "{claims}");
     assert!(job["resources"]["endpoints"][0]["data"].get("GenerateIdTokenUrl").is_none());
     let issued = app.host.s.lock().unwrap().issued[0].clone();
     assert_eq!(issued.permissions.get("contents").map(String::as_str), Some("read"));
@@ -388,6 +402,12 @@ async fn runner_registers_runs_a_job_uploads_logs_and_completes() {
     let (st, _) = call(&router, "POST", "/_services/actions/run/renewjob", runner.bearer(), json!({ "planId": plan, "jobId": job_id })).await;
     assert_eq!(st, 200);
     let runtime = Some(format!("Bearer {}", runtime_token(&job)));
+    // The listener renews with the job's own credentials, for that job only.
+    let (st, _) = call(&router, "POST", "/_services/actions/run/renewjob", runtime.clone(), json!({ "planId": plan, "jobId": job_id })).await;
+    assert_eq!(st, 200);
+    let other = "00000000-0000-4000-8000-000000000001";
+    let (st, _) = call(&router, "POST", "/_services/actions/run/renewjob", runtime.clone(), json!({ "planId": plan, "jobId": other })).await;
+    assert_eq!(st, 401, "a job's credentials renew no other job");
     let results = vars["system.github.results_endpoint"]["value"].as_str().unwrap().to_owned();
     let step_id = job["steps"][0]["id"].as_str().unwrap().to_owned();
     let (st, url) = call(

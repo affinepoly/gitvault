@@ -11,7 +11,7 @@ use crate::crypto::Guid;
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::message::{GithubContext, JobMessage, MessageParts};
-use crate::model::{Assignment, CredentialKind, JobRecord, LogKey, RunnerRecord, RunnerRef, StepRecord};
+use crate::model::{Assignment, JobRecord, LogKey, RunnerRecord, RunnerRef, StepRecord};
 use crate::ports::{EngineHost, JobTokenRequest, LogStore};
 use crate::store::EngineStore;
 
@@ -197,7 +197,8 @@ impl<S: EngineStore, L: LogStore> Engine<S, L> {
                 expires_at: deadline,
             })
             .await?;
-        let runtime = self.issue_credential("J", CredentialKind::JobRuntime { job_id: job.id }, 0, deadline).await?;
+        let orchestration_id = format!("{}.{}", run.plan_id.as_str(), job.key);
+        let runtime = self.issue_runtime_credential(job.id, &orchestration_id, deadline).await?;
         job.job_token = Some(issued.handle);
         job.plan.permissions = permissions;
         let locked_until = job.locked_until.unwrap_or(self.now());

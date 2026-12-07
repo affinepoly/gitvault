@@ -331,6 +331,36 @@ impl<S: EngineStore, L: LogStore> Engine<S, L> {
         Ok(token)
     }
 
+    /// Issues a job's runtime credential in the shape of a JWT: the runner
+    /// reads its claims (the orchestration id) but never checks a
+    /// signature, so the third part is the random secret and the whole
+    /// string is stored as a digest like every other credential.
+    ///
+    /// # Parameters:
+    /// - `job_id`: the job.
+    /// - `orchestration_id`: the `orchid` claim (plan and job).
+    /// - `expires_at`: when it stops working.
+    ///
+    /// # Returns
+    /// The token.
+    ///
+    /// # Errors
+    /// The store's failure, or no system randomness.
+    pub(crate) async fn issue_runtime_credential(&self, job_id: u64, orchestration_id: &str, expires_at: Timestamp) -> Result<String, EngineError> {
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        use base64::Engine as _;
+        let now = self.now();
+        let header = URL_SAFE_NO_PAD.encode(br#"{"typ":"JWT","alg":"HS256"}"#);
+        let claims = serde_json::json!({ "orchid": orchestration_id, "iss": "gitvault", "nbf": now, "iat": now, "exp": expires_at });
+        let payload = URL_SAFE_NO_PAD.encode(claims.to_string());
+        let mut secret = [0u8; 32];
+        Random::fill(&mut secret)?;
+        let token = format!("{header}.{payload}.{}", URL_SAFE_NO_PAD.encode(secret));
+        let kind = CredentialKind::JobRuntime { job_id };
+        self.store.insert_credential(CredentialRecord { digest: TokenDigest::of(&token), kind, user_id: 0, expires_at, revoked: false }).await?;
+        Ok(token)
+    }
+
     /// Looks a usable credential up.
     ///
     /// # Parameters:
@@ -343,7 +373,7 @@ impl<S: EngineStore, L: LogStore> Engine<S, L> {
     /// # Errors
     /// [`EngineError::Unauthorized`] when unknown, revoked or expired.
     pub(crate) async fn credential(&self, token: &str, now: Timestamp) -> Result<CredentialRecord, EngineError> {
-        if token.is_empty() || token.len() > 256 {
+        if token.is_empty() || token.len() > 1024 {
             return Err(EngineError::Unauthorized);
         }
         match self.store.credential(&TokenDigest::of(token)).await? {

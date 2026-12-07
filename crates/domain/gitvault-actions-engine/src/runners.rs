@@ -208,6 +208,46 @@ impl<S: EngineStore, L: LogStore> Engine<S, L> {
         Ok(self.store.delete_runner(id).await?)
     }
 
+    /// The connection data the runner's service client reads before it
+    /// talks to the broker (`GET <tenant>/_apis/connectionData`): the
+    /// runner's identity and one public access mapping, no services.
+    ///
+    /// # Parameters:
+    /// - `runner`: the authenticated runner.
+    ///
+    /// # Returns
+    /// The JSON body.
+    pub fn connection_data(&self, runner: &RunnerRecord) -> Value {
+        // Stable identifiers: the protocol needs GUIDs, nothing reads them back.
+        let instance = "6d5b3f2a-8c1e-4f7a-9b0d-2e4c6a8f1b3d";
+        let identity = json!({
+            "id": format!("00000000-0000-4000-8000-{:012x}", runner.id & 0xffff_ffff_ffff),
+            "descriptor": format!("System:ServiceIdentity;runner-{}", runner.id),
+            "providerDisplayName": runner.name,
+            "isActive": true,
+            "properties": {},
+        });
+        json!({
+            "authenticatedUser": identity,
+            "authorizedUser": identity,
+            "instanceId": instance,
+            "deploymentId": instance,
+            "locationServiceData": {
+                "serviceOwner": "00000000-0000-0000-0000-000000000000",
+                "defaultAccessMappingMoniker": "PublicAccessMapping",
+                "lastChangeId": 1,
+                "lastChangeId64": 1,
+                "clientCacheFresh": false,
+                "accessMappings": [{
+                    "displayName": "Public Access Mapping",
+                    "moniker": "PublicAccessMapping",
+                    "accessPoint": self.config().tenant_url(),
+                }],
+                "serviceDefinitions": [],
+            },
+        })
+    }
+
     /// Trades a signed client assertion for an access token.
     ///
     /// # Parameters:

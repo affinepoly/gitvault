@@ -12,6 +12,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::Router;
 use gitvault_actions::runners::RunnerOwner;
+use gitvault_actions_engine::crypto::Guid;
 use gitvault_actions_engine::jobs::{Completion, StepUpdate};
 use gitvault_actions_engine::model::{JobRecord, RunnerRecord};
 use gitvault_actions_engine::runners::RegisterRequest;
@@ -49,6 +50,7 @@ impl<T: ActionsService> Service<T> {
             .route("/api/v3/repos/{owner}/{repo}/actions/runners/{id}", delete(Self::repo_delete))
             .route("/api/v3/orgs/{org}/actions/runners/{id}", delete(Self::org_delete))
             .route("/_services/actions/oauth2/token", post(Self::oauth_token))
+            .route("/_services/actions/pipelines/_apis/connectionData", get(Self::connection_data))
             .route("/_services/actions/broker/session", post(Self::create_session).delete(Self::delete_session))
             .route("/_services/actions/broker/message", get(Self::message))
             .route("/_services/actions/broker/acknowledge", post(Self::acknowledge))
@@ -67,6 +69,11 @@ impl<T: ActionsService> Service<T> {
     fn json(status: u16, v: Value) -> Response {
         let mut r = (StatusCode::from_u16(status).unwrap_or(StatusCode::OK), v.to_string()).into_response();
         r.headers_mut().insert(header::CONTENT_TYPE, "application/json; charset=utf-8".parse().expect("static header"));
+        if status == 401 {
+            // The runner's service client fetches an access token only
+            // after a bearer challenge.
+            r.headers_mut().insert(header::WWW_AUTHENTICATE, "Bearer".parse().expect("static header"));
+        }
         r
     }
 
@@ -126,6 +133,22 @@ impl<T: ActionsService> Service<T> {
         let token = Self::bearer(headers, "Bearer").ok_or(EngineError::Unauthorized)?;
         let e = state.engine();
         e.authenticate_runner(token, e.now()).await
+    }
+
+    /// The runner a run-service call acts for: the runner's own token, or
+    /// the runtime token of the job the body names (the listener renews
+    /// and the worker completes with the job's credentials).
+    async fn job_runner(state: &T, headers: &HeaderMap, body: &Value) -> Result<RunnerRecord, EngineError> {
+        if let Ok(r) = Self::runner(state, headers).await {
+            return Ok(r);
+        }
+        let job = Self::job(state, headers).await?;
+        let named = Guid::parse(&Self::s(body, "jobId")).ok_or(EngineError::Unauthorized)?;
+        if job.external_id != named {
+            return Err(EngineError::Unauthorized);
+        }
+        let id = job.runner.as_ref().map(|r| r.id).ok_or(EngineError::Unauthorized)?;
+        state.engine().store().runner(id).await?.filter(|r| !r.retired).ok_or(EngineError::Unauthorized)
     }
 
     async fn job(state: &T, headers: &HeaderMap) -> Result<JobRecord, EngineError> {
@@ -363,6 +386,13 @@ impl<T: ActionsService> Service<T> {
         }
     }
 
+    async fn connection_data(State(state): State<Arc<T>>, headers: HeaderMap) -> Response {
+        match Self::runner(&state, &headers).await {
+            Ok(runner) => Self::json(200, state.engine().connection_data(&runner)),
+            Err(e) => Self::broker_error(&e),
+        }
+    }
+
     async fn delete_session(State(state): State<Arc<T>>, Query(q): Q, headers: HeaderMap) -> Response {
         let r = async {
             let runner = Self::runner(&state, &headers).await?;
@@ -424,8 +454,8 @@ impl<T: ActionsService> Service<T> {
 
     async fn renew(State(state): State<Arc<T>>, headers: HeaderMap, body: Bytes) -> Response {
         let r = async {
-            let runner = Self::runner(&state, &headers).await?;
             let b = Self::body(&body)?;
+            let runner = Self::job_runner(&state, &headers, &b).await?;
             let until = state.engine().renew_job(&runner, &Self::s(&b, "planId"), &Self::s(&b, "jobId")).await?;
             Ok::<_, EngineError>(json!({ "lockedUntil": gitvault_actions_engine::message::JobMessage::time(until) }))
         }
@@ -489,8 +519,8 @@ impl<T: ActionsService> Service<T> {
 
     async fn complete(State(state): State<Arc<T>>, headers: HeaderMap, body: Bytes) -> Response {
         let r = async {
-            let runner = Self::runner(&state, &headers).await?;
             let b = Self::body(&body)?;
+            let runner = Self::job_runner(&state, &headers, &b).await?;
             let outputs = b
                 .get("outputs")
                 .and_then(Value::as_object)
