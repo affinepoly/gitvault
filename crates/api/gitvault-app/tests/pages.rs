@@ -8,6 +8,7 @@ use axum::http::StatusCode;
 use serde_json::json;
 
 use common::*;
+use gitvault_jobs::Shutdown;
 use gitvault_auth::token::{PermissionLevel, Target};
 use gitvault_repos::model::Account;
 
@@ -34,18 +35,28 @@ async fn site_crud_and_builds() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
     assert_eq!(r.body["source"], json!({"branch": "main", "path": "/"}), "{}", r.raw);
     assert_eq!(r.body["html_url"], "https://octo.gitvault.io/hello/", "{}", r.raw);
-    assert_eq!(r.body["status"], "building", "{}", r.raw);
+    // Queued, not started: no status yet.
+    assert_eq!(r.body["status"], serde_json::Value::Null, "{}", r.raw);
 
-    // Creating the site requested one build; a request adds another.
+    // Creating the site queued a build; a request while it waits is
+    // coalesced with it.
     let r = w.send("POST", "/repos/octo/hello/pages/builds", None).await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
     assert_eq!(r.body["status"], "queued");
     assert_eq!(r.body["url"], format!("{API}/repos/octo/hello/pages/builds/latest"));
     let r = w.send("GET", "/repos/octo/hello/pages/builds", None).await;
+    assert_eq!(r.body, json!([]), "{}", r.raw);
+    let tick = w.full.pages_build_worker("test").drain(&Shutdown::new()).await.unwrap();
+    assert_eq!(tick.outcomes.len(), 1, "{tick:?}");
+    let r = w.send("GET", "/repos/octo/hello/pages/builds", None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
-    assert_eq!(r.body.as_array().map(Vec::len), Some(2), "{}", r.raw);
-    assert_eq!(r.body[0]["status"], "building");
+    assert_eq!(r.body.as_array().map(Vec::len), Some(1), "{}", r.raw);
+    assert_eq!(r.body[0]["status"], "built", "{}", r.raw);
+    assert_eq!(r.body[0]["commit"], w.main_sha, "{}", r.raw);
+    assert_eq!(r.body[0]["error"], json!({"message": null}), "{}", r.raw);
     assert_eq!(r.body[0]["pusher"]["login"], "octo", "{}", r.raw);
+    let r = w.send("GET", "/repos/octo/hello/pages", None).await;
+    assert_eq!(r.body["status"], "built", "{}", r.raw);
     let r = w.send("GET", "/repos/octo/hello/pages/builds/latest", None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
     let url = r.body["url"].as_str().unwrap().to_owned();
@@ -118,19 +129,15 @@ async fn cname_commit_respects_branch_protection() {
     assert_eq!(r.body["sha"], w.main_sha, "{}", r.raw);
 }
 
-/// Health and deployments are held back: 404 as unknown routes.
+/// Health and deployment creation are held back: 404 as unknown routes.
 #[tokio::test]
-async fn health_and_deployments_are_held_back() {
+async fn health_and_deployment_creation_are_held_back() {
     let w = world();
     create_site(&w).await;
     for (method, path) in [
         ("GET", "/repos/octo/hello/pages/health"),
         ("POST", "/repos/octo/hello/pages/deployments"),
         ("POST", "/repos/octo/hello/pages/deployment"),
-        ("GET", "/repos/octo/hello/pages/deployments/1"),
-        ("GET", "/repos/octo/hello/pages/deployment/status/1"),
-        ("POST", "/repos/octo/hello/pages/deployments/1/cancel"),
-        ("PUT", "/repos/octo/hello/pages/deployment/cancel/1"),
     ] {
         let body = (method != "GET").then(|| json!({"artifact_url": "https://x", "oidc_token": "t", "pages_build_version": "x"}));
         let r = w.send(method, path, body).await;

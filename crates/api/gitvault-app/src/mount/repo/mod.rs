@@ -6,8 +6,9 @@
 //! (object writes and ref moves through the core), [`release_assets`]
 //! (plus the release hooks), [`repo_admin`] (create-fork included;
 //! transfers to another user are refused), [`dependency_graph`],
-//! [`packages`], [`pages`] (sites and builds; the health check and
-//! deployments are held back), [`migrations`] (exports only), [`actions`]
+//! [`packages`], [`pages`] (sites, builds, deployment statuses; the health
+//! check and deployment creation are held back; the build engine is
+//! [`pages_engine`]), [`migrations`] (exports only), [`actions`]
 //! (store routes: no dispatch, run mutations, runner tokens or log
 //! downloads), [`environments`] (deployment environments; their secrets
 //! and variables are Actions routes), [`webhooks`] (repository and
@@ -41,6 +42,7 @@ pub mod environments;
 pub mod migrations;
 pub mod packages;
 pub mod pages;
+pub mod pages_engine;
 pub mod release_assets;
 pub mod repo_admin;
 pub mod webhooks;

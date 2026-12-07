@@ -779,8 +779,6 @@ GET	/repositories/:repository_id/interaction-limits/pulls/creation-cap
 GET	/repositories/:repository_id/issue-types
 GET	/repositories/:repository_id/languages
 GET	/repositories/:repository_id/mentionables/users
-GET	/repositories/:repository_id/pages/deployment/status/:deployment_id
-GET	/repositories/:repository_id/pages/deployments/:deployment_id
 GET	/repositories/:repository_id/pages/health
 GET	/repositories/:repository_id/pre-receive-hooks
 GET	/repositories/:repository_id/pre-receive-hooks/:pre_receive_hook_id
@@ -1328,7 +1326,6 @@ POST	/repositories/:repository_id/import/issues
 POST	/repositories/:repository_id/merge-upstream
 POST	/repositories/:repository_id/pages/deployment
 POST	/repositories/:repository_id/pages/deployments
-POST	/repositories/:repository_id/pages/deployments/:deployment_id/cancel
 POST	/repositories/:repository_id/pages/telemetry
 POST	/repositories/:repository_id/pre-receive-hooks/:pre_receive_hook_id
 POST	/repositories/:repository_id/releases/:release_id/assets/policies
@@ -1493,7 +1490,6 @@ PUT	/repositories/:repository_id/immutable-releases
 PUT	/repositories/:repository_id/import
 PUT	/repositories/:repository_id/interaction-limits/pulls/bypass-list
 PUT	/repositories/:repository_id/lfs
-PUT	/repositories/:repository_id/pages/deployment/cancel/:deployment_id
 PUT	/repositories/:repository_id/private-vulnerability-reporting
 PUT	/repositories/:repository_id/vulnerability-alerts
 PUT	/runtime

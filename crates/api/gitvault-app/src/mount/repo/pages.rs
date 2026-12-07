@@ -16,9 +16,10 @@
 //!   so protections, rulesets and the `WriteRef` check apply (a credential
 //!   without `contents: write` cannot commit it: stricter than legacy, whose
 //!   `append_commit` does not authorize; the commit is not signed).
-//! - A build request records a building [`PageBuild`] ([`RecordingBuilder`]),
-//!   as `rebuild_pages` tracks one before queuing the job. Nothing builds or
-//!   publishes a site: the builds stay `building`.
+//! - A build request queues a build ([`QueueingBuilder`]); pushes to the
+//!   source branch queue one through the outbox. The build worker records
+//!   the build when it starts, builds the site from git and activates it
+//!   (`super::pages_engine`, `gitvault_pages::engine`).
 //! - Plans are not modelled: `plan_supports_pages?` is the free plan's
 //!   (public repositories only) and private Pages are never available.
 //!
@@ -26,11 +27,11 @@
 //! - `GET /repositories/{id}/pages/health`: the DNS health check has no
 //!   adapter (the `pages_health_check` flag is off, as when legacy disables
 //!   it).
-//! - the deployment routes (`POST .../pages/deployment(s)`, deployment
-//!   status, cancel): the deployer and the Actions OIDC validation have only
-//!   in-memory fakes, and a fake OIDC check would let anyone with
-//!   `pages: write` claim a deployment. The ports here refuse ([`NoDeployer`],
-//!   [`NoActions`], [`NoHealth`]).
+//! - creating a deployment (`POST .../pages/deployment(s)`): it needs the
+//!   Actions OIDC validation, and a fake check would let anyone with
+//!   `pages: write` claim a deployment ([`NoActions`] refuses). The status
+//!   and cancel routes are served: they read and write the statuses the
+//!   build worker records ([`EngineDeployer`]).
 
 use std::sync::Arc;
 
@@ -48,19 +49,21 @@ use gitvault_core::refs::{RefName, UpdateRef};
 use gitvault_core::service::UpdateRefService;
 use gitvault_git::objects::ObjectReader;
 use gitvault_git_write::{Ident, NewCommit, ObjectWriter, TreeChange};
-use gitvault_pages::build::PageBuild;
 use gitvault_pages::domain_name::SimpleDomainNames;
 use gitvault_pages::files::GitPagesFiles;
 use gitvault_pages::health::HealthOutcome;
+use gitvault_pages::engine::consumer::QueueingBuilder;
+use gitvault_pages::engine::queue::MemBuildQueue;
+use gitvault_pages::engine::statuses::{EngineDeployer, MemDeploymentStatuses};
 use gitvault_pages::memory::{MemCertificates, MemPagesStore, MemProtectedDomains};
 use gitvault_pages::policy::RepoPagesFacts;
 use gitvault_pages::ports::*;
 use gitvault_pages::settings::{PagesFlags, PagesSettings};
-use gitvault_pages::site::BuildStatus;
 use gitvault_pages::url::UrlFacts;
 use gitvault_repos::model::{AccountKind, Visibility};
 use gitvault_repos::store::{AccountLookup, RepoStore};
 
+use super::pages_engine::EngineStores;
 use crate::state::{Core, Full, Git};
 
 pub struct Stores {
@@ -69,8 +72,9 @@ pub struct Stores {
     pub domains: MemProtectedDomains,
     pub names: SimpleDomainNames,
     pub files: GitPagesFiles<Git>,
-    pub builder: RecordingBuilder,
     pub settings: PagesSettings,
+    /// The build engine (queue, statuses, site store, settings).
+    pub engine: EngineStores,
 }
 
 impl Stores {
@@ -82,7 +86,6 @@ impl Stores {
             ..PagesSettings::default()
         };
         Self {
-            builder: RecordingBuilder(store.clone()),
             store,
             certificates: MemCertificates::default(),
             domains: MemProtectedDomains::default(),
@@ -90,14 +93,16 @@ impl Stores {
             names: SimpleDomainNames::with_suffixes(&["co.uk", "org.uk", "ac.uk", "com.au", "co.jp", "co.nz", "com.br"]),
             files: GitPagesFiles { objects: Git::new(core.git.locator().clone()) },
             settings,
+            engine: EngineStores::default(),
         }
     }
 }
 
-/// The served subset: site CRUD and builds. Health and deployments are
-/// held back (see the module docs) and answer 404 as unknown routes.
+/// The served subset: site CRUD, builds, deployment status and cancel.
+/// Health and deployment creation are held back (see the module docs) and
+/// answer 404 as unknown routes.
 pub fn routes() -> Router<Arc<Full>> {
-    gitvault_api_pages::site_routes::<Full>()
+    gitvault_api_pages::site_routes::<Full>().merge(gitvault_api_pages::deployment_status_routes::<Full>())
 }
 
 // ------------------------------------------------------------- facts
@@ -237,28 +242,6 @@ impl CnameCommitter for Full {
     }
 }
 
-// ------------------------------------------------------------- builds
-
-/// `rebuild_pages` without a build pipeline: tracks a building
-/// [`PageBuild`] (with the actor as pusher) and marks the page `building`,
-/// unless `skip_build`. No job runs, so the build never finishes.
-pub struct RecordingBuilder(Arc<MemPagesStore>);
-
-impl PagesBuilder for RecordingBuilder {
-    async fn rebuild(&self, repo: RepoId, page_id: u64, actor_id: Option<u64>, skip_build: bool) -> Result<(), StorageError> {
-        if skip_build {
-            return Ok(());
-        }
-        let now = super::unix_now();
-        self.0.insert_build(PageBuild::track(page_id, None, actor_id, None, now)).await?;
-        if let Some(mut p) = self.0.page(repo) {
-            p.status = Some(BuildStatus::Building);
-            self.0.update_page(&p).await?;
-        }
-        Ok(())
-    }
-}
-
 // ------------------------------------------------------------- refused ports
 
 /// No DNS health checker: every check fails (its route is not mounted).
@@ -267,35 +250,6 @@ pub struct NoHealth;
 impl HealthChecker for NoHealth {
     async fn check(&self, _page_id: u64, _cname: &str) -> Result<HealthOutcome, StorageError> {
         Err(StorageError::Unavailable)
-    }
-}
-
-/// No deployer service: every call fails (the deployment routes are not
-/// mounted).
-pub struct NoDeployer;
-
-fn no_deployer() -> DeployerError {
-    DeployerError("the Pages deployer is not available".into())
-}
-
-impl PagesDeployer for NoDeployer {
-    async fn validate_url(&self, _url: &str, _repo: RepoId) -> Result<bool, DeployerError> {
-        Err(no_deployer())
-    }
-    async fn request_deployment(&self, _id: &str, _repo: RepoId, _ref_name: &str) -> Result<String, DeployerError> {
-        Err(no_deployer())
-    }
-    async fn update_status(&self, _id: &str, _repo: RepoId, _status: &str) -> Result<(), DeployerError> {
-        Err(no_deployer())
-    }
-    async fn get_status(&self, _id: &str, _repo: RepoId, _owner_id: u64) -> Result<String, DeployerError> {
-        Err(no_deployer())
-    }
-    async fn clear_status(&self, _id: &str, _repo: RepoId) -> Result<(), DeployerError> {
-        Err(no_deployer())
-    }
-    async fn enqueue(&self, _payload: DeployPayload) -> Result<(), DeployerError> {
-        Err(no_deployer())
     }
 }
 
@@ -328,9 +282,9 @@ impl PagesBackend for Full {
     type Names = SimpleDomainNames;
     type Files = GitPagesFiles<Git>;
     type Cname = Full;
-    type Builder = RecordingBuilder;
+    type Builder = QueueingBuilder<Arc<MemBuildQueue>>;
     type Health = NoHealth;
-    type Deployer = NoDeployer;
+    type Deployer = EngineDeployer<Arc<MemDeploymentStatuses>>;
     type Actions = NoActions;
 
     fn api(&self) -> &Full {
@@ -357,14 +311,14 @@ impl PagesBackend for Full {
     fn cname_committer(&self) -> &Full {
         self
     }
-    fn builder(&self) -> &RecordingBuilder {
-        &self.repo.pages.builder
+    fn builder(&self) -> &QueueingBuilder<Arc<MemBuildQueue>> {
+        &self.repo.pages.engine.builder
     }
     fn health(&self) -> &NoHealth {
         &NoHealth
     }
-    fn deployer(&self) -> &NoDeployer {
-        &NoDeployer
+    fn deployer(&self) -> &EngineDeployer<Arc<MemDeploymentStatuses>> {
+        &self.repo.pages.engine.deployer
     }
     fn actions(&self) -> &NoActions {
         &NoActions

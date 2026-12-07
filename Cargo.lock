@@ -1638,6 +1638,7 @@ dependencies = [
  "gitvault-web-signin",
  "gitvault-web-sso",
  "gitvault-webhooks",
+ "hex",
  "http-body-util",
  "rcgen",
  "ring",

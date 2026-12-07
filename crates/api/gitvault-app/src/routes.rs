@@ -71,8 +71,13 @@ fn build(full: Arc<Full>, write_exempt: fn(&Method, &str) -> bool) -> Router {
     // (`mount::sso_web`).
     let signin = mount::signin::SignInMount::routes(&full);
     let sso = mount::sso_web::WebSsoMount::routes(&full);
-    let inner =
-        app_with(full.core.clone(), routes(full.clone()), opts).merge(avatars::routes(full.clone())).merge(signin).merge(sso);
+    // Built Pages sites, development only (`mount::repo::pages_engine`).
+    let pages_dev = mount::repo::pages_engine::PagesDevRoute::routes(full.clone());
+    let inner = app_with(full.core.clone(), routes(full.clone()), opts)
+        .merge(avatars::routes(full.clone()))
+        .merge(signin)
+        .merge(sso)
+        .merge(pages_dev);
     let by_host = axum::middleware::map_request_with_state(avatars_host, avatars::host_to_path).layer(inner);
     let git = mount::git::GitHost::new(full);
     Router::new()

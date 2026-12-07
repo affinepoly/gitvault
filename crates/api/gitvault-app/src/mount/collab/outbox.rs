@@ -22,7 +22,8 @@
 //! (`gitvault_activity::consumer::ActivityHandler`, idempotent through
 //! `Idempotent` and its store's source key), and, as a development option,
 //! the webhooks consumer (`mount::repo::webhooks::InProcessWebhooks`, which
-//! only queues deliveries). Ref updates commit through
+//! only queues deliveries) and the Pages push consumer
+//! (`mount::repo::pages_engine::InProcessPages`, which only queues builds). Ref updates commit through
 //! the core transaction, whose outbox is imported into this one before
 //! each drain ([`Outbox::import_ref_updates`]). A retryable failure leaves
 //! the row for the next drain; permanent failures are dead-lettered.
@@ -126,6 +127,7 @@ pub async fn relay(full: &Full) {
                     processed: &outbox.processed,
                 },
                 crate::mount::repo::webhooks::InProcessWebhooks { full },
+                crate::mount::repo::pages_engine::InProcessPages { full },
             ),
             dead_letters: &outbox.dead,
             batch: BATCH,
