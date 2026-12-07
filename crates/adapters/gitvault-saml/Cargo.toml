@@ -30,3 +30,7 @@ pkg-config = { version = "0.3", optional = true }
 rcgen = "0.14"
 rsa = "0.10"
 tokio = { version = "1", features = ["macros", "rt"] }
+
+[[example]]
+name = "test_idp"
+required-features = ["xmlsec"]
