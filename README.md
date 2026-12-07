@@ -21,7 +21,7 @@
 - [How it fits together](#how-it-fits-together)
 - [Development](#development)
 - [Documentation](#documentation)
-- [Security](#security) · [License](#license)
+- [Contributing](CONTRIBUTING.md) · [Security](#security) · [License](#license)
 
 ## Features
 
@@ -176,6 +176,7 @@ The MySQL tests create and drop tables, so give them a disposable database.
 - [Workspace guide](docs/README.md): the crates in detail, and what is in and out of scope
 - [Design decisions](docs/fundamentals/) and [parity with the legacy system](docs/parity/)
 - [Web interface](web/README.md)
+- [Contributing](CONTRIBUTING.md): how to report bugs, propose changes and send pull requests
 
 ## Security
 

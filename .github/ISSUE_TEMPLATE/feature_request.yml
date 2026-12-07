@@ -1,0 +1,38 @@
+name: Feature request
+description: Suggest something GitVault should do.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        GitVault ports the legacy platform and follows the [roadmap](https://github.com/affinepoly/gitvault/blob/main/docs/roadmap/remaining-work.md). Copilot and AI/model features, Spark and Codespaces are [out of scope](https://github.com/affinepoly/gitvault/blob/main/docs/README.md#out-of-scope).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe the need, not only the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: legacy
+    attributes:
+      label: Legacy behaviour
+      description: If the legacy platform has this feature, how does it behave? Links or route names help.
+  - type: input
+    id: roadmap
+    attributes:
+      label: Roadmap item
+      description: Which roadmap item does it belong to, if any?
+      placeholder: e.g. 6 (engines), 9 (frontend gaps)
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contributing
+      options:
+        - label: I'd like to work on this myself.

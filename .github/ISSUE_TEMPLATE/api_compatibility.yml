@@ -1,0 +1,46 @@
+name: API compatibility
+description: A REST API route answers differently from the legacy API.
+labels: ["api-compatibility"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        GitVault aims to match the legacy REST API. Before filing, check that the route is not listed in [`tools/legacy-routes/unserved.tsv`](https://github.com/affinepoly/gitvault/blob/main/tools/legacy-routes/unserved.tsv) (known to be missing).
+        Please remove tokens from anything you paste.
+  - type: input
+    id: route
+    attributes:
+      label: Route
+      placeholder: GET /repos/{owner}/{repo}/pulls/{pull_number}
+    validations:
+      required: true
+  - type: textarea
+    id: request
+    attributes:
+      label: Request
+      description: The request you sent (method, path, query, headers that matter, body).
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: GitVault's response
+      description: Status code and the relevant part of the body.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected response
+      description: What the legacy API returns, and where that comes from (documentation, a recorded response, legacy source).
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: v0.1.1, or a commit hash from main
+    validations:
+      required: true
