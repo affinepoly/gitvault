@@ -11,15 +11,34 @@ Legacy source of truth: `/work/decoded/app/api` (fixture `tools/legacy-routes/le
 - partial (unmounted): 0
 - missing: 333
 
+Counts above are from the first inventory. Since then the repository
+store routes are mounted, and REST wave 2 serves 95 more (rows marked
+`ported+mounted`): every repository `actions/permissions` subresource,
+caches, the OIDC subject template, organization secrets and variables
+visible to a repository, organization secrets, variables, permissions,
+runner groups, self-hosted runners and labels, cache usage, the OIDC
+subject template, and the deprecated required workflows (a 422 after the
+access check). Differences from legacy, by design: changing an OIDC
+subject template needs administration of the repository or
+organization and is audited; organization writes on runner groups and
+runners inherited from an enterprise are refused with a 403.
+
+Still unserved in these files, waiting for the run engine (roadmap item
+6): organization runner registration and removal tokens, JIT configs,
+runner downloads and version deprecations, hosted runners, scale sets,
+and cache usage policies and storage or retention limits (enterprise
+billing settings). Enterprise Actions endpoints follow with the
+enterprise wave.
+
 Public path is the inverse of the natural-key rewrite (`crates/api/gitvault-api/src/rewrite/rules.rs:166-286`, `convert_natural_keys_to_ids`); "same" means no rewrite rule applies and the public path equals the internal path. Commit status paths: public `/repos/{owner}/{repo}/commits/{ref}/status(es)` is rewritten to `/status/{ref}` / `/statuses/{ref}` (rules.rs:269-279, `tailing_status`).
 
 ## Routes
 
 | verb | public path | internal path | legacy file:line | Rust status | Rust location |
 |---|---|---|---|---|---|
-| GET | `/repos/{owner}/{repo}/actions/caches` | `/repositories/:repository_id/actions/caches` | actions_cache.rb:10 | missing | - |
-| DELETE | `/repos/{owner}/{repo}/actions/caches` | `/repositories/:repository_id/actions/caches` | actions_cache.rb:44 | missing | - |
-| DELETE | `/repos/{owner}/{repo}/actions/caches/:cache_id` | `/repositories/:repository_id/actions/caches/:cache_id` | actions_cache.rb:66 | missing | - |
+| GET | `/repos/{owner}/{repo}/actions/caches` | `/repositories/:repository_id/actions/caches` | actions_cache.rb:10 | ported+mounted | crates/api/gitvault-api-actions/src/caches.rs |
+| DELETE | `/repos/{owner}/{repo}/actions/caches` | `/repositories/:repository_id/actions/caches` | actions_cache.rb:44 | ported+mounted | crates/api/gitvault-api-actions/src/caches.rs |
+| DELETE | `/repos/{owner}/{repo}/actions/caches/:cache_id` | `/repositories/:repository_id/actions/caches/:cache_id` | actions_cache.rb:66 | ported+mounted | crates/api/gitvault-api-actions/src/caches.rs |
 | GET | `/repos/{owner}/{repo}/actions/cache/usage` | `/repositories/:repository_id/actions/cache/usage` | actions_cache.rb:83 | ported-unmounted | crates/api/gitvault-api-actions/src/lib.rs:180 |
 | GET | `/repos/{owner}/{repo}/actions/cache/usage-policy` | `/repositories/:repository_id/actions/cache/usage-policy` | actions_cache.rb:97 | missing | - |
 | PATCH | `/repos/{owner}/{repo}/actions/cache/usage-policy` | `/repositories/:repository_id/actions/cache/usage-policy` | actions_cache.rb:113 | missing | - |
@@ -49,12 +68,12 @@ Public path is the inverse of the natural-key rewrite (`crates/api/gitvault-api/
 | POST | `same` | `/actions/runners/register` | actions_runner_registration.rb:166 | missing | - |
 | GET | `/repos/{owner}/{repo}/actions/secrets/public-key` | `/repositories/:repository_id/actions/secrets/public-key` | actions_secrets.rb:17 | ported-unmounted | crates/api/gitvault-api-actions/src/lib.rs:129 |
 | GET | `/repos/{owner}/{repo}/actions/secrets` | `/repositories/:repository_id/actions/secrets` | actions_secrets.rb:40 | ported-unmounted | crates/api/gitvault-api-actions/src/lib.rs:130 |
-| GET | `/repos/{owner}/{repo}/actions/organization-secrets` | `/repositories/:repository_id/actions/organization-secrets` | actions_secrets.rb:68 | missing | - |
+| GET | `/repos/{owner}/{repo}/actions/organization-secrets` | `/repositories/:repository_id/actions/organization-secrets` | actions_secrets.rb:68 | ported+mounted | crates/api/gitvault-api-actions/src/org_secrets.rs |
 | GET | `/repos/{owner}/{repo}/actions/secrets/:name` | `/repositories/:repository_id/actions/secrets/:name` | actions_secrets.rb:93 | ported-unmounted | crates/api/gitvault-api-actions/src/lib.rs:131 |
 | DELETE | `/repos/{owner}/{repo}/actions/secrets/:name` | `/repositories/:repository_id/actions/secrets/:name` | actions_secrets.rb:119 | ported-unmounted | crates/api/gitvault-api-actions/src/lib.rs:131 |
 | PUT | `/repos/{owner}/{repo}/actions/secrets/:name` | `/repositories/:repository_id/actions/secrets/:name` | actions_secrets.rb:147 | ported-unmounted | crates/api/gitvault-api-actions/src/lib.rs:131 |
 | GET | `/repos/{owner}/{repo}/actions/variables` | `/repositories/:repository_id/actions/variables` | actions_variables.rb:14 | ported-unmounted | crates/api/gitvault-api-actions/src/lib.rs:142 |
-| GET | `/repos/{owner}/{repo}/actions/organization-variables` | `/repositories/:repository_id/actions/organization-variables` | actions_variables.rb:45 | missing | - |
+| GET | `/repos/{owner}/{repo}/actions/organization-variables` | `/repositories/:repository_id/actions/organization-variables` | actions_variables.rb:45 | ported+mounted | crates/api/gitvault-api-actions/src/org_secrets.rs |
 | GET | `/repos/{owner}/{repo}/actions/variables/:name` | `/repositories/:repository_id/actions/variables/:name` | actions_variables.rb:77 | ported-unmounted | crates/api/gitvault-api-actions/src/lib.rs:146 |
 | POST | `/repos/{owner}/{repo}/actions/variables` | `/repositories/:repository_id/actions/variables` | actions_variables.rb:104 | ported-unmounted | crates/api/gitvault-api-actions/src/lib.rs:142 |
 | PATCH | `/repos/{owner}/{repo}/actions/variables/:name` | `/repositories/:repository_id/actions/variables/:name` | actions_variables.rb:144 | ported-unmounted | crates/api/gitvault-api-actions/src/lib.rs:146 |
@@ -196,8 +215,8 @@ Public path is the inverse of the natural-key rewrite (`crates/api/gitvault-api/
 | GET | `/repos/{owner}/{repo}/actions/jobs/:job_id/debugger` | `/repositories/:repository_id/actions/jobs/:job_id/debugger` | jobs.rb:75 | missing | - |
 | GET | `/repos/{owner}/{repo}/actions/jobs/:job_id/logs` | `/repositories/:repository_id/actions/jobs/:job_id/logs` | jobs.rb:115 | missing | - |
 | POST | `/repos/{owner}/{repo}/actions/jobs/:job_id/rerun` | `/repositories/:repository_id/actions/jobs/:job_id/rerun` | jobs.rb:178 | missing | - |
-| GET | `/orgs/{org}/actions/cache/usage-by-repository` | `/organizations/:organization_id/actions/cache/usage-by-repository` | organization_actions_cache.rb:8 | missing | - |
-| GET | `/orgs/{org}/actions/cache/usage` | `/organizations/:organization_id/actions/cache/usage` | organization_actions_cache.rb:23 | missing | - |
+| GET | `/orgs/{org}/actions/cache/usage-by-repository` | `/organizations/:organization_id/actions/cache/usage-by-repository` | organization_actions_cache.rb:8 | ported+mounted | crates/api/gitvault-api-actions/src/caches.rs |
+| GET | `/orgs/{org}/actions/cache/usage` | `/organizations/:organization_id/actions/cache/usage` | organization_actions_cache.rb:23 | ported+mounted | crates/api/gitvault-api-actions/src/caches.rs |
 | GET | `/orgs/{org}/actions/cache/storage-limit` | `/organizations/:organization_id/actions/cache/storage-limit` | organization_actions_cache.rb:38 | missing | - |
 | PUT | `/orgs/{org}/actions/cache/storage-limit` | `/organizations/:organization_id/actions/cache/storage-limit` | organization_actions_cache.rb:56 | missing | - |
 | GET | `/orgs/{org}/actions/cache/retention-limit` | `/organizations/:organization_id/actions/cache/retention-limit` | organization_actions_cache.rb:77 | missing | - |
@@ -210,46 +229,46 @@ Public path is the inverse of the natural-key rewrite (`crates/api/gitvault-api/
 | DELETE | `/orgs/{org}/actions/data-stream/sinks/:sink_id` | `/organizations/:organization_id/actions/data-stream/sinks/:sink_id` | organization_actions_data_stream_sinks.rb:88 | missing | - |
 | POST | `/orgs/{org}/actions/data-stream/sinks/test-connection` | `/organizations/:organization_id/actions/data-stream/sinks/test-connection` | organization_actions_data_stream_sinks.rb:104 | missing | - |
 | POST | `/orgs/{org}/actions/data-stream/sinks/:sink_id/test-connection` | `/organizations/:organization_id/actions/data-stream/sinks/:sink_id/test-connection` | organization_actions_data_stream_sinks.rb:120 | missing | - |
-| GET | `/orgs/{org}/actions/permissions` | `/organizations/:organization_id/actions/permissions` | organization_actions_permissions.rb:20 | missing | - |
-| PUT | `/orgs/{org}/actions/permissions` | `/organizations/:organization_id/actions/permissions` | organization_actions_permissions.rb:68 | missing | - |
-| GET | `/orgs/{org}/actions/permissions/repositories` | `/organizations/:organization_id/actions/permissions/repositories` | organization_actions_permissions.rb:125 | missing | - |
-| PUT | `/orgs/{org}/actions/permissions/repositories` | `/organizations/:organization_id/actions/permissions/repositories` | organization_actions_permissions.rb:152 | missing | - |
-| PUT | `/orgs/{org}/actions/permissions/repositories/:repository_id` | `/organizations/:organization_id/actions/permissions/repositories/:repository_id` | organization_actions_permissions.rb:186 | missing | - |
-| DELETE | `/orgs/{org}/actions/permissions/repositories/:repository_id` | `/organizations/:organization_id/actions/permissions/repositories/:repository_id` | organization_actions_permissions.rb:206 | missing | - |
-| GET | `/orgs/{org}/actions/permissions/selected-actions` | `/organizations/:organization_id/actions/permissions/selected-actions` | organization_actions_permissions.rb:227 | missing | - |
-| PUT | `/orgs/{org}/actions/permissions/selected-actions` | `/organizations/:organization_id/actions/permissions/selected-actions` | organization_actions_permissions.rb:258 | missing | - |
-| GET | `/orgs/{org}/actions/permissions/workflow` | `/organizations/:organization_id/actions/permissions/workflow` | organization_actions_permissions.rb:302 | missing | - |
-| PUT | `/orgs/{org}/actions/permissions/workflow` | `/organizations/:organization_id/actions/permissions/workflow` | organization_actions_permissions.rb:330 | missing | - |
-| GET | `/orgs/{org}/actions/permissions/fork-pr-contributor-approval` | `/organizations/:organization_id/actions/permissions/fork-pr-contributor-approval` | organization_actions_permissions.rb:374 | missing | - |
-| PUT | `/orgs/{org}/actions/permissions/fork-pr-contributor-approval` | `/organizations/:organization_id/actions/permissions/fork-pr-contributor-approval` | organization_actions_permissions.rb:395 | missing | - |
-| GET | `/orgs/{org}/actions/permissions/fork-pr-workflows-private-repos` | `/organizations/:organization_id/actions/permissions/fork-pr-workflows-private-repos` | organization_actions_permissions.rb:424 | missing | - |
-| PUT | `/orgs/{org}/actions/permissions/fork-pr-workflows-private-repos` | `/organizations/:organization_id/actions/permissions/fork-pr-workflows-private-repos` | organization_actions_permissions.rb:450 | missing | - |
-| GET | `/orgs/{org}/actions/permissions/self-hosted-runners` | `/organizations/:organization_id/actions/permissions/self-hosted-runners` | organization_actions_permissions.rb:477 | missing | - |
-| PUT | `/orgs/{org}/actions/permissions/self-hosted-runners` | `/organizations/:organization_id/actions/permissions/self-hosted-runners` | organization_actions_permissions.rb:508 | missing | - |
-| GET | `/orgs/{org}/actions/permissions/self-hosted-runners/repositories` | `/organizations/:organization_id/actions/permissions/self-hosted-runners/repositories` | organization_actions_permissions.rb:545 | missing | - |
-| PUT | `/orgs/{org}/actions/permissions/self-hosted-runners/repositories` | `/organizations/:organization_id/actions/permissions/self-hosted-runners/repositories` | organization_actions_permissions.rb:573 | missing | - |
-| PUT | `/orgs/{org}/actions/permissions/self-hosted-runners/repositories/:repository_id` | `/organizations/:organization_id/actions/permissions/self-hosted-runners/repositories/:repository_id` | organization_actions_permissions.rb:610 | missing | - |
-| DELETE | `/orgs/{org}/actions/permissions/self-hosted-runners/repositories/:repository_id` | `/organizations/:organization_id/actions/permissions/self-hosted-runners/repositories/:repository_id` | organization_actions_permissions.rb:636 | missing | - |
-| GET | `/orgs/{org}/actions/permissions/artifact-and-log-retention` | `/organizations/:organization_id/actions/permissions/artifact-and-log-retention` | organization_actions_permissions.rb:662 | missing | - |
-| PUT | `/orgs/{org}/actions/permissions/artifact-and-log-retention` | `/organizations/:organization_id/actions/permissions/artifact-and-log-retention` | organization_actions_permissions.rb:684 | missing | - |
-| GET | `/orgs/{org}/actions/secrets/public-key` | `/organizations/:organization_id/actions/secrets/public-key` | organization_actions_secrets.rb:16 | missing | - |
-| GET | `/orgs/{org}/actions/secrets` | `/organizations/:organization_id/actions/secrets` | organization_actions_secrets.rb:42 | missing | - |
-| GET | `/orgs/{org}/actions/secrets/:name` | `/organizations/:organization_id/actions/secrets/:name` | organization_actions_secrets.rb:73 | missing | - |
-| DELETE | `/orgs/{org}/actions/secrets/:name` | `/organizations/:organization_id/actions/secrets/:name` | organization_actions_secrets.rb:102 | missing | - |
-| PUT | `/orgs/{org}/actions/secrets/:name` | `/organizations/:organization_id/actions/secrets/:name` | organization_actions_secrets.rb:133 | missing | - |
-| GET | `/orgs/{org}/actions/secrets/:name/repositories` | `/organizations/:organization_id/actions/secrets/:name/repositories` | organization_actions_secrets.rb:194 | missing | - |
-| PUT | `/orgs/{org}/actions/secrets/:name/repositories/:repository_id` | `/organizations/:organization_id/actions/secrets/:name/repositories/:repository_id` | organization_actions_secrets.rb:230 | missing | - |
-| DELETE | `/orgs/{org}/actions/secrets/:name/repositories/:repository_id` | `/organizations/:organization_id/actions/secrets/:name/repositories/:repository_id` | organization_actions_secrets.rb:291 | missing | - |
-| PUT | `/orgs/{org}/actions/secrets/:name/repositories` | `/organizations/:organization_id/actions/secrets/:name/repositories` | organization_actions_secrets.rb:349 | missing | - |
-| GET | `/orgs/{org}/actions/variables` | `/organizations/:organization_id/actions/variables` | organization_actions_variables.rb:14 | missing | - |
-| GET | `/orgs/{org}/actions/variables/:name` | `/organizations/:organization_id/actions/variables/:name` | organization_actions_variables.rb:45 | missing | - |
-| POST | `/orgs/{org}/actions/variables` | `/organizations/:organization_id/actions/variables` | organization_actions_variables.rb:72 | missing | - |
-| PATCH | `/orgs/{org}/actions/variables/:name` | `/organizations/:organization_id/actions/variables/:name` | organization_actions_variables.rb:119 | missing | - |
-| DELETE | `/orgs/{org}/actions/variables/:name` | `/organizations/:organization_id/actions/variables/:name` | organization_actions_variables.rb:186 | missing | - |
-| GET | `/orgs/{org}/actions/variables/:name/repositories` | `/organizations/:organization_id/actions/variables/:name/repositories` | organization_actions_variables.rb:214 | missing | - |
-| PUT | `/orgs/{org}/actions/variables/:name/repositories` | `/organizations/:organization_id/actions/variables/:name/repositories` | organization_actions_variables.rb:251 | missing | - |
-| PUT | `/orgs/{org}/actions/variables/:name/repositories/:repository_id` | `/organizations/:organization_id/actions/variables/:name/repositories/:repository_id` | organization_actions_variables.rb:303 | missing | - |
-| DELETE | `/orgs/{org}/actions/variables/:name/repositories/:repository_id` | `/organizations/:organization_id/actions/variables/:name/repositories/:repository_id` | organization_actions_variables.rb:360 | missing | - |
+| GET | `/orgs/{org}/actions/permissions` | `/organizations/:organization_id/actions/permissions` | organization_actions_permissions.rb:20 | ported+mounted | crates/api/gitvault-api-actions/src/org_permissions.rs |
+| PUT | `/orgs/{org}/actions/permissions` | `/organizations/:organization_id/actions/permissions` | organization_actions_permissions.rb:68 | ported+mounted | crates/api/gitvault-api-actions/src/org_permissions.rs |
+| GET | `/orgs/{org}/actions/permissions/repositories` | `/organizations/:organization_id/actions/permissions/repositories` | organization_actions_permissions.rb:125 | ported+mounted | crates/api/gitvault-api-actions/src/org_permissions.rs |
+| PUT | `/orgs/{org}/actions/permissions/repositories` | `/organizations/:organization_id/actions/permissions/repositories` | organization_actions_permissions.rb:152 | ported+mounted | crates/api/gitvault-api-actions/src/org_permissions.rs |
+| PUT | `/orgs/{org}/actions/permissions/repositories/:repository_id` | `/organizations/:organization_id/actions/permissions/repositories/:repository_id` | organization_actions_permissions.rb:186 | ported+mounted | crates/api/gitvault-api-actions/src/org_permissions.rs |
+| DELETE | `/orgs/{org}/actions/permissions/repositories/:repository_id` | `/organizations/:organization_id/actions/permissions/repositories/:repository_id` | organization_actions_permissions.rb:206 | ported+mounted | crates/api/gitvault-api-actions/src/org_permissions.rs |
+| GET | `/orgs/{org}/actions/permissions/selected-actions` | `/organizations/:organization_id/actions/permissions/selected-actions` | organization_actions_permissions.rb:227 | ported+mounted | crates/api/gitvault-api-actions/src/org_permissions.rs |
+| PUT | `/orgs/{org}/actions/permissions/selected-actions` | `/organizations/:organization_id/actions/permissions/selected-actions` | organization_actions_permissions.rb:258 | ported+mounted | crates/api/gitvault-api-actions/src/org_permissions.rs |
+| GET | `/orgs/{org}/actions/permissions/workflow` | `/organizations/:organization_id/actions/permissions/workflow` | organization_actions_permissions.rb:302 | ported+mounted | crates/api/gitvault-api-actions/src/org_permissions.rs |
+| PUT | `/orgs/{org}/actions/permissions/workflow` | `/organizations/:organization_id/actions/permissions/workflow` | organization_actions_permissions.rb:330 | ported+mounted | crates/api/gitvault-api-actions/src/org_permissions.rs |
+| GET | `/orgs/{org}/actions/permissions/fork-pr-contributor-approval` | `/organizations/:organization_id/actions/permissions/fork-pr-contributor-approval` | organization_actions_permissions.rb:374 | ported+mounted | crates/api/gitvault-api-actions/src/org_permissions.rs |
+| PUT | `/orgs/{org}/actions/permissions/fork-pr-contributor-approval` | `/organizations/:organization_id/actions/permissions/fork-pr-contributor-approval` | organization_actions_permissions.rb:395 | ported+mounted | crates/api/gitvault-api-actions/src/org_permissions.rs |
+| GET | `/orgs/{org}/actions/permissions/fork-pr-workflows-private-repos` | `/organizations/:organization_id/actions/permissions/fork-pr-workflows-private-repos` | organization_actions_permissions.rb:424 | ported+mounted | crates/api/gitvault-api-actions/src/org_permissions.rs |
+| PUT | `/orgs/{org}/actions/permissions/fork-pr-workflows-private-repos` | `/organizations/:organization_id/actions/permissions/fork-pr-workflows-private-repos` | organization_actions_permissions.rb:450 | ported+mounted | crates/api/gitvault-api-actions/src/org_permissions.rs |
+| GET | `/orgs/{org}/actions/permissions/self-hosted-runners` | `/organizations/:organization_id/actions/permissions/self-hosted-runners` | organization_actions_permissions.rb:477 | ported+mounted | crates/api/gitvault-api-actions/src/org_permissions.rs |
+| PUT | `/orgs/{org}/actions/permissions/self-hosted-runners` | `/organizations/:organization_id/actions/permissions/self-hosted-runners` | organization_actions_permissions.rb:508 | ported+mounted | crates/api/gitvault-api-actions/src/org_permissions.rs |
+| GET | `/orgs/{org}/actions/permissions/self-hosted-runners/repositories` | `/organizations/:organization_id/actions/permissions/self-hosted-runners/repositories` | organization_actions_permissions.rb:545 | ported+mounted | crates/api/gitvault-api-actions/src/org_permissions.rs |
+| PUT | `/orgs/{org}/actions/permissions/self-hosted-runners/repositories` | `/organizations/:organization_id/actions/permissions/self-hosted-runners/repositories` | organization_actions_permissions.rb:573 | ported+mounted | crates/api/gitvault-api-actions/src/org_permissions.rs |
+| PUT | `/orgs/{org}/actions/permissions/self-hosted-runners/repositories/:repository_id` | `/organizations/:organization_id/actions/permissions/self-hosted-runners/repositories/:repository_id` | organization_actions_permissions.rb:610 | ported+mounted | crates/api/gitvault-api-actions/src/org_permissions.rs |
+| DELETE | `/orgs/{org}/actions/permissions/self-hosted-runners/repositories/:repository_id` | `/organizations/:organization_id/actions/permissions/self-hosted-runners/repositories/:repository_id` | organization_actions_permissions.rb:636 | ported+mounted | crates/api/gitvault-api-actions/src/org_permissions.rs |
+| GET | `/orgs/{org}/actions/permissions/artifact-and-log-retention` | `/organizations/:organization_id/actions/permissions/artifact-and-log-retention` | organization_actions_permissions.rb:662 | ported+mounted | crates/api/gitvault-api-actions/src/org_permissions.rs |
+| PUT | `/orgs/{org}/actions/permissions/artifact-and-log-retention` | `/organizations/:organization_id/actions/permissions/artifact-and-log-retention` | organization_actions_permissions.rb:684 | ported+mounted | crates/api/gitvault-api-actions/src/org_permissions.rs |
+| GET | `/orgs/{org}/actions/secrets/public-key` | `/organizations/:organization_id/actions/secrets/public-key` | organization_actions_secrets.rb:16 | ported+mounted | crates/api/gitvault-api-actions/src/org_secrets.rs |
+| GET | `/orgs/{org}/actions/secrets` | `/organizations/:organization_id/actions/secrets` | organization_actions_secrets.rb:42 | ported+mounted | crates/api/gitvault-api-actions/src/org_secrets.rs |
+| GET | `/orgs/{org}/actions/secrets/:name` | `/organizations/:organization_id/actions/secrets/:name` | organization_actions_secrets.rb:73 | ported+mounted | crates/api/gitvault-api-actions/src/org_secrets.rs |
+| DELETE | `/orgs/{org}/actions/secrets/:name` | `/organizations/:organization_id/actions/secrets/:name` | organization_actions_secrets.rb:102 | ported+mounted | crates/api/gitvault-api-actions/src/org_secrets.rs |
+| PUT | `/orgs/{org}/actions/secrets/:name` | `/organizations/:organization_id/actions/secrets/:name` | organization_actions_secrets.rb:133 | ported+mounted | crates/api/gitvault-api-actions/src/org_secrets.rs |
+| GET | `/orgs/{org}/actions/secrets/:name/repositories` | `/organizations/:organization_id/actions/secrets/:name/repositories` | organization_actions_secrets.rb:194 | ported+mounted | crates/api/gitvault-api-actions/src/org_secrets.rs |
+| PUT | `/orgs/{org}/actions/secrets/:name/repositories/:repository_id` | `/organizations/:organization_id/actions/secrets/:name/repositories/:repository_id` | organization_actions_secrets.rb:230 | ported+mounted | crates/api/gitvault-api-actions/src/org_secrets.rs |
+| DELETE | `/orgs/{org}/actions/secrets/:name/repositories/:repository_id` | `/organizations/:organization_id/actions/secrets/:name/repositories/:repository_id` | organization_actions_secrets.rb:291 | ported+mounted | crates/api/gitvault-api-actions/src/org_secrets.rs |
+| PUT | `/orgs/{org}/actions/secrets/:name/repositories` | `/organizations/:organization_id/actions/secrets/:name/repositories` | organization_actions_secrets.rb:349 | ported+mounted | crates/api/gitvault-api-actions/src/org_secrets.rs |
+| GET | `/orgs/{org}/actions/variables` | `/organizations/:organization_id/actions/variables` | organization_actions_variables.rb:14 | ported+mounted | crates/api/gitvault-api-actions/src/org_secrets.rs |
+| GET | `/orgs/{org}/actions/variables/:name` | `/organizations/:organization_id/actions/variables/:name` | organization_actions_variables.rb:45 | ported+mounted | crates/api/gitvault-api-actions/src/org_secrets.rs |
+| POST | `/orgs/{org}/actions/variables` | `/organizations/:organization_id/actions/variables` | organization_actions_variables.rb:72 | ported+mounted | crates/api/gitvault-api-actions/src/org_secrets.rs |
+| PATCH | `/orgs/{org}/actions/variables/:name` | `/organizations/:organization_id/actions/variables/:name` | organization_actions_variables.rb:119 | ported+mounted | crates/api/gitvault-api-actions/src/org_secrets.rs |
+| DELETE | `/orgs/{org}/actions/variables/:name` | `/organizations/:organization_id/actions/variables/:name` | organization_actions_variables.rb:186 | ported+mounted | crates/api/gitvault-api-actions/src/org_secrets.rs |
+| GET | `/orgs/{org}/actions/variables/:name/repositories` | `/organizations/:organization_id/actions/variables/:name/repositories` | organization_actions_variables.rb:214 | ported+mounted | crates/api/gitvault-api-actions/src/org_secrets.rs |
+| PUT | `/orgs/{org}/actions/variables/:name/repositories` | `/organizations/:organization_id/actions/variables/:name/repositories` | organization_actions_variables.rb:251 | ported+mounted | crates/api/gitvault-api-actions/src/org_secrets.rs |
+| PUT | `/orgs/{org}/actions/variables/:name/repositories/:repository_id` | `/organizations/:organization_id/actions/variables/:name/repositories/:repository_id` | organization_actions_variables.rb:303 | ported+mounted | crates/api/gitvault-api-actions/src/org_secrets.rs |
+| DELETE | `/orgs/{org}/actions/variables/:name/repositories/:repository_id` | `/organizations/:organization_id/actions/variables/:name/repositories/:repository_id` | organization_actions_variables.rb:360 | ported+mounted | crates/api/gitvault-api-actions/src/org_secrets.rs |
 | GET | `/orgs/{org}/actions/hosted-runners/images/custom` | `/organizations/:organization_id/actions/hosted-runners/images/custom` | organization_api_custom_images.rb:17 | missing | - |
 | GET | `/orgs/{org}/actions/hosted-runners/images/custom/:image_definition_id` | `/organizations/:organization_id/actions/hosted-runners/images/custom/:image_definition_id` | organization_api_custom_images.rb:34 | missing | - |
 | GET | `/orgs/{org}/actions/hosted-runners/images/custom/:image_definition_id/versions` | `/organizations/:organization_id/actions/hosted-runners/images/custom/:image_definition_id/versions` | organization_api_custom_images.rb:52 | missing | - |
@@ -283,22 +302,22 @@ Public path is the inverse of the natural-key rewrite (`crates/api/gitvault-api/
 | GET | `/orgs/{org}/actions/oidc/customization/properties/repo` | `/organizations/:organization_id/actions/oidc/customization/properties/repo` | organization_oidc_custom_property_inclusion_api.rb:7 | missing | - |
 | POST | `/orgs/{org}/actions/oidc/customization/properties/repo` | `/organizations/:organization_id/actions/oidc/customization/properties/repo` | organization_oidc_custom_property_inclusion_api.rb:23 | missing | - |
 | DELETE | `/orgs/{org}/actions/oidc/customization/properties/repo/:custom_property_name` | `/organizations/:organization_id/actions/oidc/customization/properties/repo/:custom_property_name` | organization_oidc_custom_property_inclusion_api.rb:52 | missing | - |
-| GET | `/orgs/{org}/actions/oidc/customization/sub` | `/organizations/:organization_id/actions/oidc/customization/sub` | organization_oidc_custom_sub_claim_template_api.rb:8 | missing | - |
-| PUT | `/orgs/{org}/actions/oidc/customization/sub` | `/organizations/:organization_id/actions/oidc/customization/sub` | organization_oidc_custom_sub_claim_template_api.rb:34 | missing | - |
-| GET | `/orgs/{org}/actions/runner-groups` | `/organizations/:organization_id/actions/runner-groups` | organization_runner_groups.rb:20 | missing | - |
-| GET | `/orgs/{org}/actions/runner-groups/:runner_group_id` | `/organizations/:organization_id/actions/runner-groups/:runner_group_id` | organization_runner_groups.rb:87 | missing | - |
-| POST | `/orgs/{org}/actions/runner-groups` | `/organizations/:organization_id/actions/runner-groups` | organization_runner_groups.rb:140 | missing | - |
-| DELETE | `/orgs/{org}/actions/runner-groups/:runner_group_id` | `/organizations/:organization_id/actions/runner-groups/:runner_group_id` | organization_runner_groups.rb:226 | missing | - |
-| PATCH | `/orgs/{org}/actions/runner-groups/:runner_group_id` | `/organizations/:organization_id/actions/runner-groups/:runner_group_id` | organization_runner_groups.rb:275 | missing | - |
+| GET | `/orgs/{org}/actions/oidc/customization/sub` | `/organizations/:organization_id/actions/oidc/customization/sub` | organization_oidc_custom_sub_claim_template_api.rb:8 | ported+mounted | crates/api/gitvault-api-actions/src/oidc.rs |
+| PUT | `/orgs/{org}/actions/oidc/customization/sub` | `/organizations/:organization_id/actions/oidc/customization/sub` | organization_oidc_custom_sub_claim_template_api.rb:34 | ported+mounted | crates/api/gitvault-api-actions/src/oidc.rs |
+| GET | `/orgs/{org}/actions/runner-groups` | `/organizations/:organization_id/actions/runner-groups` | organization_runner_groups.rb:20 | ported+mounted | crates/api/gitvault-api-actions/src/org_runners.rs |
+| GET | `/orgs/{org}/actions/runner-groups/:runner_group_id` | `/organizations/:organization_id/actions/runner-groups/:runner_group_id` | organization_runner_groups.rb:87 | ported+mounted | crates/api/gitvault-api-actions/src/org_runners.rs |
+| POST | `/orgs/{org}/actions/runner-groups` | `/organizations/:organization_id/actions/runner-groups` | organization_runner_groups.rb:140 | ported+mounted | crates/api/gitvault-api-actions/src/org_runners.rs |
+| DELETE | `/orgs/{org}/actions/runner-groups/:runner_group_id` | `/organizations/:organization_id/actions/runner-groups/:runner_group_id` | organization_runner_groups.rb:226 | ported+mounted | crates/api/gitvault-api-actions/src/org_runners.rs |
+| PATCH | `/orgs/{org}/actions/runner-groups/:runner_group_id` | `/organizations/:organization_id/actions/runner-groups/:runner_group_id` | organization_runner_groups.rb:275 | ported+mounted | crates/api/gitvault-api-actions/src/org_runners.rs |
 | GET | `/orgs/{org}/actions/runner-groups/:runner_group_id/hosted-runners` | `/organizations/:organization_id/actions/runner-groups/:runner_group_id/hosted-runners` | organization_runner_groups.rb:376 | missing | - |
-| GET | `/orgs/{org}/actions/runner-groups/:runner_group_id/runners` | `/organizations/:organization_id/actions/runner-groups/:runner_group_id/runners` | organization_runner_groups.rb:435 | missing | - |
-| PUT | `/orgs/{org}/actions/runner-groups/:runner_group_id/runners` | `/organizations/:organization_id/actions/runner-groups/:runner_group_id/runners` | organization_runner_groups.rb:484 | missing | - |
-| PUT | `/orgs/{org}/actions/runner-groups/:runner_group_id/runners/:runner_id` | `/organizations/:organization_id/actions/runner-groups/:runner_group_id/runners/:runner_id` | organization_runner_groups.rb:520 | missing | - |
-| DELETE | `/orgs/{org}/actions/runner-groups/:runner_group_id/runners/:runner_id` | `/organizations/:organization_id/actions/runner-groups/:runner_group_id/runners/:runner_id` | organization_runner_groups.rb:555 | missing | - |
-| GET | `/orgs/{org}/actions/runner-groups/:runner_group_id/repositories` | `/organizations/:organization_id/actions/runner-groups/:runner_group_id/repositories` | organization_runner_groups.rb:590 | missing | - |
-| PUT | `/orgs/{org}/actions/runner-groups/:runner_group_id/repositories` | `/organizations/:organization_id/actions/runner-groups/:runner_group_id/repositories` | organization_runner_groups.rb:618 | missing | - |
-| PUT | `/orgs/{org}/actions/runner-groups/:runner_group_id/repositories/:repository_id` | `/organizations/:organization_id/actions/runner-groups/:runner_group_id/repositories/:repository_id` | organization_runner_groups.rb:657 | missing | - |
-| DELETE | `/orgs/{org}/actions/runner-groups/:runner_group_id/repositories/:repository_id` | `/organizations/:organization_id/actions/runner-groups/:runner_group_id/repositories/:repository_id` | organization_runner_groups.rb:696 | missing | - |
+| GET | `/orgs/{org}/actions/runner-groups/:runner_group_id/runners` | `/organizations/:organization_id/actions/runner-groups/:runner_group_id/runners` | organization_runner_groups.rb:435 | ported+mounted | crates/api/gitvault-api-actions/src/org_runners.rs |
+| PUT | `/orgs/{org}/actions/runner-groups/:runner_group_id/runners` | `/organizations/:organization_id/actions/runner-groups/:runner_group_id/runners` | organization_runner_groups.rb:484 | ported+mounted | crates/api/gitvault-api-actions/src/org_runners.rs |
+| PUT | `/orgs/{org}/actions/runner-groups/:runner_group_id/runners/:runner_id` | `/organizations/:organization_id/actions/runner-groups/:runner_group_id/runners/:runner_id` | organization_runner_groups.rb:520 | ported+mounted | crates/api/gitvault-api-actions/src/org_runners.rs |
+| DELETE | `/orgs/{org}/actions/runner-groups/:runner_group_id/runners/:runner_id` | `/organizations/:organization_id/actions/runner-groups/:runner_group_id/runners/:runner_id` | organization_runner_groups.rb:555 | ported+mounted | crates/api/gitvault-api-actions/src/org_runners.rs |
+| GET | `/orgs/{org}/actions/runner-groups/:runner_group_id/repositories` | `/organizations/:organization_id/actions/runner-groups/:runner_group_id/repositories` | organization_runner_groups.rb:590 | ported+mounted | crates/api/gitvault-api-actions/src/org_runners.rs |
+| PUT | `/orgs/{org}/actions/runner-groups/:runner_group_id/repositories` | `/organizations/:organization_id/actions/runner-groups/:runner_group_id/repositories` | organization_runner_groups.rb:618 | ported+mounted | crates/api/gitvault-api-actions/src/org_runners.rs |
+| PUT | `/orgs/{org}/actions/runner-groups/:runner_group_id/repositories/:repository_id` | `/organizations/:organization_id/actions/runner-groups/:runner_group_id/repositories/:repository_id` | organization_runner_groups.rb:657 | ported+mounted | crates/api/gitvault-api-actions/src/org_runners.rs |
+| DELETE | `/orgs/{org}/actions/runner-groups/:runner_group_id/repositories/:repository_id` | `/organizations/:organization_id/actions/runner-groups/:runner_group_id/repositories/:repository_id` | organization_runner_groups.rb:696 | ported+mounted | crates/api/gitvault-api-actions/src/org_runners.rs |
 | POST | `/orgs/{org}/actions/runners/scalesets` | `/organizations/:organization_id/actions/runners/scalesets` | organization_runner_scale_sets.rb:11 | missing | - |
 | GET | `/orgs/{org}/actions/runners/scalesets` | `/organizations/:organization_id/actions/runners/scalesets` | organization_runner_scale_sets.rb:42 | missing | - |
 | GET | `/orgs/{org}/actions/runners/scalesets/:scale_set_id` | `/organizations/:organization_id/actions/runners/scalesets/:scale_set_id` | organization_runner_scale_sets.rb:72 | missing | - |
@@ -312,17 +331,17 @@ Public path is the inverse of the natural-key rewrite (`crates/api/gitvault-api/
 | POST | `/orgs/{org}/actions/runners/scalesets/:scale_set_id/acquirejobs` | `/organizations/:organization_id/actions/runners/scalesets/:scale_set_id/acquirejobs` | organization_runner_scale_sets.rb:288 | missing | - |
 | POST | `/orgs/{org}/actions/runners/registration-token` | `/organizations/:organization_id/actions/runners/registration-token` | organization_runners.rb:17 | missing | - |
 | POST | `/orgs/{org}/actions/runners/generate-jitconfig` | `/organizations/:organization_id/actions/runners/generate-jitconfig` | organization_runners.rb:43 | missing | - |
-| DELETE | `/orgs/{org}/actions/runners/:runner_id` | `/organizations/:organization_id/actions/runners/:runner_id` | organization_runners.rb:78 | missing | - |
+| DELETE | `/orgs/{org}/actions/runners/:runner_id` | `/organizations/:organization_id/actions/runners/:runner_id` | organization_runners.rb:78 | ported+mounted | crates/api/gitvault-api-actions/src/org_runners.rs |
 | POST | `/orgs/{org}/actions/runners/remove-token` | `/organizations/:organization_id/actions/runners/remove-token` | organization_runners.rb:106 | missing | - |
 | GET | `/orgs/{org}/actions/runners/deprecations/:version` | `/organizations/:organization_id/actions/runners/deprecations/:version` | organization_runners.rb:131 | missing | - |
 | GET | `/orgs/{org}/actions/runners/downloads` | `/organizations/:organization_id/actions/runners/downloads` | organization_runners.rb:159 | missing | - |
-| GET | `/orgs/{org}/actions/runners` | `/organizations/:organization_id/actions/runners` | organization_runners.rb:185 | missing | - |
-| GET | `/orgs/{org}/actions/runners/:runner_id` | `/organizations/:organization_id/actions/runners/:runner_id` | organization_runners.rb:219 | missing | - |
-| GET | `/orgs/{org}/actions/runners/:runner_id/labels` | `/organizations/:organization_id/actions/runners/:runner_id/labels` | organization_runners.rb:248 | missing | - |
-| POST | `/orgs/{org}/actions/runners/:runner_id/labels` | `/organizations/:organization_id/actions/runners/:runner_id/labels` | organization_runners.rb:268 | missing | - |
-| PUT | `/orgs/{org}/actions/runners/:runner_id/labels` | `/organizations/:organization_id/actions/runners/:runner_id/labels` | organization_runners.rb:288 | missing | - |
-| DELETE | `/orgs/{org}/actions/runners/:runner_id/labels` | `/organizations/:organization_id/actions/runners/:runner_id/labels` | organization_runners.rb:308 | missing | - |
-| DELETE | `/orgs/{org}/actions/runners/:runner_id/labels/:name` | `/organizations/:organization_id/actions/runners/:runner_id/labels/:name` | organization_runners.rb:328 | missing | - |
+| GET | `/orgs/{org}/actions/runners` | `/organizations/:organization_id/actions/runners` | organization_runners.rb:185 | ported+mounted | crates/api/gitvault-api-actions/src/org_runners.rs |
+| GET | `/orgs/{org}/actions/runners/:runner_id` | `/organizations/:organization_id/actions/runners/:runner_id` | organization_runners.rb:219 | ported+mounted | crates/api/gitvault-api-actions/src/org_runners.rs |
+| GET | `/orgs/{org}/actions/runners/:runner_id/labels` | `/organizations/:organization_id/actions/runners/:runner_id/labels` | organization_runners.rb:248 | ported+mounted | crates/api/gitvault-api-actions/src/org_runners.rs |
+| POST | `/orgs/{org}/actions/runners/:runner_id/labels` | `/organizations/:organization_id/actions/runners/:runner_id/labels` | organization_runners.rb:268 | ported+mounted | crates/api/gitvault-api-actions/src/org_runners.rs |
+| PUT | `/orgs/{org}/actions/runners/:runner_id/labels` | `/organizations/:organization_id/actions/runners/:runner_id/labels` | organization_runners.rb:288 | ported+mounted | crates/api/gitvault-api-actions/src/org_runners.rs |
+| DELETE | `/orgs/{org}/actions/runners/:runner_id/labels` | `/organizations/:organization_id/actions/runners/:runner_id/labels` | organization_runners.rb:308 | ported+mounted | crates/api/gitvault-api-actions/src/org_runners.rs |
+| DELETE | `/orgs/{org}/actions/runners/:runner_id/labels/:name` | `/organizations/:organization_id/actions/runners/:runner_id/labels/:name` | organization_runners.rb:328 | ported+mounted | crates/api/gitvault-api-actions/src/org_runners.rs |
 | POST | `/repos/{owner}/{repo}/releases/:release_id/assets/policies` | `/repositories/:repository_id/releases/:release_id/assets/policies` | policies.rb:34 | missing | - |
 | POST | `same` | `/user-attachments/assets/policies` | policies.rb:91 | missing | - |
 | POST | `same` | `/migrations/:migration_id/archive/policies` | policies.rb:195 | missing | - |
@@ -330,24 +349,24 @@ Public path is the inverse of the natural-key rewrite (`crates/api/gitvault-api/
 | POST | `same` | `/businesses/:slug/user-accounts-uploads/policies` | policies.rb:297 | missing | - |
 | POST | `/repos/{owner}/{repo}/code-scanning/codeql/databases/:language/policies` | `/repositories/:repository_id/code-scanning/codeql/databases/:language/policies` | policies.rb:345 | missing | - |
 | GET | `/repos/{owner}/{repo}/actions/permissions` | `/repositories/:repository_id/actions/permissions` | repository_actions_permissions.rb:26 | ported-unmounted | crates/api/gitvault-api-actions/src/lib.rs:175 |
-| PUT | `/repos/{owner}/{repo}/actions/permissions` | `/repositories/:repository_id/actions/permissions` | repository_actions_permissions.rb:61 | missing | - |
-| GET | `/repos/{owner}/{repo}/actions/permissions/selected-actions` | `/repositories/:repository_id/actions/permissions/selected-actions` | repository_actions_permissions.rb:131 | missing | - |
-| PUT | `/repos/{owner}/{repo}/actions/permissions/selected-actions` | `/repositories/:repository_id/actions/permissions/selected-actions` | repository_actions_permissions.rb:156 | missing | - |
-| GET | `/repos/{owner}/{repo}/actions/permissions/access` | `/repositories/:repository_id/actions/permissions/access` | repository_actions_permissions.rb:206 | missing | - |
-| PUT | `/repos/{owner}/{repo}/actions/permissions/access` | `/repositories/:repository_id/actions/permissions/access` | repository_actions_permissions.rb:239 | missing | - |
-| GET | `/repos/{owner}/{repo}/actions/permissions/workflow` | `/repositories/:repository_id/actions/permissions/workflow` | repository_actions_permissions.rb:298 | missing | - |
-| PUT | `/repos/{owner}/{repo}/actions/permissions/workflow` | `/repositories/:repository_id/actions/permissions/workflow` | repository_actions_permissions.rb:324 | missing | - |
-| GET | `/repos/{owner}/{repo}/actions/permissions/fork-pr-contributor-approval` | `/repositories/:repository_id/actions/permissions/fork-pr-contributor-approval` | repository_actions_permissions.rb:366 | missing | - |
-| PUT | `/repos/{owner}/{repo}/actions/permissions/fork-pr-contributor-approval` | `/repositories/:repository_id/actions/permissions/fork-pr-contributor-approval` | repository_actions_permissions.rb:388 | missing | - |
-| GET | `/repos/{owner}/{repo}/actions/permissions/fork-pr-workflows-private-repos` | `/repositories/:repository_id/actions/permissions/fork-pr-workflows-private-repos` | repository_actions_permissions.rb:419 | missing | - |
-| PUT | `/repos/{owner}/{repo}/actions/permissions/fork-pr-workflows-private-repos` | `/repositories/:repository_id/actions/permissions/fork-pr-workflows-private-repos` | repository_actions_permissions.rb:447 | missing | - |
+| PUT | `/repos/{owner}/{repo}/actions/permissions` | `/repositories/:repository_id/actions/permissions` | repository_actions_permissions.rb:61 | ported+mounted | crates/api/gitvault-api-actions/src/settings.rs |
+| GET | `/repos/{owner}/{repo}/actions/permissions/selected-actions` | `/repositories/:repository_id/actions/permissions/selected-actions` | repository_actions_permissions.rb:131 | ported+mounted | crates/api/gitvault-api-actions/src/settings.rs |
+| PUT | `/repos/{owner}/{repo}/actions/permissions/selected-actions` | `/repositories/:repository_id/actions/permissions/selected-actions` | repository_actions_permissions.rb:156 | ported+mounted | crates/api/gitvault-api-actions/src/settings.rs |
+| GET | `/repos/{owner}/{repo}/actions/permissions/access` | `/repositories/:repository_id/actions/permissions/access` | repository_actions_permissions.rb:206 | ported+mounted | crates/api/gitvault-api-actions/src/settings.rs |
+| PUT | `/repos/{owner}/{repo}/actions/permissions/access` | `/repositories/:repository_id/actions/permissions/access` | repository_actions_permissions.rb:239 | ported+mounted | crates/api/gitvault-api-actions/src/settings.rs |
+| GET | `/repos/{owner}/{repo}/actions/permissions/workflow` | `/repositories/:repository_id/actions/permissions/workflow` | repository_actions_permissions.rb:298 | ported+mounted | crates/api/gitvault-api-actions/src/settings.rs |
+| PUT | `/repos/{owner}/{repo}/actions/permissions/workflow` | `/repositories/:repository_id/actions/permissions/workflow` | repository_actions_permissions.rb:324 | ported+mounted | crates/api/gitvault-api-actions/src/settings.rs |
+| GET | `/repos/{owner}/{repo}/actions/permissions/fork-pr-contributor-approval` | `/repositories/:repository_id/actions/permissions/fork-pr-contributor-approval` | repository_actions_permissions.rb:366 | ported+mounted | crates/api/gitvault-api-actions/src/settings.rs |
+| PUT | `/repos/{owner}/{repo}/actions/permissions/fork-pr-contributor-approval` | `/repositories/:repository_id/actions/permissions/fork-pr-contributor-approval` | repository_actions_permissions.rb:388 | ported+mounted | crates/api/gitvault-api-actions/src/settings.rs |
+| GET | `/repos/{owner}/{repo}/actions/permissions/fork-pr-workflows-private-repos` | `/repositories/:repository_id/actions/permissions/fork-pr-workflows-private-repos` | repository_actions_permissions.rb:419 | ported+mounted | crates/api/gitvault-api-actions/src/settings.rs |
+| PUT | `/repos/{owner}/{repo}/actions/permissions/fork-pr-workflows-private-repos` | `/repositories/:repository_id/actions/permissions/fork-pr-workflows-private-repos` | repository_actions_permissions.rb:447 | ported+mounted | crates/api/gitvault-api-actions/src/settings.rs |
 | GET | `/repos/{owner}/{repo}/actions/permissions/artifact-and-log-retention` | `/repositories/:repository_id/actions/permissions/artifact-and-log-retention` | repository_actions_permissions.rb:475 | ported-unmounted | crates/api/gitvault-api-actions/src/lib.rs:176 |
 | PUT | `/repos/{owner}/{repo}/actions/permissions/artifact-and-log-retention` | `/repositories/:repository_id/actions/permissions/artifact-and-log-retention` | repository_actions_permissions.rb:496 | ported-unmounted | crates/api/gitvault-api-actions/src/lib.rs:176 |
 | POST | `/repos/{owner}/{repo}/immutable-actions/migrate-semver-releases` | `/repositories/:repository_id/immutable-actions/migrate-semver-releases` | repository_actions_releases_migration.rb:6 | missing | - |
 | GET | `/repos/{owner}/{repo}/immutable-actions/migration-status` | `/repositories/:repository_id/immutable-actions/migration-status` | repository_actions_releases_migration.rb:25 | missing | - |
 | POST | `/repos/{owner}/{repo}/actions-runners/registration` | `/repositories/:repository_id/actions-runners/registration` | repository_actions_runners.rb:30 | missing | - |
-| GET | `/repos/{owner}/{repo}/actions/oidc/customization/sub` | `/repositories/:repository_id/actions/oidc/customization/sub` | repository_oidc_custom_sub_claim_template.rb:9 | missing | - |
-| PUT | `/repos/{owner}/{repo}/actions/oidc/customization/sub` | `/repositories/:repository_id/actions/oidc/customization/sub` | repository_oidc_custom_sub_claim_template.rb:50 | missing | - |
+| GET | `/repos/{owner}/{repo}/actions/oidc/customization/sub` | `/repositories/:repository_id/actions/oidc/customization/sub` | repository_oidc_custom_sub_claim_template.rb:9 | ported+mounted | crates/api/gitvault-api-actions/src/oidc.rs |
+| PUT | `/repos/{owner}/{repo}/actions/oidc/customization/sub` | `/repositories/:repository_id/actions/oidc/customization/sub` | repository_oidc_custom_sub_claim_template.rb:50 | ported+mounted | crates/api/gitvault-api-actions/src/oidc.rs |
 | GET | `/repos/{owner}/{repo}/actions/runner-groups` | `/repositories/:repository_id/actions/runner-groups` | repository_runner_groups.rb:19 | missing | - |
 | POST | `/repos/{owner}/{repo}/actions/runners/scalesets` | `/repositories/:repository_id/actions/runners/scalesets` | repository_runner_scale_sets.rb:11 | missing | - |
 | GET | `/repos/{owner}/{repo}/actions/runners/scalesets` | `/repositories/:repository_id/actions/runners/scalesets` | repository_runner_scale_sets.rb:41 | missing | - |
@@ -373,18 +392,18 @@ Public path is the inverse of the natural-key rewrite (`crates/api/gitvault-api/
 | PUT | `/repos/{owner}/{repo}/actions/runners/:runner_id/labels` | `/repositories/:repository_id/actions/runners/:runner_id/labels` | repository_runners.rb:284 | ported-unmounted | crates/api/gitvault-api-actions/src/lib.rs:166 |
 | DELETE | `/repos/{owner}/{repo}/actions/runners/:runner_id/labels` | `/repositories/:repository_id/actions/runners/:runner_id/labels` | repository_runners.rb:302 | ported-unmounted | crates/api/gitvault-api-actions/src/lib.rs:166 |
 | DELETE | `/repos/{owner}/{repo}/actions/runners/:runner_id/labels/:name` | `/repositories/:repository_id/actions/runners/:runner_id/labels/:name` | repository_runners.rb:320 | ported-unmounted | crates/api/gitvault-api-actions/src/lib.rs:173 |
-| GET | `/orgs/{org}/actions/required_workflows/:required_workflow_id` | `/organizations/:organization_id/actions/required_workflows/:required_workflow_id` | required_workflows.rb:7 | missing | - |
-| GET | `/orgs/{org}/actions/required_workflows` | `/organizations/:organization_id/actions/required_workflows` | required_workflows.rb:20 | missing | - |
-| POST | `/orgs/{org}/actions/required_workflows` | `/organizations/:organization_id/actions/required_workflows` | required_workflows.rb:33 | missing | - |
-| PATCH | `/orgs/{org}/actions/required_workflows/:required_workflow_id` | `/organizations/:organization_id/actions/required_workflows/:required_workflow_id` | required_workflows.rb:46 | missing | - |
-| DELETE | `/orgs/{org}/actions/required_workflows/:required_workflow_id` | `/organizations/:organization_id/actions/required_workflows/:required_workflow_id` | required_workflows.rb:59 | missing | - |
-| GET | `/orgs/{org}/actions/required_workflows/:required_workflow_id/repositories` | `/organizations/:organization_id/actions/required_workflows/:required_workflow_id/repositories` | required_workflows.rb:72 | missing | - |
-| DELETE | `/orgs/{org}/actions/required_workflows/:required_workflow_id/repositories/:repository_id` | `/organizations/:organization_id/actions/required_workflows/:required_workflow_id/repositories/:repository_id` | required_workflows.rb:85 | missing | - |
-| PUT | `/orgs/{org}/actions/required_workflows/:required_workflow_id/repositories/:repository_id` | `/organizations/:organization_id/actions/required_workflows/:required_workflow_id/repositories/:repository_id` | required_workflows.rb:98 | missing | - |
-| PUT | `/orgs/{org}/actions/required_workflows/:required_workflow_id/repositories` | `/organizations/:organization_id/actions/required_workflows/:required_workflow_id/repositories` | required_workflows.rb:111 | missing | - |
-| GET | `/repos/{owner}/{repo}/actions/required_workflows` | `/repositories/:repository_id/actions/required_workflows` | required_workflows.rb:125 | missing | - |
-| GET | `/repos/{owner}/{repo}/actions/required_workflows/:required_workflow_id` | `/repositories/:repository_id/actions/required_workflows/:required_workflow_id` | required_workflows.rb:138 | missing | - |
-| GET | `/repos/{owner}/{repo}/actions/required_workflows/:required_workflow_id/timing` | `/repositories/:repository_id/actions/required_workflows/:required_workflow_id/timing` | required_workflows.rb:151 | missing | - |
+| GET | `/orgs/{org}/actions/required_workflows/:required_workflow_id` | `/organizations/:organization_id/actions/required_workflows/:required_workflow_id` | required_workflows.rb:7 | ported+mounted | crates/api/gitvault-api-actions/src/required_workflows.rs |
+| GET | `/orgs/{org}/actions/required_workflows` | `/organizations/:organization_id/actions/required_workflows` | required_workflows.rb:20 | ported+mounted | crates/api/gitvault-api-actions/src/required_workflows.rs |
+| POST | `/orgs/{org}/actions/required_workflows` | `/organizations/:organization_id/actions/required_workflows` | required_workflows.rb:33 | ported+mounted | crates/api/gitvault-api-actions/src/required_workflows.rs |
+| PATCH | `/orgs/{org}/actions/required_workflows/:required_workflow_id` | `/organizations/:organization_id/actions/required_workflows/:required_workflow_id` | required_workflows.rb:46 | ported+mounted | crates/api/gitvault-api-actions/src/required_workflows.rs |
+| DELETE | `/orgs/{org}/actions/required_workflows/:required_workflow_id` | `/organizations/:organization_id/actions/required_workflows/:required_workflow_id` | required_workflows.rb:59 | ported+mounted | crates/api/gitvault-api-actions/src/required_workflows.rs |
+| GET | `/orgs/{org}/actions/required_workflows/:required_workflow_id/repositories` | `/organizations/:organization_id/actions/required_workflows/:required_workflow_id/repositories` | required_workflows.rb:72 | ported+mounted | crates/api/gitvault-api-actions/src/required_workflows.rs |
+| DELETE | `/orgs/{org}/actions/required_workflows/:required_workflow_id/repositories/:repository_id` | `/organizations/:organization_id/actions/required_workflows/:required_workflow_id/repositories/:repository_id` | required_workflows.rb:85 | ported+mounted | crates/api/gitvault-api-actions/src/required_workflows.rs |
+| PUT | `/orgs/{org}/actions/required_workflows/:required_workflow_id/repositories/:repository_id` | `/organizations/:organization_id/actions/required_workflows/:required_workflow_id/repositories/:repository_id` | required_workflows.rb:98 | ported+mounted | crates/api/gitvault-api-actions/src/required_workflows.rs |
+| PUT | `/orgs/{org}/actions/required_workflows/:required_workflow_id/repositories` | `/organizations/:organization_id/actions/required_workflows/:required_workflow_id/repositories` | required_workflows.rb:111 | ported+mounted | crates/api/gitvault-api-actions/src/required_workflows.rs |
+| GET | `/repos/{owner}/{repo}/actions/required_workflows` | `/repositories/:repository_id/actions/required_workflows` | required_workflows.rb:125 | ported+mounted | crates/api/gitvault-api-actions/src/required_workflows.rs |
+| GET | `/repos/{owner}/{repo}/actions/required_workflows/:required_workflow_id` | `/repositories/:repository_id/actions/required_workflows/:required_workflow_id` | required_workflows.rb:138 | ported+mounted | crates/api/gitvault-api-actions/src/required_workflows.rs |
+| GET | `/repos/{owner}/{repo}/actions/required_workflows/:required_workflow_id/timing` | `/repositories/:repository_id/actions/required_workflows/:required_workflow_id/timing` | required_workflows.rb:151 | ported+mounted | crates/api/gitvault-api-actions/src/required_workflows.rs |
 | GET | `/repos/{owner}/{repo}/actions/workflows/:workflow_id/runs` | `/repositories/:repository_id/actions/workflows/:workflow_id/runs` | workflow_runs.rb:11 | ported-unmounted | crates/api/gitvault-api-actions/src/lib.rs:107 |
 | GET | `/repos/{owner}/{repo}/actions/runs` | `/repositories/:repository_id/actions/runs` | workflow_runs.rb:97 | ported-unmounted | crates/api/gitvault-api-actions/src/lib.rs:108 |
 | GET | `/repos/{owner}/{repo}/actions/required_workflows/:required_workflow_id/runs` | `/repositories/:repository_id/actions/required_workflows/:required_workflow_id/runs` | workflow_runs.rb:158 | missing | - |

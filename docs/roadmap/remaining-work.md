@@ -108,7 +108,7 @@ Unserved routes by area, from `unserved.tsv`:
 
 | Area | Routes | Notes |
 |---|---|---|
-| Actions (repository, organization, enterprise) | ~350 | repository endpoints are being mounted now; org and enterprise follow |
+| Actions (repository, organization, enterprise) | ~236 | repository and organization settings, secrets, variables, caches, OIDC templates, runner groups and runners are served (wave 2); runner tokens, JIT, scale sets and hosted runners wait for item 6; enterprise follows |
 | Enterprise and site administration (`enterprises/*`, `enterprise/*`, `admin/*`, staff) | ~340 | |
 | Internal service APIs | ~150 | port only those the Rust services need; each needs caller authentication that signs method, path and body |
 | Organization administration (settings, custom roles, custom properties, teams, org hooks) | ~90 | |
